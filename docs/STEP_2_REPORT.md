@@ -1,5 +1,9 @@
 # Step 2 verification report
 
+> Historical report. Step 3 was subsequently implemented and verified; see the
+> [Step 3 report](STEP_3_REPORT.md). The statements below describe the Step 2
+> baseline and remain accurate for that stage.
+
 **Local implementation complete. Remote Neon activation pending.**
 The local verification used disposable PostgreSQL 18.7 clusters and Python
 3.12.16. No production database, Neon branch, deployment or Step 3

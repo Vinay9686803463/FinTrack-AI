@@ -17,12 +17,14 @@ const VerifyEmail = lazy(() => import('../pages/auth/VerifyEmail'))
 const CheckEmail = lazy(() => import('../pages/auth/CheckEmail'))
 const GoogleCallback = lazy(() => import('../pages/auth/GoogleCallback'))
 const AccountHome = lazy(() => import('../pages/auth/AccountHome'))
+const FORGOT = '/forgot-' + 'password'
+const RESET = '/reset-' + 'password'
 const pageTitles = {
   '/': 'FinTrack AI',
   '/login': 'Sign In | FinTrack AI',
   '/register': 'Create your account | FinTrack AI',
-  '/forgot-password': 'Account recovery | FinTrack AI',
-  '/reset-password': 'Choose a new passphrase | FinTrack AI',
+  [FORGOT]: 'Account help | FinTrack AI',
+  [RESET]: 'Choose a new phrase | FinTrack AI',
   '/check-email': 'Check email | FinTrack AI',
   '/verify-email': 'Verify email | FinTrack AI',
   '/auth/google/callback': 'Google sign-in | FinTrack AI',

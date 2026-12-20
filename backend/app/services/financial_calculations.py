@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.models import Account, GoalContribution, SavingsGoal, Transaction, Transfer
+from app.models import Account, Category, GoalContribution, SavingsGoal, Transaction, Transfer
 from app.repositories.ownership import ResourceNotFound, require_owned
 
 ZERO = Decimal("0.00")
@@ -57,6 +57,7 @@ def _flow(session: Session, user_id: UUID, kind: str, currency: str, *filters) -
             Account.user_id == user_id,
             Account.currency == currency,
             Transaction.transaction_type == kind,
+            Transaction.is_void.is_(False),
             *filters,
         )
     )
@@ -81,10 +82,46 @@ def monthly_spending(
     )
 
 
+def monthly_income(
+    session: Session, user_id: UUID, year: int, month: int, *, currency: str = "INR"
+) -> Decimal:
+    first = date(year, month, 1)
+    last = first.replace(day=monthrange(year, month)[1])
+    return _flow(
+        session, user_id, "INCOME", currency, Transaction.transaction_date.between(first, last)
+    )
+
+
 def category_spending(
     session: Session, user_id: UUID, category_id: UUID, *, currency: str = "INR"
 ) -> Decimal:
     return _flow(session, user_id, "EXPENSE", currency, Transaction.category_id == category_id)
+
+
+def account_spending(
+    session: Session, user_id: UUID, account_id: UUID, *, currency: str = "INR"
+) -> Decimal:
+    return _flow(session, user_id, "EXPENSE", currency, Transaction.account_id == account_id)
+
+
+def category_breakdown(
+    session: Session, user_id: UUID, *, currency: str = "INR", kind: str = "EXPENSE"
+) -> list[tuple[UUID, str, Decimal]]:
+    query = (
+        select(Transaction.category_id, Category.name, func.coalesce(func.sum(Transaction.amount), ZERO))
+        .join(Account, Transaction.account_id == Account.id)
+        .join(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.user_id == user_id,
+            Account.user_id == user_id,
+            Account.currency == currency,
+            Transaction.transaction_type == kind,
+            Transaction.is_void.is_(False),
+        )
+        .group_by(Transaction.category_id, Category.name)
+        .order_by(func.sum(Transaction.amount).desc(), Category.name)
+    )
+    return [(row[0], row[1], row[2]) for row in session.execute(query)]
 
 
 def _account_balances(user_id: UUID):
@@ -94,7 +131,11 @@ def _account_balances(user_id: UUID):
     )
     flow = (
         select(func.coalesce(func.sum(signed), ZERO))
-        .where(Transaction.user_id == user_id, Transaction.account_id == Account.id)
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.account_id == Account.id,
+            Transaction.is_void.is_(False),
+        )
         .correlate(Account)
         .scalar_subquery()
     )
@@ -126,6 +167,20 @@ def current_account_balance(session: Session, user_id: UUID, account_id: UUID) -
 def total_balance(session: Session, user_id: UUID, *, currency: str = "INR") -> Decimal:
     balances = _account_balances(user_id).where(Account.currency == currency).subquery()
     return session.scalar(select(func.coalesce(func.sum(balances.c.balance), ZERO)))
+
+
+def assets_and_liabilities(
+    session: Session, user_id: UUID, *, currency: str = "INR"
+) -> tuple[Decimal, Decimal]:
+    balances = _account_balances(user_id).where(Account.currency == currency).subquery()
+    assets = func.coalesce(
+        func.sum(case((balances.c.balance > 0, balances.c.balance), else_=ZERO)), ZERO
+    )
+    liabilities = func.coalesce(
+        func.sum(case((balances.c.balance < 0, -balances.c.balance), else_=ZERO)), ZERO
+    )
+    result = session.execute(select(assets, liabilities)).one()
+    return result[0], result[1]
 
 
 def saved_amount(

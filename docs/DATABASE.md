@@ -3,11 +3,13 @@
 FinTrack AI targets **PostgreSQL 15 or newer**. PostgreSQL 15 introduced
 `NULLS NOT DISTINCT`, used to enforce uniqueness for global categories and
 overall monthly limits and predictions. Step 2 is verified on local PostgreSQL
-18.7. Neon connection, migration and seeding are pending.
+18.7. Migration `0002_auth_sessions` adds session-family fields to
+`refresh_tokens` without adding a table or rewriting existing rows. Neon
+connection, migration and seeding are pending.
 
 [Setup](DATABASE_SETUP.md) · [Schema](DATABASE_SCHEMA.md) ·
 [ER diagram](ER_DIAGRAM.md) · [Migrations and recovery](MIGRATIONS.md) ·
-[Verification report](STEP_2_REPORT.md)
+[Authentication](AUTHENTICATION.md) · [Step 3 report](STEP_3_REPORT.md)
 
 ## Connection lifecycle
 
@@ -43,6 +45,22 @@ not schema version, data completeness or permission to migrate.
 | --- | --- |
 | 200 | `{"status":"healthy","database":"connected"}` |
 | 503 | `{"status":"unhealthy","database":"disconnected"}` |
+
+## Local development and session tables
+
+`python -m app.db.local` explicitly starts the persistent private cluster in
+ignored `backend/.local-pg/`, listening only on a Unix socket. A new cluster is
+initialized, migrated and seeded once; restarts preserve users, tokens and
+financial rows. The launcher refuses configured application URLs so a local
+command cannot accidentally shadow Neon. See
+[database setup](DATABASE_SETUP.md#persistent-local-development-database).
+
+The three token tables use digest-only values. `refresh_tokens` now also stores
+`session_id` (the family identifier), `session_started_at`,
+`last_activity_at` and `rotated_at`; a partial unique index permits one
+unrevoked token per family. User-first row locking serializes rotation, and
+replay revokes the whole family. Verification and reset links are single use
+with `used_at` and short expiries. See [authentication](AUTHENTICATION.md).
 
 ## Financial invariants
 
@@ -95,8 +113,8 @@ assumed for transfers or credit cards.
 
 - Private repository reads use `owned()` or `require_owned()` with the acting
   user's UUID. Foreign and missing rows have the same error. Application
-  admins have no owner override. The future authentication layer must supply
-  this ID from verified identity, never from an arbitrary request field.
+  admins have no owner override. The acting ID now comes from a verified
+  bearer token with an active session, never from an arbitrary request field.
 - Composite foreign keys bind children to the same owner. Category triggers
   allow either a global default or the owner's custom category of the correct
   type. Owner changes are rejected. Archive accounts and categories with
@@ -106,8 +124,9 @@ assumed for transfers or credit cards.
   Do not grant database credentials or general SQL access to platform admins.
   Keep the runtime role separate from the migration owner in production.
 - No full payment card numbers, CVVs, banking passwords or UPI PINs belong
-  in account data. Token tables hold digests; the password field is for
-  Argon2id-encoded values. Hashing and authentication flows are Step 3.
+  in account data. Token tables hold SHA-256 digests only; the password field
+  holds Argon2id-encoded values (64 MiB, t=3, p=2). Session families, rotation
+  timestamps and activity are tracked in migration `0002_auth_sessions`.
 - Receipt keys are private, relative storage references. Audit fields and
   system flags are allowlisted; no raw payloads, receipt data, transaction
   details, tokens, passwords or API keys belong in either table.

@@ -1,9 +1,12 @@
 # Alembic operations and recovery
 
-Run from `backend/` with `.venv` active. The single initial head is
-`0001_fintrack`. Its reviewed revision contains ordered PostgreSQL DDL for 22
-application tables, named indexes, unique/check constraints, 34 foreign keys
-and trigger functions. `alembic_version` is separate bookkeeping.
+Run from `backend/` with `.venv` active. The current single head is
+`0002_auth_sessions`; its parent is `0001_fintrack`. The initial revision
+contains ordered PostgreSQL DDL for 22 application tables, named indexes,
+unique/check constraints, 34 foreign keys and trigger functions. The auth
+revision extends `refresh_tokens` with session-family fields and a partial
+unique index, backfilling rather than replacing existing rows.
+`alembic_version` is separate bookkeeping.
 
 `alembic/env.py` imports all models, renders the underlying PostgreSQL types
 for the Python bind validators, and compares live schema and metadata. The
@@ -52,7 +55,7 @@ Alembic prefers `DIRECT_DATABASE_URL` and uses `NullPool`. The seed command
 uses `DATABASE_URL`, inserts only the 20 expense and 10 income defaults in
 one transaction, and ignores unique conflicts. It does not update existing
 rows or create users, credentials, balances or transactions. Expected on a
-fresh installation: head `0001_fintrack`, no pending upgrade operations,
+fresh installation: head `0002_auth_sessions`, no pending upgrade operations,
 30 defaults and 23 tables including Alembic's. A repeated seed on that same
 state inserts zero. No remote migration or seed has been performed here.
 
@@ -64,7 +67,9 @@ Review table ordering, ownership, numeric scale, checks, index expressions,
 lock duration, data backfills, trigger definitions and rollback behavior by
 hand. Verify exactly one head, upgrade, schema comparison and integration
 tests before release. Extend the isolated test harness's expected head and
-table counts with each intentional revision.
+table counts with each intentional revision. The Step 3 suite also verifies
+that upgrading an `0001_fintrack` row preserves an existing user and refresh
+token hash.
 
 ## Backup and recovery
 

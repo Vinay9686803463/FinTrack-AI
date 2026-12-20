@@ -4,42 +4,48 @@
 
 FinTrack AI is a personal finance project for tracking spending, budgeting and
 saving in Indian rupees. It pairs a React web client with a versioned FastAPI
-service. AI and machine learning features are planned, subject to user consent.
+service. Step 3 adds real authentication, sessions, recovery and Google OAuth
+plumbing; AI and machine learning features remain consent-gated and planned.
 
-## Step 2 · PostgreSQL foundation
+## Current status
 
-The welcome page includes a dashboard illustration, a product tour, feature
-highlights and live API status. Try changing the chart period or hiding amounts.
-The figures are artwork, not transactions. `/sign-in` and `/register` preview
-the forms with local validation and disabled submission. Authentication is
-scheduled for Step 3.
+- **Step 1** — responsive welcome page, original SVG branding, live API status
+  and public health contract.
+- **Step 2** — 22 SQLAlchemy models, PostgreSQL migrations, exact Decimal
+  calculations, ownership controls and 30 default categories.
+- **Step 3** — registration, Argon2id, email verification, JWT access tokens,
+  rotating opaque refresh cookies, sessions, recovery, role checks, Google
+  OAuth/OIDC, profile API, rate limiting, notifications and protected routes.
+  External providers are not configured in this workspace.
+- **Step 4+** — personal workspace and financial workflows are not started.
 
-The API starts without credentials or a running database. The local database
-foundation includes **22 SQLAlchemy models**, Alembic revision `0001_fintrack`,
-owner-scoped relationships, Decimal financial calculations, atomic transfers,
-goal allocations and an idempotent seed for 30 default categories.
-PostgreSQL 18.7 was used for disposable migration and integration tests.
-Neon configuration, authorization, migration and seeding remain pending.
-
-See [database setup](docs/DATABASE_SETUP.md) and the [Step 2 verification
-report](docs/STEP_2_REPORT.md). Financial operations are internal services;
-the web client continues to use only the versioned liveness route.
+The welcome page remains the public home. `/login` and `/register` are now
+working forms; `/dashboard` and `/admin` are protected. The authenticated
+account screen is intentionally minimal until Step 4.
 
 ## Run locally
 
-Use Python 3.12, Node.js 22.13+ on the 22.x line, and npm. Open two terminals
-in the repository root. Both services have local defaults; `.env` files are
-optional.
+Use Python 3.12, Node.js 22.13+ on the 22.x line and npm. Open two terminals
+in the repository root; the path contains a space, so quote it.
 
-**API**
+**API with a private local PostgreSQL instance**
 
 ```bash
 cd backend
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements-dev.txt
-python -m uvicorn main:app --host 127.0.0.1 --port 8001 --reload --no-access-log
+.venv/bin/python --version
+[ -f .env ] || cp -n .env.example .env
+[ -n "$(grep '^JWT_SECRET_KEY=.\+' .env)" ] || .venv/bin/python -m app.core.dev_secret
+.venv/bin/python -m app.db.local
 ```
+
+The launcher creates and reuses an ignored `backend/.local-pg/` socket-only
+cluster, seeds new clusters once, applies migration head and serves the API on
+`127.0.0.1:8001` without access logs or proxy-header trust. It refuses to run
+when `DATABASE_URL` or `DIRECT_DATABASE_URL` is configured. Stop it with
+`Ctrl+C`; the cluster is shut down but its data is preserved. For an explicitly
+configured external database, start the API with
+`.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8001 --no-access-log --no-proxy-headers`
+instead. See [local setup](docs/SETUP.md) and [database setup](docs/DATABASE_SETUP.md).
 
 **Web**
 
@@ -49,63 +55,71 @@ npm ci
 npm run dev
 ```
 
-Open [FinTrack AI](http://localhost:5174), check the status in the footer,
-or explore the [Swagger UI](http://localhost:8001/docs).
+Open [FinTrack AI](http://localhost:5174) and
+[Swagger UI](http://localhost:8001/docs). FinTrack owns ports **5174** and
+**8001**; ports 5173 and 8000 are reserved for another project.
 
 | GET route | Purpose |
 | --- | --- |
 | [`/`](http://localhost:8001/) | API identification and liveness |
 | [`/api/health`](http://localhost:8001/api/health) | Unversioned liveness |
 | [`/api/v1/health`](http://localhost:8001/api/v1/health) | Client connectivity check |
+| [`/api/v1/health/database`](http://localhost:8001/api/v1/health/database) | Connected database (200) or disconnected (503) |
 
-All three return HTTP 200 with:
+All liveness routes return:
 
 ```json
-{
-  "status": "healthy",
-  "service": "FinTrack AI API",
-  "version": "1.0.0"
-}
+{"status":"healthy","service":"FinTrack AI API","version":"1.0.0"}
 ```
 
-The separate [database health endpoint](http://localhost:8001/api/v1/health/database)
-returns HTTP 200 when connected or 503 when disconnected. With blank database
-settings, 503 is expected and does not affect liveness.
+Authentication endpoints are under `/api/v1/auth`; see the
+[API reference](docs/API_REFERENCE.md). With no SMTP host, development mail is
+captured as private `.eml` files in ignored `backend/.mail/`. No external email
+is sent.
 
 ## Development checks
 
-For the full suite, install PostgreSQL 15+ server tools and run as a non-root
-user. With `TEST_DATABASE_URL` blank, tests provision disposable local
-databases. No application connection string is needed.
-
 ```bash
-# From backend/ with .venv activated
-python -m pip check
-python -m ruff check .
-python -m ruff format --check .
-python -m pytest -v
-python -m tests.postgres
-```
+# From backend/
+.venv/bin/python -m pip check
+.venv/bin/python -m ruff check .
+.venv/bin/python -m ruff format --check .
+.venv/bin/python -m pytest -v
+.venv/bin/python -m alembic heads
+.venv/bin/python -m alembic history
+.venv/bin/python -m tests.postgres
 
-```bash
 # From frontend/
 npm run lint
+npm test
 npm run build
+npm run test:e2e
 ```
+
+Tests provision disposable PostgreSQL clusters; they never use SQLite or the
+persistent development database. Browser tests use an independent cluster,
+temporary mailbox and port 5184. See the
+[Step 3 report](docs/STEP_3_REPORT.md) for actual results.
 
 ## Project guide
 
 | Path | Contents |
 | --- | --- |
-| [`frontend/`](frontend/) | React, JavaScript, Vite, Tailwind CSS, React Router, TanStack Query and Axios |
+| [`frontend/`](frontend/) | React, Vite, Tailwind, React Router, TanStack Query, Zustand and Axios |
 | [`backend/`](backend/) | FastAPI, Pydantic Settings, SQLAlchemy 2, Psycopg 3, Alembic and Pytest |
-| [`docs/SETUP.md`](docs/SETUP.md) | Prerequisites, versions, environment, startup and verification |
+| [`docs/SETUP.md`](docs/SETUP.md) | Prerequisites, environment, startup and verification |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Runtime boundaries, money, privacy and ownership rules |
+| [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md) | Identity, password, token, session and Google flows |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Implemented controls and deployment requirements |
+| [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) | Endpoints, request fields and status codes |
+| [`docs/GOOGLE_OAUTH_SETUP.md`](docs/GOOGLE_OAUTH_SETUP.md) | Google Cloud configuration |
+| [`docs/EMAIL_SETUP.md`](docs/EMAIL_SETUP.md) | SMTP and local mail capture |
+| [`docs/REDIS_SETUP.md`](docs/REDIS_SETUP.md) | Upstash REST rate limiting |
 | [`docs/DATABASE.md`](docs/DATABASE.md) | Sessions, financial calculations and security boundaries |
-| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | All 22 tables, fields, types, constraints and indexes |
+| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | All 22 tables and fields across revisions |
 | [`docs/ER_DIAGRAM.md`](docs/ER_DIAGRAM.md) | Mermaid relationship diagram |
-| [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) | Verification, seed commands, backup and recovery |
-| [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) | All 15 development steps and their acceptance criteria |
+| [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) | Revisions, verification, seed, backup and recovery |
+| [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) | All 15 development steps |
 | [`docs/FEATURE_CHECKLIST.md`](docs/FEATURE_CHECKLIST.md) | Delivery status of all 44 planned features |
 | [`.github/workflows/`](.github/workflows/) | Reserved for future automation |
 

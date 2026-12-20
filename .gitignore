@@ -10,6 +10,7 @@
 secrets/
 .mail/
 .local-pg/
+.receipts/
 .vercel/
 
 # JavaScript, bundlers and test tools

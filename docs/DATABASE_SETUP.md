@@ -34,6 +34,22 @@ and non-loopback server addresses are rejected. Unset `PGSERVICE`, `PGHOSTADDR`
 and `PGOPTIONS` before testing. Never configure a tunnel, Neon, a shared
 database or an application database as a test server.
 
+## Persistent local development database
+
+For local Step 3 work, `python -m app.db.local` from `backend/` starts a
+socket-only PostgreSQL 18 cluster in the ignored `backend/.local-pg/`
+directory (mode 0600/0700, UTC, trust local only, external TCP disabled).
+On first creation it initializes the cluster, creates `fintrack_dev` and a
+separate `fintrack_app` role, applies migrations, grants least DDL, and seeds
+default categories once. Restarts preserve the data directory and never
+re-seed or overwrite rows.
+
+The launcher requires `APP_ENV=development` and blank `DATABASE_URL` and
+`DIRECT_DATABASE_URL`. If those URLs are configured, use the explicit Uvicorn
+command from [setup](SETUP.md) against that intended target instead. The
+launcher also refuses libpq override variables (`PGHOSTADDR`, `PGSERVICE`,
+`PGOPTIONS`, `PGSERVICEFILE`) and non-private local paths.
+
 ## Backend environment
 
 Values come from `backend/.env` or the process environment (higher priority).

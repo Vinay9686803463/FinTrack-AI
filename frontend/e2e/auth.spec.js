@@ -6,17 +6,18 @@ import AxeBuilder from '@axe-core/playwright'
 
 const inbox = process.env.FINTRACK_TEST_INBOX
 
-function findLink(path) {
+function findLink(path, email) {
   for (const file of readdirSync(inbox)) {
     const raw = readFileSync(join(inbox, file), 'utf8').replace(/=\r?\n/g, '').replaceAll('=3D', '=')
+    if (!raw.includes(email)) continue
     const match = raw.match(new RegExp(`http://127\\.0\\.0\\.1:5184/${path}#token=[a-zA-Z0-9_-]{64}`))
     if (match) return match[0]
   }
 }
 
-async function openMail(page, path) {
-  await expect.poll(() => Boolean(findLink(path))).toBe(true)
-  await page.goto(findLink(path))
+async function openMail(page, path, email) {
+  await expect.poll(() => Boolean(findLink(path, email))).toBe(true)
+  await page.goto(findLink(path, email))
   await expect(page).toHaveURL(`/${path}`)
 }
 
@@ -75,6 +76,8 @@ for (const width of [360, 390, 768, 1024, 1440]) {
 }
 
 test('register, explicitly verify, sign in, restore, deny admin, sync logout and reset', async ({ page, context }) => {
+  const errors = []
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   const email = 'browser@example.com'
   const initial = randomUUID() + ' ₹'
   const changed = randomUUID() + ' नई'
@@ -84,7 +87,7 @@ test('register, explicitly verify, sign in, restore, deny admin, sync logout and
   await passwordFields(page, initial)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByText('Check your email')).toBeVisible()
-  await openMail(page, 'verify-email')
+  await openMail(page, 'verify-email', email)
   await page.getByRole('button', { name: 'Verify email' }).click()
   await expect(page).toHaveURL('/login')
   await signIn(page, email, initial)
@@ -110,7 +113,7 @@ test('register, explicitly verify, sign in, restore, deny admin, sync logout and
   await page.getByLabel('Email address').fill(email)
   await page.getByRole('button', { name: 'Send reset link' }).click()
   await expect(page.getByText('Check your email')).toBeVisible()
-  await openMail(page, 'reset-password')
+  await openMail(page, 'reset-password', email)
   await passwordFields(page, changed)
   await page.getByRole('button', { name: 'Reset password' }).click()
   await expect(page).toHaveURL('/login')
@@ -118,4 +121,33 @@ test('register, explicitly verify, sign in, restore, deny admin, sync logout and
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.goto('/dashboard')
   await expect(page).toHaveURL('/login')
+  expect(errors.filter((message) => !message.includes('401 (Unauthorized)'))).toEqual([])
+})
+
+test('remote session revocation ends a protected tab without a broadcast', async ({ page }) => {
+  const errors = []
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  const email = `revoked-${randomUUID().slice(0, 8)}@example.com`
+  const password = randomUUID() + ' ₹'
+  await page.goto('/register')
+  await page.getByLabel('Full name').fill('FinTrack Reader')
+  await page.getByLabel('Email address').fill(email)
+  await passwordFields(page, password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await openMail(page, 'verify-email', email)
+  await page.getByRole('button', { name: 'Verify email' }).click()
+  await expect(page).toHaveURL('/login')
+  await signIn(page, email, password)
+  const response = await page.evaluate(async (base) => fetch(`${base}/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Origin: window.location.origin, 'X-FinTrack-CSRF': '1' },
+  }).then((result) => result.status), process.env.VITE_API_BASE_URL)
+  expect(response).toBe(204)
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect(page).toHaveURL('/login')
+  expect(errors.filter((message) => !message.includes('401 (Unauthorized)'))).toEqual([])
 })

@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Owned, Timestamps
@@ -26,6 +26,7 @@ class Transaction(Owned, Timestamps, Base):
             name="occurrence_pair",
         ),
         CheckConstraint("btrim(idempotency_key) <> ''", name="request_key"),
+        CheckConstraint("voided_at IS NULL OR is_void", name="void_stamp"),
         choice("transaction_type", FLOW),
         choice("payment_method", METHODS),
         positive(),
@@ -48,6 +49,8 @@ class Transaction(Owned, Timestamps, Base):
     recurring_transaction_id: Mapped[UUID | None] = mapped_column()
     recurring_occurrence_date: Mapped[date | None]
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
+    is_void: Mapped[bool] = mapped_column(server_default=false())
+    voided_at: Mapped[datetime | None]
     user: Mapped["User"] = relationship(back_populates="transactions")
     account: Mapped["Account"] = relationship(
         back_populates="transactions", foreign_keys=[account_id]

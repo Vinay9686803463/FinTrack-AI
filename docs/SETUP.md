@@ -14,9 +14,12 @@ Use Python 3.12 explicitly, even if `python3` points elsewhere. Step 1 was
 verified with Python **3.12.16**, Node.js **22.23.4** and npm **10.9.9**.
 The frontend's supported Node ranges are declared in `frontend/package.json`.
 Use a current browser with CSS container queries and native `<dialog>` support.
-The welcome page and liveness API need no PostgreSQL credentials. Full
-database tests require local PostgreSQL 15+ server tools. See
-[database setup](DATABASE_SETUP.md) for isolation and Neon instructions.
+The welcome page and liveness API need no PostgreSQL credentials. Step 3
+authentication uses a generated local development secret and a private local
+PostgreSQL cluster; external Google, SMTP, Upstash and Neon credentials remain
+optional until live verification. Full database tests require local PostgreSQL
+15+ server tools. See [database setup](DATABASE_SETUP.md) for isolation and
+Neon instructions.
 
 ## First installation
 
@@ -83,10 +86,13 @@ cp -n frontend/.env.example frontend/.env
 | Backend | `DATABASE_URL`, `DIRECT_DATABASE_URL` | Runtime/seed and direct migration endpoints; blank keeps local startup independent of PostgreSQL. |
 | Backend | `TEST_DATABASE_URL` | Optional local provisioning database. Leave blank for an isolated temporary cluster. |
 | Backend | `DB_NULL_POOL`, `DB_ECHO`, `DB_CONNECT_TIMEOUT` | Serverless pooling option, sanitized operation logging and connection timeout. |
-| Backend | `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS` | Future authentication settings. No token is issued in Step 1. |
-| Backend | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GEMINI_API_KEY` | Future Google OAuth and opt-in AI access. |
-| Backend | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Future distributed rate limiting. |
-| Backend | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | Future verification and password reset mail. |
+| Backend | `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `JWT_ISSUER`, `JWT_AUDIENCE` | Signing key and access-token claims. Generate a local key with `.venv/bin/python -m app.core.dev_secret` if blank; never print or commit it. |
+| Backend | `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`, `REMEMBER_ME_EXPIRE_DAYS`, `COOKIE_SECURE`, `COOKIE_SAMESITE` | 15-minute access tokens, 7/30-day refresh lifetimes and HttpOnly cookie policy. |
+| Backend | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GEMINI_API_KEY` | Google OAuth/OIDC and future opt-in AI access. Google is disabled until both credentials are set. |
+| Backend | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Shared rate limiting; both required outside development/test. |
+| Backend | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME` | Verification and recovery mail; local development captures private `.eml` files instead. |
+| Backend | `LOGIN_LIMIT`, `LOGIN_IP_LIMIT`, `REGISTER_IP_LIMIT`, `RECOVERY_LIMIT`, `RECOVERY_IP_LIMIT`, `REFRESH_LIMIT` | Rate-limit windows and `Retry-After` behavior. |
+| Backend | `TRUSTED_PROXIES` | Exact addresses allowed to influence `X-Forwarded-For`; empty by default. |
 
 Backend variables are loaded by Pydantic Settings from `backend/.env` or the
 process environment. Process values take precedence. All `VITE_` values can
@@ -95,13 +101,20 @@ files or credentials. Restart the relevant server after changing its settings.
 
 ## Daily startup
 
-**Terminal A**, from the repository root:
+**Terminal A**, from the repository root. Use the explicit launcher when
+`DATABASE_URL` and `DIRECT_DATABASE_URL` are blank; it starts a private,
+socket-only PostgreSQL cluster and reuses its data on subsequent runs:
 
 ```bash
 cd backend
 source .venv/bin/activate
-python -m uvicorn main:app --host 127.0.0.1 --port 8001 --reload --no-access-log
+python -m app.core.dev_secret   # only if JWT_SECRET_KEY is blank
+python -m app.db.local
 ```
+
+If an external database is intentionally configured, use
+`python -m uvicorn main:app --host 127.0.0.1 --port 8001 --no-access-log --no-proxy-headers`
+from `backend/` instead. Do not run both commands at once.
 
 **Terminal B**, from the repository root:
 
@@ -117,8 +130,11 @@ other projects.
 | Local URL | Expected result |
 | --- | --- |
 | <http://localhost:5174/> | Welcome page; footer reports connection status |
-| <http://localhost:5174/sign-in> | Sign-in layout, also reachable via `/login` |
-| <http://localhost:5174/register> | Registration layout |
+| <http://localhost:5174/login> | Working sign-in form (`/sign-in` redirects here) |
+| <http://localhost:5174/register> | Working registration form |
+| <http://localhost:5174/forgot-password> | Password recovery request |
+| <http://localhost:5174/dashboard> | Protected account screen; redirects to `/login` when signed out |
+| <http://localhost:5174/admin> | Protected admin screen; non-admins go to `/unauthorized` |
 | <http://localhost:8001/> | Health JSON |
 | <http://localhost:8001/api/health> | Unversioned health JSON |
 | <http://localhost:8001/api/v1/health> | Versioned health JSON |
@@ -135,7 +151,8 @@ python -m pip check
 python -m ruff check .
 python -m ruff format --check .
 python -m pytest -v
-python -m alembic upgrade head --sql
+python -m alembic heads
+python -m alembic history
 python -m tests.postgres
 ```
 
@@ -147,9 +164,13 @@ From `frontend/`:
 
 ```bash
 npm run lint
+npm test
 npm run build
+npm run test:e2e
 ```
 
+Browser tests provision their own temporary PostgreSQL cluster, mailbox and
+Vite instance on port 5184; they do not touch the development database.
 For a production asset check, stop the FinTrack development frontend first,
 then run `npm run preview` on the same port.
 
@@ -164,9 +185,11 @@ curl -i -H 'Origin: http://localhost:5174' http://localhost:8001/api/v1/health
 Expect HTTP 200, `status: healthy`, `service: FinTrack AI API`, `version: 1.0.0`,
 and `access-control-allow-origin: http://localhost:5174` for the browser origin.
 In a browser, follow the skip link, navigate by keyboard, close the tour with
-Escape, and check the chart controls, mobile menu and footer. The preview
-forms must not send requests. From the repository root run `git status --short`
-and `git diff --check`.
+Escape, and check the chart controls, mobile menu and footer. Register with a
+15-character-or-longer passphrase, open the newest message in
+`backend/.mail/`, verify the address, sign in, reload to restore the memory
+session and confirm `/admin` is denied for a normal user. From the repository
+root run `git status --short` and `git diff --check`.
 
 ## Troubleshooting
 
@@ -179,3 +202,10 @@ and `git diff --check`.
   FinTrack service if running. Do not stop unrelated processes.
 - **Wrong interpreter:** `python -V` should report 3.12 inside the activated
   environment. Activate `backend/.venv`, not a global installation.
+- **Local launcher refuses to start:** it requires development mode and blank
+  `DATABASE_URL`/`DIRECT_DATABASE_URL`. Use the explicit Uvicorn command only
+  when an external target was intentionally configured.
+- **Google button disabled:** expected until `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET` are set; `/api/v1/auth/config` reports this state.
+- **No verification email:** with no SMTP host, inspect `backend/.mail/` after
+  registration or a reset request. Nothing is sent externally.

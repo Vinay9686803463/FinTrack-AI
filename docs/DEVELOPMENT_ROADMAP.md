@@ -1,7 +1,7 @@
 # Development roadmap
 
-**Step 1 and local Step 2 are complete. Neon activation is pending.
-Steps 3–15 are planned.** Numbers in parentheses
+**Steps 1–3 are complete locally. Neon activation and live external providers
+are pending. Steps 4–15 are planned.** Numbers in parentheses
 refer to the [feature checklist](FEATURE_CHECKLIST.md). The
 [architecture decisions](ARCHITECTURE.md#financial-data-decisions)
 apply throughout. Add automated tests as features land; Step 14 consolidates
@@ -25,12 +25,17 @@ PostgreSQL. See the [Step 2 report](STEP_2_REPORT.md).
 Pending: confirm the intended new Neon database with read-only preflight,
 obtain explicit authorization, then migrate, seed and verify remotely.
 
-### Step 3 — Authentication and recovery (1–5)
+### Step 3 — Authentication and recovery (1–5) — complete locally
 
-Implement registration and login with Argon2, Google OAuth, JWT authentication
-with expiry and refresh, email verification, and forgot and reset password
-flows via SMTP. Verify invalid credentials, token expiry, single-use recovery
-links and logout before enabling the preview forms.
+Implemented registration and login with Argon2id, Google OAuth/OIDC plumbing,
+15-minute JWT access tokens with rotating opaque refresh families, email
+verification, password recovery and change, profile GET/PATCH, role checks,
+session management, CSRF/Origin validation, strict CORS, rate limiting,
+redacted errors and branded responsive protected routes. Migration
+`0002_auth_sessions` extends the Step 2 token table without replacing rows.
+Verified with 86 backend tests, 9 frontend unit tests and 8 Chrome E2E tests;
+see the [Step 3 report](STEP_3_REPORT.md). Live Google, SMTP, Upstash and Neon
+verification is pending credentials and explicit authorization.
 
 ### Step 4 — Personal workspace (6, 32–33)
 

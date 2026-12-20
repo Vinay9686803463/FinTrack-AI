@@ -14,6 +14,7 @@ from app.core.rate_limit import RateLimiter
 from app.db import Database
 from app.middleware.request_log import log_request
 from app.services.email_service import Mailer
+from app.services.receipt_storage import LocalReceiptStorage
 
 
 @asynccontextmanager
@@ -41,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = Database(settings)
     app.state.limiter = RateLimiter(settings)
     app.state.mail = Mailer(settings)
+    app.state.receipts = LocalReceiptStorage(settings.receipt_storage_dir)
     app.middleware("http")(log_request)
     app.add_middleware(
         CORSMiddleware,

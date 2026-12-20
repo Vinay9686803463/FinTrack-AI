@@ -26,7 +26,8 @@ def test_upgrade_preserves_existing_user_and_refresh_row(pg_server):
             command.upgrade(config, "0001_fintrack")
             uid = conn.scalar(
                 text(
-                    "INSERT INTO users(full_name,email) VALUES ('Test','user@example.com') RETURNING id"
+                    "INSERT INTO users(full_name,email) "
+                    "VALUES ('Test','user@example.com') RETURNING id"
                 )
             )
             hashed = digest(token_urlsafe(48))

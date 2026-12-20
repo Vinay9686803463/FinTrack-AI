@@ -45,6 +45,8 @@ erDiagram
 The optional owner of a category is absent only for global defaults. A null
 budget or prediction category means overall monthly scope. A receipt can
 exist before it is attached to a transaction. Administrative authorship
-does not convey ownership of other users' private records.
+does not convey ownership of other users' private records. The Step 3 migration
+extends `refresh_tokens` with `session_id` and rotation/activity timestamps;
+the ER relationships are unchanged.
 
 [Field dictionary](DATABASE_SCHEMA.md) · [Invariants](DATABASE.md)

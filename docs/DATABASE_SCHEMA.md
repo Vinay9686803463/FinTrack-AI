@@ -1,8 +1,11 @@
-# PostgreSQL schema · `0001_fintrack`
+# PostgreSQL schema · `0002_auth_sessions` (head)
 
 The [initial revision](../backend/alembic/versions/0001_fintrack_initial_schema.py)
-creates 22 application tables plus Alembic's own `alembic_version` table.
-See the [relationships](ER_DIAGRAM.md) and [financial rules](DATABASE.md).
+creates 22 application tables plus Alembic's own `alembic_version` table. The
+[auth revision](../backend/alembic/versions/0002_auth_sessions.py) extends
+`refresh_tokens` in place and adds no table. No model, column or row from
+Step 2 was replaced. See the [relationships](ER_DIAGRAM.md) and
+[financial rules](DATABASE.md).
 
 **Notation:** all tables have `id UUID PRIMARY KEY` (Python UUIDv4 or
 `gen_random_uuid()` on the server). `T` adds `created_at TIMESTAMPTZ` and
@@ -30,7 +33,12 @@ Unique owner (at most one row). Defaults: INR, en-IN, Asia/Kolkata, DARK
 (also LIGHT/SYSTEM), first three notification flags on, reports and AI off.
 
 **3. `refresh_tokens` · C** — `user_id UUID`, `token_hash V(64)`,
-`expires_at TS`, `revoked_at TS?`.
+`expires_at TS`, `revoked_at TS?`; from `0002_auth_sessions`:
+`session_id UUID`, `session_started_at TS`, `last_activity_at TS`,
+`rotated_at TS?`. A partial unique index allows one unrevoked token per
+family. `session_id` doubles as the family ID; `expires_at` remains the
+immutable absolute expiry through rotations. Backfilled Step 2 rows reuse
+`created_at` for the start/activity timestamps.
 
 **4. `email_verification_tokens` · C** — `user_id UUID`, `token_hash V(64)`,
 `expires_at TS`, `used_at TS?`.
