@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         SavingsGoal,
         SystemSetting,
         Transaction,
+        TransactionTag,
         Transfer,
         UserSettings,
     )
@@ -87,6 +88,9 @@ class User(Timestamps, Base):
         back_populates="user", passive_deletes="all"
     )
     bill_reminders: Mapped[list["BillReminder"]] = relationship(
+        back_populates="user", passive_deletes="all"
+    )
+    transaction_tags: Mapped[list["TransactionTag"]] = relationship(
         back_populates="user", passive_deletes="all"
     )
     notifications: Mapped[list["Notification"]] = relationship(

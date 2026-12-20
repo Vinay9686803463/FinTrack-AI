@@ -52,9 +52,14 @@ breakdown, spending/savings/net-worth trends, account distribution, daily
 expense heatmap, URL-backed filters, responsive/light-dark reporting, and
 owner-scoped security. See [Step 5 report](STEP_5_REPORT.md).
 
-### Step 6 — Future scope
+### Step 6 — Advanced Transaction Management (approved 6A–6F) — in progress
 
-Step 6 has not started. Do not begin Step 6 work until requested.
+Approved scope (owner-approved): recurring transactions/subscriptions (6A),
+bills/reminders/notifications (6B), CSV import/export and PDF reports (6C),
+transaction tags/bulk operations/advanced filters (6D), DB+API+frontend
+integration (6E), and full verification/testing/docs (6F). Implementation must
+reuse existing finance ledger/validation/auth patterns, remain owner-scoped,
+idempotent where required, and preserve Steps 1–5 behavior.
 
 ### Step 7 — Budgets and goals (14–16)
 

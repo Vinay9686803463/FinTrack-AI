@@ -66,6 +66,12 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 
 - [x] 19. Financial analytics — Step 5 locally verified (owner-scoped aggregates, filters, comparisons, trends, heatmap)
 - [x] 20. Interactive charts — Step 5 locally verified (Recharts visuals + accessible data tables/tooltips/legends)
+- [ ] 6A. Recurring transactions and subscription management — Step 6 (approved, in progress)
+- [ ] 6B. Bill management, reminders and notification center — Step 6 (approved, in progress)
+- [ ] 6C. CSV import/export and PDF financial reports — Step 6 (approved, in progress)
+- [ ] 6D. Transaction tags, bulk operations and advanced filters — Step 6 (approved, in progress)
+- [ ] 6E. Step 6 DB/API/frontend integration and dashboard integration — Step 6 (approved, in progress)
+- [ ] 6F. Step 6 full verification, security/performance checks and docs — Step 6 (approved, in progress)
 - [ ] 21. PDF reports — Step 10
 - [ ] 22. Excel reports — Step 10
 - [ ] 23. CSV import and export — Step 10

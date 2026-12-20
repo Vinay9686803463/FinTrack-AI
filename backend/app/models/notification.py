@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy import CheckConstraint, Index, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -24,6 +25,9 @@ class Notification(Owned, Created, Base):
                 "UNUSUAL_SPENDING",
                 "MONTHLY_REPORT",
                 "SYSTEM",
+                "SUBSCRIPTION_RENEWAL",
+                "RECURRING_FAILED",
+                "IMPORT_COMPLETED",
             ),
         ),
         CheckConstraint("is_read = (read_at IS NOT NULL)", name="read_state"),
@@ -35,4 +39,9 @@ class Notification(Owned, Created, Base):
     notification_type: Mapped[str] = mapped_column(String(32))
     is_read: Mapped[bool] = mapped_column(server_default=false())
     read_at: Mapped[datetime | None]
+    action_url: Mapped[str | None] = mapped_column(String(300))
+    entity_type: Mapped[str | None] = mapped_column(String(40))
+    entity_id: Mapped[UUID | None]
+    dedupe_key: Mapped[str | None] = mapped_column(String(200))
+    dismissed_at: Mapped[datetime | None]
     user: Mapped["User"] = relationship(back_populates="notifications")

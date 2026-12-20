@@ -7,7 +7,9 @@ from app.api.v1.endpoints import (
     categories,
     finance,
     health,
+    notifications,
     receipts,
+    tags,
     transactions,
     transfers,
     users,
@@ -24,3 +26,5 @@ router.include_router(transfers.router)
 router.include_router(receipts.router)
 router.include_router(finance.router)
 router.include_router(analytics.router)
+router.include_router(tags.router)
+router.include_router(notifications.router)

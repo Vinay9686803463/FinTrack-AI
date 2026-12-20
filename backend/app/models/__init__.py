@@ -19,6 +19,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.savings_goal import SavingsGoal
 from app.models.system_setting import SystemSetting
 from app.models.transaction import Transaction
+from app.models.transaction_tag import TransactionTag, TransactionTagLink
 from app.models.transfer import Transfer
 from app.models.user import User
 from app.models.user_settings import UserSettings
@@ -43,6 +44,8 @@ __all__ = [
     "SavingsGoal",
     "SystemSetting",
     "Transaction",
+    "TransactionTag",
+    "TransactionTagLink",
     "Transfer",
     "User",
     "UserSettings",
