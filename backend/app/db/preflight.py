@@ -26,7 +26,11 @@ def inspect_database(url: URL, expected_name: str, settings: Settings) -> tuple[
             revision = "absent"
             if conn.scalar(text("SELECT to_regclass('public.alembic_version')")):
                 heads = conn.scalars(text("SELECT version_num FROM public.alembic_version")).all()
-                revision = "0001_fintrack" if heads == ["0001_fintrack"] else "other or unversioned"
+                revision = (
+                    heads[0]
+                    if heads in (["0001_fintrack"], ["0002_auth_sessions"])
+                    else "other or unversioned"
+                )
             return version, count, revision
     finally:
         engine.dispose()

@@ -1,0 +1,365 @@
+import asyncio
+from datetime import UTC, datetime, timedelta
+from secrets import token_urlsafe
+from uuid import uuid4
+
+import jwt
+import pytest
+from argon2 import PasswordHasher
+from pydantic import ValidationError
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.core.security import digest, hasher
+from app.models import (
+    AuditLog,
+    EmailVerificationToken,
+    PasswordResetToken,
+    RefreshToken,
+    User,
+    UserSettings,
+)
+from app.services.token_service import COOKIE
+from tests import auth_helpers as h
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+def app(engine):
+    app = h.test_app(engine)
+    yield app
+    app.state.database.dispose()
+
+
+@pytest.fixture
+async def c(app):
+    async with h.client(app) as c:
+        yield c
+
+
+async def test_registration_verification_and_login(app, c, engine):
+    data = h.REGISTRATION | {"email": " Reader@EXAMPLE.com ", "full_name": "  साहिल Rao  "}
+    result = await c.post("auth/register", json=data)
+    assert result.status_code == 202 and set(result.json()) == {"message"}
+    duplicate = await c.post("auth/register", json=h.REGISTRATION)
+    assert duplicate.status_code == 202 and duplicate.json() == result.json()
+    assert len(app.state.mail.outbox) == 1
+    raw = h.link(app)
+    with Session(engine) as db:
+        user = h.get_user(db)
+        assert user.full_name == "साहिल Rao" and user.role == "USER" and not user.is_verified
+        assert user.settings.currency == "INR" and user.settings.timezone == "Asia/Kolkata"
+        assert user.password_hash.startswith("$argon2id$") and hasher.verify(
+            user.password_hash, h.PASSWORD
+        )
+        token = db.scalar(select(EmailVerificationToken))
+        assert token.token_hash == digest(raw)
+        assert abs(token.expires_at - token.created_at - timedelta(hours=24)) < timedelta(seconds=3)
+    assert (await c.get("auth/verify-email")).status_code == 405
+    assert (await c.post("auth/verify-email", json={"token": raw})).status_code == 204
+    assert "Welcome" in app.state.mail.outbox[-1]["Subject"]
+    assert (await c.post("auth/verify-email", json={"token": raw})).status_code == 400
+    response = await h.login(c)
+    user = response.json()["user"]
+    assert set(user) == {"id", "full_name", "email", "role", "is_verified"}
+    assert user["is_verified"] and user["email"] == h.EMAIL
+    assert h.PASSWORD not in response.text and c.cookies[COOKIE] not in response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    for path in ["auth/me", "users/me"]:
+        assert (await c.get(path)).json() == user
+    with Session(engine) as db:
+        assert h.get_user(db).last_login_at
+        assert set(db.scalars(select(AuditLog.action))) >= {"LOGIN", "CREATE", "UPDATE"}
+
+
+async def test_duplicate_registration_race(app, c, engine):
+    responses = await asyncio.gather(
+        *(c.post("auth/register", json=h.REGISTRATION) for _ in range(2))
+    )
+    assert [r.status_code for r in responses] == [202, 202]
+    assert len(app.state.mail.outbox) == 1
+    with Session(engine) as db:
+        for model in (User, UserSettings, EmailVerificationToken):
+            assert db.scalar(select(func.count()).select_from(model)) == 1
+
+
+async def test_registration_validation_and_redaction(c, engine):
+    for change in (
+        {"role": "ADMIN"},
+        {"email": "not-mail"},
+        {"email": "' OR 1=1 --"},
+        {"full_name": "\n "},
+        {"confirm_password": token_urlsafe(24)},
+        *[
+            dict(password=p, confirm_password=p)
+            for p in ("short", "password123456789", "abcabcabcabcabc", " " * 20, "z" * 257)
+        ],
+    ):
+        response = await c.post("auth/register", json=h.REGISTRATION | change)
+        assert response.status_code == 422 and h.PASSWORD not in response.text
+    with Session(engine) as db:
+        assert not h.get_user(db)
+
+
+async def test_long_unicode_exact_password(c, engine):
+    raw = "  " + token_urlsafe(80) + " 藍色 мир 🌙 "
+    data = h.REGISTRATION | dict(password=raw, confirm_password=raw)
+    assert (await c.post("auth/register", json=data)).status_code == 202
+    with Session(engine) as db:
+        encoded = h.get_user(db).password_hash
+        assert hasher.verify(encoded, raw)
+        from app.core.security import verify_password
+
+        assert not verify_password(encoded, raw.strip())
+
+
+async def test_no_credential_or_status_enumeration(c, engine):
+    h.account(engine, is_verified=False)
+    h.account(engine, email="inactive@example.com", is_active=False)
+    results = []
+    for email, pw in [
+        (h.EMAIL, h.PASSWORD),
+        ("inactive@example.com", h.PASSWORD),
+        ("absent@example.com", h.PASSWORD),
+        (h.EMAIL, "' OR 1=1 --"),
+    ]:
+        response = await c.post("auth/login", json=dict(email=email, password=pw))
+        assert response.status_code == 401 and COOKIE not in response.cookies
+        results.append(response.text)
+    assert len(set(results)) == 1
+
+
+async def test_rehash_role_and_profile_restrictions(c, engine):
+    uid = h.account(engine, password_hash=PasswordHasher(time_cost=1).hash(h.PASSWORD))
+    await h.login(c)
+    assert (await c.get("auth/admin-check")).status_code == 403
+    for extra in [dict(role="ADMIN"), dict(is_verified=True), dict(id=str(uuid4()))]:
+        assert (await c.patch("users/me", json={"full_name": "New"} | extra)).status_code == 422
+    name = "O'Brien'; SELECT 1; --"
+    assert (await c.patch("users/me", json={"full_name": name})).json()["full_name"] == name
+    with Session(engine) as db, db.begin():
+        user = db.get(User, uid)
+        assert user.role == "USER" and not hasher.check_needs_rehash(user.password_hash)
+        user.role = "ADMIN"
+    assert (await c.get("auth/admin-check")).json() == {"role": "ADMIN"}
+    with Session(engine) as db, db.begin():
+        db.get(User, uid).is_active = False
+    assert (await c.get("auth/me")).status_code == 401
+    assert (await c.post("auth/refresh")).status_code == 401
+
+
+async def test_access_validation(c, app, engine):
+    h.account(engine)
+    token = (await h.login(c)).json()["access_token"]
+    key = app.state.settings.signing_key
+    claims = jwt.decode(
+        token, key, algorithms=["HS256"], audience="fintrack-web", issuer="fintrack-ai"
+    )
+    assert claims["exp"] - claims["iat"] == 900 and claims["type"] == "access"
+    assert (await c.get("auth/me", headers={"Authorization": "Bearer invalid"})).status_code == 401
+    for change in (
+        {"exp": 1},
+        {"iat": claims["exp"]},
+        {"aud": "other"},
+        {"iss": "other"},
+        {"type": "refresh"},
+        {"sid": str(uuid4())},
+        {"sub": str(uuid4())},
+        {"jti": None},
+    ):
+        encoded = jwt.encode(claims | change, key, algorithm="HS256")
+        assert (
+            await c.get("auth/me", headers={"Authorization": "Bearer " + encoded})
+        ).status_code == 401
+    other = jwt.encode(claims, token_urlsafe(40), algorithm="HS256")
+    assert (await c.get("auth/me", headers={"Authorization": "Bearer " + other})).status_code == 401
+
+
+@pytest.mark.parametrize(("remember", "days"), [(True, 30), (False, 7)])
+async def test_cookie_rotation_replay_and_expiry(c, engine, remember, days):
+    h.account(engine)
+    result = await h.login(c, remember_me=remember)
+    cookie = result.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie and "path=/api/v1/auth" in cookie
+    old = c.cookies[COOKIE]
+    assert (await c.post("auth/refresh")).status_code == 200
+    assert c.cookies[COOKIE] != old
+    with Session(engine) as db:
+        rows = db.scalars(select(RefreshToken).order_by(RefreshToken.created_at)).all()
+        assert len(rows) == 2 and rows[0].token_hash == digest(old) and rows[0].rotated_at
+        assert rows[1].token_hash == digest(c.cookies[COOKIE])
+        assert rows[0].session_id == rows[1].session_id
+        assert (
+            rows[0].expires_at
+            == rows[1].expires_at
+            == rows[0].session_started_at + timedelta(days=days)
+        )
+    replay = await c.post("auth/refresh", headers={"Cookie": f"{COOKIE}={old}"})
+    assert replay.status_code == 401
+    assert (await c.get("auth/me")).status_code == 401
+    assert (await c.post("auth/refresh")).status_code == 401
+
+
+async def test_refresh_race_has_one_winner(app, c, engine):
+    h.account(engine)
+    await h.login(c)
+    cookie = {"Cookie": f"{COOKIE}={c.cookies[COOKIE]}"}
+    responses = await asyncio.gather(*(c.post("auth/refresh", headers=cookie) for _ in range(2)))
+    codes = sorted(r.status_code for r in responses)
+    assert codes in ([200, 409], [200, 401])
+    with Session(engine) as db:
+        rows = db.scalars(select(RefreshToken)).all()
+        assert len(rows) == 2 and sum(row.revoked_at is None for row in rows) == int(409 in codes)
+
+
+async def test_session_ownership_revoke_and_logout(app, c, engine):
+    h.account(engine)
+    h.account(engine, email="another@example.com")
+    await h.login(c)
+    async with h.client(app) as other:
+        await h.login(other, email="another@example.com")
+        sid = (await other.get("auth/sessions")).json()[0]["session_id"]
+        assert (await c.delete(f"auth/sessions/{sid}")).status_code == 404
+        assert (await other.post("auth/logout")).status_code == 204
+        assert COOKIE not in other.cookies and (await other.get("auth/me")).status_code == 401
+        await h.login(other)
+        sessions = (await c.get("auth/sessions")).json()
+        assert len(sessions) == 2 and sum(row["current"] for row in sessions) == 1
+        sid = next(row["session_id"] for row in sessions if not row["current"])
+        assert (await c.delete(f"auth/sessions/{sid}")).status_code == 204
+        assert (await other.get("auth/me")).status_code == 401
+        await h.login(other)
+        assert (await c.post("auth/logout-all")).status_code == 204
+        assert (await other.post("auth/refresh")).status_code == 401
+        assert (await c.get("auth/me")).status_code == 401
+
+
+def expire(engine, model):
+    now = datetime.now(UTC)
+    with Session(engine) as db, db.begin():
+        db.execute(
+            update(model).values(
+                created_at=now - timedelta(days=2), expires_at=now - timedelta(minutes=1)
+            )
+        )
+
+
+async def test_expired_links_and_resend(app, c, engine):
+    await c.post("auth/register", json=h.REGISTRATION)
+    first = h.link(app)
+    assert (await c.post("auth/resend-verification", json={"email": h.EMAIL})).status_code == 202
+    assert (await c.post("auth/verify-email", json={"token": first})).status_code == 400
+    expire(engine, EmailVerificationToken)
+    assert (await c.post("auth/verify-email", json={"token": h.link(app)})).status_code == 400
+    await c.post("auth/resend-verification", json={"email": h.EMAIL})
+    assert (await c.post("auth/verify-email", json={"token": h.link(app)})).status_code == 204
+    await h.login(c)
+    expire(engine, RefreshToken)
+    assert (await c.get("auth/me")).status_code == 401
+    assert (await c.post("auth/refresh")).status_code == 401
+    await c.post("auth/forgot-password", json={"email": h.EMAIL})
+    expire(engine, PasswordResetToken)
+    data = dict(token=h.link(app), password=h.PASSWORD, confirm_password=h.PASSWORD)
+    assert (await c.post("auth/reset-password", json=data)).status_code == 400
+
+
+async def test_forgot_reset_and_change(app, c, engine):
+    h.account(engine)
+    await h.login(c)
+    path = "auth/forgot-password"
+    a = await c.post(path, json={"email": "absent@example.com"})
+    b = await c.post(path, json={"email": h.EMAIL})
+    assert a.status_code == b.status_code == 202 and a.json() == b.json()
+    assert len(app.state.mail.outbox) == 1
+    old = h.link(app)
+    await c.post(path, json={"email": h.EMAIL})
+    raw = h.link(app)
+    with Session(engine) as db:
+        row = db.scalar(select(PasswordResetToken).where(PasswordResetToken.used_at.is_(None)))
+        assert row.token_hash == digest(raw)
+        assert abs(row.expires_at - row.created_at - timedelta(minutes=30)) < timedelta(seconds=3)
+    new = token_urlsafe(40)
+    data = dict(token=raw, password=new, confirm_password=new)
+    assert (await c.post("auth/reset-password", json=data | {"token": old})).status_code == 400
+    assert (await c.post("auth/reset-password", json=data)).status_code == 204
+    assert (await c.post("auth/reset-password", json=data)).status_code == 400
+    assert (await c.get("auth/me")).status_code == 401
+    assert "changed" in app.state.mail.outbox[-1]["Subject"]
+    await h.login(c, password=new)
+    data = dict(current_password=h.PASSWORD, password=h.PASSWORD, confirm_password=h.PASSWORD)
+    assert (await c.post("auth/change-password", json=data)).status_code == 403
+    assert (
+        await c.post("auth/change-password", json=data | {"current_password": new})
+    ).status_code == 204
+    assert (await c.get("auth/me")).status_code == 401
+    await h.login(c)
+
+
+async def test_origin_csrf_and_secure_cookie(c, app, engine):
+    h.account(engine)
+    for headers in [
+        {"Origin": "https://untrusted.example"},
+        {"Origin": "null"},
+        {"X-FinTrack-CSRF": ""},
+    ]:
+        assert (await c.post("auth/refresh", headers=headers)).status_code == 403
+    async with h.client(app) as other:
+        other.headers.clear()
+        assert (await other.post("auth/logout")).status_code == 403
+    app.state.settings.cookie_secure = True
+    assert "Secure" in (await h.login(c)).headers["set-cookie"]
+
+
+async def test_login_and_recovery_limits(c, app):
+    app.state.settings.login_limit = 2
+    for path, data, count in [
+        ("login", dict(email=h.EMAIL, password=token_urlsafe(24)), 2),
+        ("forgot-password", dict(email=h.EMAIL), 3),
+        ("resend-verification", dict(email=h.EMAIL), 3),
+    ]:
+        for _ in range(count):
+            assert (await c.post("auth/" + path, json=data)).status_code in (401, 202)
+        result = await c.post("auth/" + path, json=data)
+        assert result.status_code == 429 and int(result.headers["Retry-After"]) > 0
+    app.state.settings.register_ip_limit = 1
+    for ip, status in [("192.0.2.1", 202), ("192.0.2.2", 429)]:
+        assert (
+            await c.post("auth/register", json=h.REGISTRATION, headers={"X-Forwarded-For": ip})
+        ).status_code == status
+
+
+async def test_refresh_limiter_and_upstash_outage(c, app, engine, monkeypatch):
+    h.account(engine)
+    app.state.settings.refresh_limit = 1
+    await h.login(c)
+    assert (await c.post("auth/refresh")).status_code == 200
+    assert (await c.post("auth/refresh")).status_code == 429
+
+    class Cache:
+        def eval(self, script, keys, args):
+            assert "INCR" in script and "EXPIRE" in script
+            assert keys[0].startswith("fintrack-ai:test:") and h.EMAIL not in keys[0]
+            raise ConnectionError
+
+    monkeypatch.setattr(app.state.limiter, "redis", Cache())
+    assert (await c.post("auth/forgot-password", json={"email": h.EMAIL})).status_code == 503
+
+
+async def test_insecure_configuration_rejected():
+    for options in (
+        dict(app_env="production"),
+        dict(cookie_samesite="none"),
+        dict(jwt_algorithm="none"),
+        dict(jwt_secret_key="x" * 64),
+        dict(upstash_redis_rest_url="http://example.com"),
+    ):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, **options)

@@ -1,0 +1,67 @@
+"""Run Playwright with a private database, mail directory and loopback-only API."""
+
+import os
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+import uvicorn
+from alembic import command
+from sqlalchemy import create_engine
+
+from app.core.logging import logger
+from tests.auth_helpers import test_app
+from tests.conftest import alembic_config
+from tests.postgres import fresh_database, private_cluster
+
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+
+def main() -> None:
+    with (
+        private_cluster() as server,
+        fresh_database(server) as url,
+        TemporaryDirectory(dir=server.query["host"]) as inbox,
+        socket.socket() as sock,
+    ):
+        engine = create_engine(url)
+        with engine.connect() as conn:
+            command.upgrade(alembic_config(conn), "head")
+        sock.bind(("127.0.0.1", 0))
+        api = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        web = "http://127.0.0.1:5184"
+        app = test_app(engine, frontend_url=web, backend_url=api, cors_origins=[web])
+        logger.setLevel("WARNING")
+        app.state.mail.capture = Path(inbox)
+        config = uvicorn.Config(app, access_log=False, proxy_headers=False, log_level="warning")
+        service = uvicorn.Server(config)
+        thread = Thread(target=service.run, kwargs={"sockets": [sock]})
+        thread.start()
+        try:
+            env = {
+                key: os.environ[key]
+                for key in ("HOME", "PATH", "LANG", "TMPDIR")
+                if key in os.environ
+            }
+            env.update(
+                VITE_API_BASE_URL=f"{api}/api/v1",
+                FINTRACK_TEST_INBOX=inbox,
+                FINTRACK_CHROME=shutil.which("google-chrome") or "",
+            )
+            subprocess.run(
+                [FRONTEND / "node_modules/.bin/playwright", "test"],
+                cwd=FRONTEND,
+                env=env,
+                check=True,
+            )
+        finally:
+            service.should_exit = True
+            thread.join()
+            engine.dispose()
+
+
+if __name__ == "__main__":
+    main()

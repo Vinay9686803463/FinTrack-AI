@@ -128,7 +128,7 @@
     right: 25%;
   }
 
-  .tour-dialog, .auth-panel {
+  .tour-dialog {
     width: min(92%, 460px);
     margin: auto;
     padding: clamp(24px, 4vw, 36px);
@@ -140,27 +140,6 @@
   }
 
   .tour-dialog::backdrop { background: #03050ed9; }
-  .auth-page {
-    display: grid;
-    flex: 1;
-    padding-block: 48px;
-    background: radial-gradient(ellipse at 50% 0%, #131b3b, transparent 65%);
-  }
-
-  .auth-panel h1 { font-size: 2rem; font-weight: 600; letter-spacing: -.04em; }
-  .preview-notice {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    font-size: .875rem;
-    color: #c1d9ff;
-    background: #3b82f61a;
-    padding: 12px;
-    border-radius: 10px;
-    margin: 16px 0 24px;
-  }
-
-  .preview-notice svg { margin-top: 2px; }
   .auth-panel label { font-size: .875rem; font-weight: 500; }
   .field {
     margin-top: 8px;

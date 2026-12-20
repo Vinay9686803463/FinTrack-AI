@@ -4,21 +4,31 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.logging import logger
+from app.services.token_service import clear_cookie
 
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
-        return JSONResponse(
+        response = JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": "http_error", "message": exc.detail}},
             headers=exc.headers,
         )
+        if exc.status_code == 401 and request.url.path == "/api/v1/auth/refresh":
+            clear_cookie(response, request.app.state.settings)
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         # Input values can include passwords or financial information.
-        fields = [{"location": e["loc"], "type": e["type"]} for e in exc.errors()]
+        fields = [
+            {
+                "location": e["loc"][:2] if e["type"] != "extra_forbidden" else ["body"],
+                "type": e["type"],
+            }
+            for e in exc.errors()
+        ]
         return JSONResponse(
             status_code=422,
             content={
@@ -30,15 +40,16 @@ def register_exception_handlers(app: FastAPI) -> None:
             },
         )
 
-    @app.exception_handler(Exception)
-    async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-        request_id = request.state.request_id
-        logger.error(
-            "http.unexpected_error",
-            extra={"request_id": request_id, "exception_type": type(exc).__name__},
-        )
-        return JSONResponse(
-            status_code=500,
-            content={"error": {"code": "internal_error", "message": "Internal server error"}},
-            headers={"X-Request-ID": request_id},
-        )
+
+def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    # Handle errors inside the request middleware so the server doesn't log a
+    # full exception containing database or provider response details.
+    request_id = request.state.request_id
+    logger.error(
+        "http.unexpected_error",
+        extra={"request_id": request_id, "exception_type": type(exc).__name__},
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"error": {"code": "internal_error", "message": "Internal server error"}},
+    )

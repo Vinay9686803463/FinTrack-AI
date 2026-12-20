@@ -4,12 +4,31 @@ import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Header from '../components/layout/Header'
 import Footer from '../components/layout/Footer'
 import Welcome from '../pages/Welcome'
+import { restoreAuth } from '../services/authService'
+import AdminRoute from './AdminRoute'
+import ProtectedRoute from './ProtectedRoute'
+import PublicRoute from './PublicRoute'
 
-const AuthPage = lazy(() => import('../pages/auth/AuthPage'))
+const Login = lazy(() => import('../pages/auth/Login'))
+const Register = lazy(() => import('../pages/auth/Register'))
+const ForgotPassword = lazy(() => import('../pages/auth/ForgotPassword'))
+const ResetPassword = lazy(() => import('../pages/auth/ResetPassword'))
+const VerifyEmail = lazy(() => import('../pages/auth/VerifyEmail'))
+const CheckEmail = lazy(() => import('../pages/auth/CheckEmail'))
+const GoogleCallback = lazy(() => import('../pages/auth/GoogleCallback'))
+const AccountHome = lazy(() => import('../pages/auth/AccountHome'))
 const pageTitles = {
   '/': 'FinTrack AI',
-  '/sign-in': 'Sign In | FinTrack AI',
+  '/login': 'Sign In | FinTrack AI',
   '/register': 'Create your account | FinTrack AI',
+  '/forgot-password': 'Account recovery | FinTrack AI',
+  '/reset-password': 'Choose a new passphrase | FinTrack AI',
+  '/check-email': 'Check email | FinTrack AI',
+  '/verify-email': 'Verify email | FinTrack AI',
+  '/auth/google/callback': 'Google sign-in | FinTrack AI',
+  '/dashboard': 'My account | FinTrack AI',
+  '/admin': 'Administrator | FinTrack AI',
+  '/unauthorized': 'Access denied | FinTrack AI',
 }
 
 function NotFound() {
@@ -24,6 +43,10 @@ function NotFound() {
 export default function AppRoutes() {
   const { pathname, hash, key } = useLocation()
   const home = pathname === '/'
+  const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
+    '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
+
+  useEffect(() => { restoreAuth() }, [])
 
   useEffect(() => {
     document.title = pageTitles[pathname] ?? 'Page not found | FinTrack AI'
@@ -40,19 +63,36 @@ export default function AppRoutes() {
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="skip-link">Skip to content</a>
-      <Header home={home} key={pathname} />
+      {!auth && <Header home={home} key={pathname} />}
       <main id="main" tabIndex={-1} className="flex flex-1 flex-col">
         <Suspense fallback={<p role="status" className="m-auto p-12 text-muted">Loading page…</p>}>
           <Routes>
             <Route path="/" element={<Welcome />} />
-            <Route path="/sign-in" element={<AuthPage key="sign-in" />} />
-            <Route path="/login" element={<Navigate to="/sign-in" replace />} />
-            <Route path="/register" element={<AuthPage key="register" registering />} />
+            <Route path="/sign-in" element={<Navigate to="/login" replace />} />
+            <Route element={<PublicRoute />}>
+              <Route path="/login" element={<Login />} />
+              <Route path="/register" element={<Register />} />
+              <Route path="/forgot-password" element={<ForgotPassword />} />
+              <Route path="/check-email" element={<CheckEmail />} />
+            </Route>
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/auth/google/callback" element={<GoogleCallback />} />
+            <Route element={<ProtectedRoute />}>
+              <Route path="/dashboard" element={<AccountHome />} />
+              <Route element={<AdminRoute />}>
+                <Route path="/admin" element={<AccountHome admin />} />
+              </Route>
+              <Route path="/unauthorized" element={<section className="m-auto p-8 text-center">
+                <h1 className="text-2xl mb-4">Access denied</h1>
+                <Link className="text-link" to="/dashboard">Back to your account</Link>
+              </section>} />
+            </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </main>
-      <Footer />
+      {!auth && <Footer />}
     </div>
   )
 }

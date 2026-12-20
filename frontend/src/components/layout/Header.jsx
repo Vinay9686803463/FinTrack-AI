@@ -40,7 +40,7 @@ function Navigation() {
           How it works
         </button>
         <Link to="/#faq" onClick={closeMenu}>FAQ</Link>
-        <Link to="/sign-in" className="md:hidden" onClick={closeMenu}>Sign In</Link>
+        <Link to="/login" className="md:hidden" onClick={closeMenu}>Sign In</Link>
       </div>
     </nav>
   )
@@ -55,7 +55,7 @@ export default function Header({ home }) {
           <>
             <Navigation />
             <div className="auth-links flex items-center">
-              <Link to="/sign-in" className="hidden font-medium hover:text-blue-300 md:block">
+              <Link to="/login" className="hidden font-medium hover:text-blue-300 md:block">
                 Sign In
               </Link>
               <Link to="/register" className="button primary">

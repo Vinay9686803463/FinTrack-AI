@@ -8,6 +8,8 @@
 *.p12
 *.pfx
 secrets/
+.mail/
+.local-pg/
 .vercel/
 
 # JavaScript, bundlers and test tools

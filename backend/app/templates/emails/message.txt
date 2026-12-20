@@ -1,0 +1,9 @@
+FinTrack AI
+
+{{ subject }}
+
+{{ detail }}
+
+{{ label }}: {{ url }}
+
+Keep this message private. FinTrack AI will never ask for your password by email.

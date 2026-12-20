@@ -16,7 +16,7 @@ const features = [
 const questions = [
   {
     title: 'What can I try in the preview?',
-    answer: 'Change the time range on the chart, hide example amounts, or take the product tour. The dashboard is an illustration. Account creation, sign-in and financial tracking aren’t available yet.',
+    answer: 'Change the time range on the chart, hide example amounts, or take the product tour. The dashboard is an illustration. You can create an account and sign in. Financial tracking is coming later.',
   },
   {
     title: 'Which currency does FinTrack AI use?',

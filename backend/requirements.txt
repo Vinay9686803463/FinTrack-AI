@@ -6,8 +6,13 @@ psycopg[binary]==3.3.10
 alembic==1.20.1
 pydantic==2.14.4
 pydantic-settings==2.16.4
-PyJWT==2.15.1
+PyJWT[crypto]==2.15.1
 argon2-cffi==25.1.0
+email-validator==2.4.0
+Authlib==1.9.12
+upstash-redis==1.10.0
+Jinja2==3.1.6
+zxcvbn==4.5.0
 python-multipart==0.0.37
 httpx==0.29.0
 python-json-logger==4.2.0

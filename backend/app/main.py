@@ -10,8 +10,10 @@ from app.api.v1.router import router as v1_router
 from app.core.config import Settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, logger
+from app.core.rate_limit import RateLimiter
 from app.db import Database
 from app.middleware.request_log import log_request
+from app.services.email_service import Mailer
 
 
 @asynccontextmanager
@@ -37,14 +39,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.database = Database(settings)
+    app.state.limiter = RateLimiter(settings)
+    app.state.mail = Mailer(settings)
+    app.middleware("http")(log_request)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
-        allow_methods=["GET"],
-        allow_headers=["Content-Type"],
-        expose_headers=["X-Request-ID"],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE", "PATCH"],
+        allow_headers=["Content-Type", "Authorization", "X-FinTrack-CSRF"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
-    app.middleware("http")(log_request)
     register_exception_handlers(app)
     app.add_api_route("/", health, methods=["GET"], name="root", tags=["Health"])
     app.add_api_route("/api/health", health, methods=["GET"], tags=["Health"])

@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import Request, Response
 from starlette.middleware.base import RequestResponseEndpoint
 
+from app.core.exceptions import unexpected_error
 from app.core.logging import logger
 
 
@@ -12,9 +13,23 @@ async def log_request(request: Request, call_next: RequestResponseEndpoint) -> R
     start = perf_counter()
     status = 500
     try:
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            response = unexpected_error(request, exc)
         status = response.status_code
         response.headers["X-Request-ID"] = request.state.request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if request.url.path.startswith(("/api/v1/auth", "/api/v1/users")):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; frame-ancestors 'none'"
+            )
+        if request.app.state.settings.app_env in ("staging", "production"):
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
     finally:
         # Record the route template, never query strings, identifiers, headers or bodies.
