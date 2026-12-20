@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     accounts,
+    analytics,
     auth,
     categories,
     finance,
@@ -22,3 +23,4 @@ router.include_router(transactions.router)
 router.include_router(transfers.router)
 router.include_router(receipts.router)
 router.include_router(finance.router)
+router.include_router(analytics.router)
