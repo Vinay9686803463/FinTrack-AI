@@ -62,17 +62,62 @@ User fields are `id`, `full_name`, `email`, `role`, `is_active`, `is_verified`,
 `last_login_at` and `created_at`. Role and verification flags are never
 accepted from a payload.
 
+## Financial workspace
+
+All **30 operations** below use `/api/v1`, an active verified owner and the
+request conventions above. IDs are UUIDs. Never submit owner IDs or computed
+balances. Pass money as decimal strings, dates as `YYYY-MM-DD` and currencies
+as three uppercase letters. Money and percentage responses have two decimal
+places. `POST` creates return 201; archive/restore, reads, edits and voids
+return 200. Receipt deletion returns 204.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET, POST | `/accounts` | All accounts including archived; create with `name`, `account_type`, optional `opening_balance` (0), `currency` (INR), `institution_name`, `description`, `credit_limit`, `color`, `icon`. |
+| GET, PATCH | `/accounts/{account_id}` | Details with `current_balance` and `available_balance`; writable fields as above, currency immutable. |
+| POST | `/accounts/{account_id}/archive`, `/accounts/{account_id}/restore` | Toggle active status; historical balances are retained. |
+| GET, POST | `/categories` | Defaults and custom; optional `kind=INCOME\|EXPENSE`, `include_archived=false`. Create with `name`, `category_type`, optional `icon`, `color`. |
+| GET, PATCH | `/categories/{category_id}` | Includes active `usage_count`; update `name`, `icon` or `color` on custom categories. |
+| POST | `/categories/{category_id}/archive`, `/categories/{category_id}/restore` | Toggle an owned custom category. |
+| GET, POST | `/transactions` | Paginated history (below); create with `account_id`, `category_id`, `transaction_type`, `title`, `amount`, `transaction_date`. Optional `payment_method` (OTHER), `description`, `merchant_name`, `reference_number`, `idempotency_key`. |
+| GET, PATCH, DELETE | `/transactions/{transaction_id}` | Detail includes `receipt_count`, `currency`, `is_void`, `voided_at`; patch create fields except request key. DELETE voids once, preserving history. |
+| GET, POST | `/transfers` | Paginated list; create with `source_account_id`, `destination_account_id`, `amount`, `transfer_date`, `idempotency_key`; optional `description`, `reference_number`. |
+| GET | `/transfers/{transfer_id}` | Includes account names, currency, `reversed` and `is_reversal`. |
+| POST | `/transfers/{transfer_id}/reverse` | Opposite transfer after funds checks; returns the same reversal on replay (201). |
+| GET, POST | `/transactions/{transaction_id}/receipts` | Metadata list or multipart `file` upload to an active entry. PDF/JPEG/PNG/WebP, 5 MiB maximum. |
+| GET | `/receipts/{receipt_id}/download` | Owner-only binary attachment; the browser also uses it for preview. |
+| DELETE | `/receipts/{receipt_id}` | Remove the metadata and clean up the private object. |
+| GET | `/finance/summary` | All-time income, expenses, net savings, rate, assets, liabilities, net worth and counts. |
+| GET | `/finance/monthly-summary` | `months=6` (1–24); oldest month through current local month, including zero months. |
+| GET | `/finance/breakdown` | `kind=EXPENSE` or `INCOME`, `group_by=category` or `account`; all-time `id`, `name`, `amount` rows. |
+| GET, PATCH | `/finance/settings` | `currency`, `language`, `timezone`, `theme`, local `today`; only `theme` is writable (`DARK`, `LIGHT`, `SYSTEM`). |
+
+The three summary reads accept `currency=INR` by default. Transaction and
+transfer pages return `items`, `total`, `page` (1–1,000,000), `page_size`
+(1–100, default 20) and `pages`. History also returns `totals` per currency
+over all matching rows, excluding voids and transfers. Filters:
+
+- `search` (up to 100 characters, literal case-insensitive substring),
+  `kind=INCOME|EXPENSE|TRANSFER`, `account_id` (either transfer leg),
+  `category_id`, `currency`, inclusive `date_from`, `date_to`, `min_amount`,
+  `max_amount`, `include_void=false`, `include_transfers=false`. The workspace
+  requests combined activity; `kind=TRANSFER` also includes transfer rows.
+- `sort=date|amount|title|created` and `order=asc|desc` default to date
+  descending with deterministic ties. Rows include `month` (`YYYY-MM`).
+- Request keys are unique per owner and resource type. Retry the same payload
+  with the same key. The transfer prefix `reverse:` is reserved for the API.
+
 ## Status codes
 
 | Code | Meaning |
 | --- | --- |
 | 200 / 201 / 202 / 204 | Success; 202 for intentionally generic email responses. |
 | 303 | Google authorization or application callback redirect. |
-| 400 | Invalid, expired or already consumed token. |
+| 400 | Invalid token, business rule violation, insufficient funds or invalid receipt. |
 | 401 | Missing, invalid or revoked identity; invalid refresh also clears the cookie. |
-| 403 | CSRF/origin rejection, unverified account or non-admin role. |
-| 404 | Session not owned or not active. |
-| 409 | Concurrent refresh already in flight. |
+| 403 | CSRF/origin rejection, unverified account, non-admin role or protected default category. |
+| 404 | Missing or inaccessible session or financial resource. |
+| 409 | Conflicting request key, duplicate category, immutable void/reversal or concurrent refresh. |
 | 422 | Request validation failure without submitted values. |
 | 429 | Rate limit; see `Retry-After`. |
 | 503 | Provider unavailable: unconfigured Google, Redis or failed limiter, or disconnected database probe. |

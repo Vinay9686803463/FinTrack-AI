@@ -1,17 +1,24 @@
 # Alembic operations and recovery
 
 Run from `backend/` with `.venv` active. The current single head is
-`0002_auth_sessions`; its parent is `0001_fintrack`. The initial revision
+`0003_finance_management`. The chain is
+`0001_fintrack` → `0002_auth_sessions` → `0003_finance_management`. The initial revision
 contains ordered PostgreSQL DDL for 22 application tables, named indexes,
 unique/check constraints, 34 foreign keys and trigger functions. The auth
 revision extends `refresh_tokens` with session-family fields and a partial
 unique index, backfilling rather than replacing existing rows.
+The finance revision adds nullable `accounts.description` and `credit_limit`,
+`transactions.is_void` (false) and `voided_at` (nullable), and
+`receipts.size_bytes` (0). It checks limits and void stamps and expands
+`audit_logs.entity_type` for ACCOUNT, TRANSACTION, TRANSFER and RECEIPT.
 `alembic_version` is separate bookkeeping.
 
 `alembic/env.py` imports all models, renders the underlying PostgreSQL types
 for the Python bind validators, and compares live schema and metadata. The
-revision is self-contained. The application never calls `create_all`, migrates
-on startup or seeds automatically.
+revisions are self-contained. API startup does not run DDL or seed. The
+explicit local launcher migrates and seeds only when creating a cluster.
+For an existing cluster, check its revision and back up before an authorized
+owner-role upgrade. Do not stamp a revision in place of applying its DDL.
 
 ## Local checks
 
@@ -55,7 +62,7 @@ Alembic prefers `DIRECT_DATABASE_URL` and uses `NullPool`. The seed command
 uses `DATABASE_URL`, inserts only the 20 expense and 10 income defaults in
 one transaction, and ignores unique conflicts. It does not update existing
 rows or create users, credentials, balances or transactions. Expected on a
-fresh installation: head `0002_auth_sessions`, no pending upgrade operations,
+fresh installation: head `0003_finance_management`, no pending upgrade operations,
 30 defaults and 23 tables including Alembic's. A repeated seed on that same
 state inserts zero. No remote migration or seed has been performed here.
 

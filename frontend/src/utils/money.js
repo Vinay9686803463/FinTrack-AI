@@ -15,8 +15,8 @@ export function formatMoney(value, currency = 'INR') {
   return `${sign}${symbol}${g}.${(frac + '00').slice(0, 2)}`
 }
 
-export function todayISO() {
-  const d = new Date()
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+export function todayISO(timeZone = 'Asia/Kolkata') {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(new Date())
 }

@@ -1,5 +1,4 @@
 from datetime import date
-from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -8,7 +7,13 @@ from fastapi import APIRouter, Depends, Query
 from app.api.dependencies import DB, Verified, csrf
 from app.models import Category, Transaction
 from app.repositories import finance_repository as repo
-from app.schemas.finance import TransactionCreate, TransactionResponse, TransactionUpdate
+from app.schemas.finance import (
+    History,
+    Money,
+    TransactionCreate,
+    TransactionResponse,
+    TransactionUpdate,
+)
 from app.services import finance_service as finance
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"], dependencies=[Depends(csrf)])
@@ -26,22 +31,24 @@ def _payload(db: DB, transaction: Transaction) -> dict:
     return finance.transaction_payload(transaction, account.name, category.name)
 
 
-@router.get("")
+@router.get("", response_model=History)
 def list_transactions(
     user: Verified,
     db: DB,
     search: Annotated[str | None, Query(max_length=100)] = None,
-    kind: Annotated[str | None, Query(pattern="^(INCOME|EXPENSE)$")] = None,
+    kind: Annotated[str | None, Query(pattern="^(INCOME|EXPENSE|TRANSFER)$")] = None,
+    currency: Annotated[str | None, Query(pattern="^[A-Z]{3}$")] = None,
     category_id: UUID | None = None,
     account_id: UUID | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
-    min_amount: Annotated[Decimal | None, Query(ge=0)] = None,
-    max_amount: Annotated[Decimal | None, Query(ge=0)] = None,
+    min_amount: Annotated[Money | None, Query(ge=0)] = None,
+    max_amount: Annotated[Money | None, Query(ge=0)] = None,
     include_void: bool = False,
+    include_transfers: bool = False,
     sort: Annotated[str, Query(pattern="^(date|amount|title|created)$")] = "date",
     order: Annotated[str, Query(pattern="^(asc|desc)$")] = "desc",
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=1000000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     return finance.list_transactions(
@@ -56,6 +63,8 @@ def list_transactions(
         min_amount=min_amount,
         max_amount=max_amount,
         include_void=include_void,
+        include_transfers=include_transfers,
+        currency=currency,
         sort=sort,
         order=order,
         page=page,
@@ -93,7 +102,7 @@ def update_transaction(transaction_id: UUID, data: TransactionUpdate, user: Veri
 
 @router.delete("/{transaction_id}", response_model=TransactionResponse)
 def void_transaction(transaction_id: UUID, user: Verified, db: DB):
-    entry = finance.set_transaction_void(db, user, transaction_id, void=True)
+    entry = finance.void_transaction(db, user, transaction_id)
     db.commit()
     db.refresh(entry)
     return _payload(db, entry)

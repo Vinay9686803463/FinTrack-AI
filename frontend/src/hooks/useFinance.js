@@ -1,0 +1,78 @@
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
+import { useAuthStore } from '../store/authStore'
+
+export function useFinanceQuery(key, queryFn, options) {
+  const owner = useAuthStore((state) => state.user?.id)
+  return useQuery({
+    queryKey: ['finance', owner, ...key], queryFn, retry: false, staleTime: 15000,
+    networkMode: 'always', ...options,
+  })
+}
+
+export function financeError(error) {
+  const status = error.response?.status
+  if (status === 404) return 'Record not found.'
+  if (status === 422) return 'Check the required fields, dates and amount precision.'
+  if (status === 429) return 'Too many requests. Try again in a minute.'
+  return error.response?.data?.error?.message || 'Could not complete the request. Try again.'
+}
+
+export function useFinanceMutation(mutationFn, message, onSaved) {
+  const client = useQueryClient()
+  const generation = useAuthStore((state) => state.generation)
+  const owner = useAuthStore((state) => state.user?.id)
+  const current = () => useAuthStore.getState().generation === generation
+  const submitting = useRef(false)
+  const mutation = useMutation({
+    mutationFn, networkMode: 'always', retry: false,
+    onSuccess: async (result) => {
+      if (!current()) return
+      const scope = { queryKey: ['finance', owner] }
+      // Invalidation alone can reuse a pending first read from before the write.
+      await client.cancelQueries(scope)
+      if (!current()) return
+      await client.invalidateQueries(scope)
+      if (!current()) return
+      if (message) toast.success(message)
+      onSaved?.(result)
+    },
+    onError: (error) => { if (current()) toast.error(financeError(error)) },
+    onSettled: () => { submitting.current = false },
+  })
+  function submit(data) {
+    if (submitting.current || !current()) return
+    submitting.current = true
+    mutation.mutate(data)
+  }
+  return { submit, busy: mutation.isPending }
+}
+
+// Keep the same key on a network retry, but give a changed or completed draft a new one.
+export function useRequestKey() {
+  const last = useRef(null)
+  return (draft) => {
+    const body = JSON.stringify(draft)
+    if (!draft) { last.current = null; return }
+    if (body !== last.current?.body) last.current = { body, key: crypto.randomUUID() }
+    return { ...draft, idempotency_key: last.current.key }
+  }
+}
+
+export function useEditor(startOpen) {
+  const [editing, setEditing] = useState(startOpen ? {} : null)
+  const trigger = useRef(null)
+  function open(item, button) {
+    // Disabling the opener clears document.activeElement before the form mounts.
+    trigger.current = button
+    setEditing(item)
+  }
+  useEffect(() => {
+    if (!editing) {
+      trigger.current?.focus()
+      trigger.current = null
+    }
+  }, [editing])
+  return { editing, open, dismiss: () => setEditing(null) }
+}

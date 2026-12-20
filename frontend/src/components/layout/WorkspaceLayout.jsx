@@ -1,7 +1,8 @@
 import { BarChart3, ArrowLeftRight, CircleDollarSign, LayoutDashboard, LogOut, Menu, Moon, Sun, Tags, Wallet, X } from 'lucide-react'
-import { useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
+import { QueryState } from '../common/FinanceControls'
 import toast from 'react-hot-toast'
 import Brand from '../common/Brand'
 import { useAuth } from '../../hooks/useAuth'
@@ -20,29 +21,43 @@ const links = [
 ]
 
 export default function WorkspaceLayout() {
-  const [open, setOpen] = useState(false)
+  const menu = useRef(null)
+  const main = useRef(null)
+  const { pathname } = useLocation()
+  const [leaving, setLeaving] = useState(false)
   const { user } = useAuth()
   const navigate = useNavigate()
-  const qc = useQueryClient()
-  const settings = useQuery({ queryKey: ['settings'], queryFn: finance.settings, staleTime: 60000 })
-  const theme = settings.data?.theme || 'DARK'
-
-  const toggleTheme = useMutation({
-    mutationFn: () => finance.updateSettings({ theme: theme === 'DARK' ? 'LIGHT' : 'DARK' }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['settings'] }),
-  })
+  const settings = useFinanceQuery(['settings'], finance.settings)
+  const theme = settings.data?.theme
+  const light = theme === 'LIGHT' || (theme === 'SYSTEM' && matchMedia('(prefers-color-scheme: light)').matches)
+  const toggleTheme = useFinanceMutation(() => finance.updateSettings({ theme: light ? 'DARK' : 'LIGHT' }))
+  useEffect(() => {
+    const wide = matchMedia('(min-width: 861px)')
+    const close = () => menu.current?.close()
+    wide.addEventListener('change', close)
+    return () => wide.removeEventListener('change', close)
+  }, [])
+  useEffect(() => {
+    main.current.focus({ preventScroll: true })
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [pathname])
 
   async function logout() {
-    try { await authService.logout() } finally {
+    setLeaving(true)
+    try {
+      await authService.logout()
       navigate('/login', { replace: true })
       toast.success('Signed out.')
+    } catch {
+      setLeaving(false)
+      toast.error('Sign out failed. Check your connection and try again.')
     }
   }
 
   const nav = (
     <nav className="workspace-nav" aria-label="Workspace">
       {links.map(({ to, label, icon: Icon, end }) => (
-        <NavLink key={to} to={to} end={end} className={({ isActive }) => `workspace-link${isActive ? ' active' : ''}`} onClick={() => setOpen(false)}>
+        <NavLink key={to} to={to} end={end} className={({ isActive }) => `workspace-link${isActive ? ' active' : ''}`} onClick={() => menu.current.close()}>
           <Icon size={18} aria-hidden="true" />
           <span>{label}</span>
         </NavLink>
@@ -50,41 +65,48 @@ export default function WorkspaceLayout() {
     </nav>
   )
 
-  return (
-    <div className={`workspace ${theme === 'LIGHT' ? 'theme-light' : 'theme-dark'}`}>
-      <a className="skip-link" href="#main">Skip to content</a>
-      <aside className={`workspace-sidebar ${open ? 'open' : ''}`}>
+  const sidebar = (
+      <>
         <div className="workspace-sidebar-top">
           <Brand />
-          <button className="icon-button mobile-only" type="button" aria-label="Close menu" onClick={() => setOpen(false)}><X size={20} /></button>
+          <button className="icon-button mobile-only" type="button" aria-label="Close menu" onClick={() => menu.current.close()}><X size={20} /></button>
         </div>
         {nav}
         <div className="workspace-sidebar-bottom">
-          <button className="workspace-link" type="button" onClick={() => toggleTheme.mutate()} aria-label="Toggle theme">
-            {theme === 'DARK' ? <Sun size={18} /> : <Moon size={18} />}
-            <span>{theme === 'DARK' ? 'Light mode' : 'Dark mode'}</span>
+          <button className="workspace-link" type="button" disabled={!theme || toggleTheme.busy} onClick={() => toggleTheme.submit()}>
+            {light ? <Moon size={18} /> : <Sun size={18} />}
+            <span>{light ? 'Dark mode' : 'Light mode'}</span>
           </button>
-          <button className="workspace-link" type="button" onClick={logout}>
+          <button className="workspace-link" type="button" disabled={leaving} onClick={logout}>
             <LogOut size={18} aria-hidden="true" />
             <span>Sign out</span>
           </button>
         </div>
-      </aside>
-      {open && <button className="workspace-overlay" aria-label="Close menu" onClick={() => setOpen(false)} />}
+      </>
+  )
+  return (
+    <div className={`workspace ${light ? 'theme-light' : 'theme-dark'}`}>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <aside className="workspace-sidebar">{sidebar}</aside>
+      <dialog ref={menu} aria-label="Workspace menu" className="workspace-menu"
+        onClick={(event) => { if (event.target === menu.current && event.clientX > menu.current.offsetWidth) menu.current.close() }}>
+        {sidebar}
+      </dialog>
       <div className="workspace-main">
         <header className="workspace-header">
-          <button className="icon-button mobile-only" type="button" aria-label="Open menu" onClick={() => setOpen(true)}><Menu size={20} /></button>
+          <button className="icon-button mobile-only" type="button" aria-label="Open menu" aria-haspopup="dialog" onClick={() => menu.current.showModal()}><Menu size={20} /></button>
           <div className="workspace-header-title">
             <p className="workspace-eyebrow">FinTrack AI</p>
-            <h2 className="workspace-greeting">Hello, {user?.full_name?.split(' ')[0] || 'there'}</h2>
+            <p className="workspace-greeting">Hello, {user?.full_name?.split(' ')[0] || 'there'}</p>
           </div>
-          <div className="workspace-user" aria-label="Signed in user">
+          <div className="workspace-user">
             <span className="workspace-user-dot" aria-hidden="true" />
             <span className="workspace-user-name">{user?.email}</span>
           </div>
         </header>
-        <main id="main" tabIndex={-1} className="workspace-content">
-          <Outlet />
+        <main id="main" tabIndex={-1} className="workspace-content" ref={main}>
+          <QueryState query={settings} label="preferences" />
+          <Outlet key={pathname} context={settings.data} />
         </main>
       </div>
     </div>

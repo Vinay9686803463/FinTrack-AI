@@ -105,14 +105,21 @@ def account_spending(
 
 
 def category_breakdown(
-    session: Session, user_id: UUID, *, currency: str = "INR", kind: str = "EXPENSE"
+    session: Session,
+    user_id: UUID,
+    *,
+    currency: str = "INR",
+    kind: str = "EXPENSE",
+    by_account: bool = False,
 ) -> list[tuple[UUID, str, Decimal]]:
+    dimension = Account if by_account else Category
     query = (
         select(
-            Transaction.category_id,
-            Category.name,
+            dimension.id,
+            dimension.name,
             func.coalesce(func.sum(Transaction.amount), ZERO),
         )
+        .select_from(Transaction)
         .join(Account, Transaction.account_id == Account.id)
         .join(Category, Transaction.category_id == Category.id)
         .where(
@@ -122,8 +129,8 @@ def category_breakdown(
             Transaction.transaction_type == kind,
             Transaction.is_void.is_(False),
         )
-        .group_by(Transaction.category_id, Category.name)
-        .order_by(func.sum(Transaction.amount).desc(), Category.name)
+        .group_by(dimension.id, dimension.name)
+        .order_by(func.sum(Transaction.amount).desc(), dimension.name, dimension.id)
     )
     return [(row[0], row[1], row[2]) for row in session.execute(query)]
 
@@ -166,6 +173,23 @@ def current_account_balance(session: Session, user_id: UUID, account_id: UUID) -
     if balance is None:
         raise ResourceNotFound("Account not found")
     return balance
+
+
+def accounts_with_balances(session: Session, user_id: UUID):
+    return session.execute(
+        _account_balances(user_id)
+        .add_columns(Account)
+        .order_by(Account.is_active.desc(), Account.name, Account.id)
+    )
+
+
+def available_balance(balance: Decimal, account: Account) -> Decimal:
+    limit = account.credit_limit if account.account_type == "CREDIT_CARD" else None
+    return balance + (limit or ZERO)
+
+
+def available_funds(session: Session, account: Account) -> Decimal:
+    return available_balance(current_account_balance(session, account.user_id, account.id), account)
 
 
 def total_balance(session: Session, user_id: UUID, *, currency: str = "INR") -> Decimal:

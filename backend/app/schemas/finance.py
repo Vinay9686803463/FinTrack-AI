@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     PlainSerializer,
@@ -14,7 +15,19 @@ from pydantic import (
     model_validator,
 )
 
-Money = Annotated[Decimal, Field(max_digits=19, decimal_places=2, allow_inf_nan=False)]
+
+def exact_money(value):
+    # JSON fractions would already have lost precision when decoded as a float.
+    if isinstance(value, float | bool):
+        raise ValueError("Use a decimal string for money")
+    return value
+
+
+Money = Annotated[
+    Decimal,
+    Field(max_digits=19, decimal_places=2, allow_inf_nan=False),
+    BeforeValidator(exact_money),
+]
 PositiveMoney = Annotated[Money, Field(gt=0)]
 DecimalText = Annotated[
     Decimal,
@@ -39,6 +52,13 @@ Theme = Literal["DARK", "LIGHT", "SYSTEM"]
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    def validate_patch(self, *required):
+        if not self.model_fields_set or any(
+            getattr(self, name) is None for name in self.model_fields_set.intersection(required)
+        ):
+            raise ValueError("Supply changes without clearing required fields")
+        return self
 
 
 class Response(BaseModel):
@@ -70,9 +90,7 @@ class AccountUpdate(Input):
 
     @model_validator(mode="after")
     def has_change(self):
-        if not self.model_fields_set:
-            raise ValueError("No account fields supplied")
-        return self
+        return self.validate_patch("name", "account_type", "currency", "opening_balance")
 
 
 class AccountResponse(Response):
@@ -106,9 +124,7 @@ class CategoryUpdate(Input):
 
     @model_validator(mode="after")
     def has_change(self):
-        if not self.model_fields_set:
-            raise ValueError("No category fields supplied")
-        return self
+        return self.validate_patch("name")
 
 
 class CategoryResponse(Response):
@@ -150,15 +166,22 @@ class TransactionUpdate(Input):
 
     @model_validator(mode="after")
     def has_change(self):
-        if not self.model_fields_set:
-            raise ValueError("No transaction fields supplied")
-        return self
+        return self.validate_patch(
+            "account_id",
+            "category_id",
+            "transaction_type",
+            "title",
+            "amount",
+            "transaction_date",
+            "payment_method",
+        )
 
 
 class TransactionResponse(Response):
     id: UUID
     account_id: UUID
     account_name: str
+    currency: str
     category_id: UUID
     category_name: str
     transaction_type: str
@@ -170,6 +193,7 @@ class TransactionResponse(Response):
     merchant_name: str | None
     reference_number: str | None
     is_void: bool
+    voided_at: datetime | None
     receipt_count: int
     created_at: datetime
 
@@ -190,12 +214,44 @@ class TransferResponse(Response):
     source_account_name: str
     destination_account_id: UUID
     destination_account_name: str
+    currency: str
     amount: DecimalText
     transfer_date: date
     description: str | None
     reference_number: str | None
     idempotency_key: str
+    is_reversal: bool
+    reversed: bool
     created_at: datetime
+
+
+class Page[T](Response):
+    items: list[T]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+
+
+class Activity(TransactionResponse):
+    """In history a transfer has a destination rather than a category."""
+
+    category_id: UUID | None
+    category_name: str | None
+    payment_method: str | None
+    destination_account_id: UUID | None
+    destination_account_name: str | None
+    month: str
+
+
+class CurrencyTotals(Response):
+    currency: str
+    income: DecimalText
+    expenses: DecimalText
+
+
+class History(Page[Activity]):
+    totals: list[CurrencyTotals]
 
 
 class ReceiptResponse(Response):
@@ -245,3 +301,4 @@ class SettingsResponse(Response):
     language: str
     timezone: str
     theme: str
+    today: date

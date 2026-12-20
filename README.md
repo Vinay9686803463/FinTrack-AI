@@ -4,8 +4,8 @@
 
 FinTrack AI is a personal finance project for tracking spending, budgeting and
 saving in Indian rupees. It pairs a React web client with a versioned FastAPI
-service. Step 3 adds real authentication, sessions, recovery and Google OAuth
-plumbing; AI and machine learning features remain consent-gated and planned.
+service. Verified users can manage accounts, transactions, transfers, categories
+and private receipts. AI and machine learning features remain planned.
 
 ## Current status
 
@@ -17,11 +17,14 @@ plumbing; AI and machine learning features remain consent-gated and planned.
   rotating opaque refresh cookies, sessions, recovery, role checks, Google
   OAuth/OIDC, profile API, rate limiting, notifications and protected routes.
   External providers are not configured in this workspace.
-- **Step 4+** — personal workspace and financial workflows are not started.
+- **Step 4** — authenticated dashboard, accounts, income and expenses, unified
+  history, custom categories, transfers, receipt management and theme preferences.
+  Schema head: `0003_finance_management` (22 models, 30 global categories).
 
-The welcome page remains the public home. `/login` and `/register` are now
-working forms; `/dashboard` and `/admin` are protected. The authenticated
-account screen is intentionally minimal until Step 4.
+The welcome page is a public preview. After `/register`, verify via the
+local mailbox and sign in at `/login`. `/dashboard` starts empty and shows
+owner-scoped balances per currency. `/admin` requires an administrator role.
+See the [workspace routes](docs/FINANCIAL_MANAGEMENT.md).
 
 ## Run locally
 
@@ -33,13 +36,14 @@ in the repository root; the path contains a space, so quote it.
 ```bash
 cd backend
 .venv/bin/python --version
+.venv/bin/python -m pip install -r requirements-dev.txt
 [ -f .env ] || cp -n .env.example .env
 [ -n "$(grep '^JWT_SECRET_KEY=.\+' .env)" ] || .venv/bin/python -m app.core.dev_secret
 .venv/bin/python -m app.db.local
 ```
 
 The launcher creates and reuses an ignored `backend/.local-pg/` socket-only
-cluster, seeds new clusters once, applies migration head and serves the API on
+cluster, migrates and seeds **new** clusters once, and serves the API on
 `127.0.0.1:8001` without access logs or proxy-header trust. It refuses to run
 when `DATABASE_URL` or `DIRECT_DATABASE_URL` is configured. Stop it with
 `Ctrl+C`; the cluster is shut down but its data is preserved. For an explicitly
@@ -75,7 +79,8 @@ All liveness routes return:
 Authentication endpoints are under `/api/v1/auth`; see the
 [API reference](docs/API_REFERENCE.md). With no SMTP host, development mail is
 captured as private `.eml` files in ignored `backend/.mail/`. No external email
-is sent.
+is sent. Private receipt files use ignored `backend/.receipts/` locally;
+serverless use requires a durable private storage adapter.
 
 ## Development checks
 
@@ -93,13 +98,14 @@ is sent.
 npm run lint
 npm test
 npm run build
+npm run test:e2e -- e2e/finance.spec.js
 npm run test:e2e
 ```
 
 Tests provision disposable PostgreSQL clusters; they never use SQLite or the
 persistent development database. Browser tests use an independent cluster,
-temporary mailbox and port 5184. See the
-[Step 3 report](docs/STEP_3_REPORT.md) for actual results.
+temporary mailbox, private receipt directory, loopback API and web port 5184.
+See the [Step 4 report](docs/STEP_4_REPORT.md) for actual results.
 
 ## Project guide
 
@@ -112,6 +118,9 @@ temporary mailbox and port 5184. See the
 | [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md) | Identity, password, token, session and Google flows |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Implemented controls and deployment requirements |
 | [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) | Endpoints, request fields and status codes |
+| [`docs/FINANCIAL_MANAGEMENT.md`](docs/FINANCIAL_MANAGEMENT.md) | Workspace routes and workflows |
+| [`docs/FINANCIAL_CALCULATIONS.md`](docs/FINANCIAL_CALCULATIONS.md) | Balance, liability and savings rules |
+| [`docs/RECEIPT_STORAGE.md`](docs/RECEIPT_STORAGE.md) | Private file validation, storage and limitations |
 | [`docs/GOOGLE_OAUTH_SETUP.md`](docs/GOOGLE_OAUTH_SETUP.md) | Google Cloud configuration |
 | [`docs/EMAIL_SETUP.md`](docs/EMAIL_SETUP.md) | SMTP and local mail capture |
 | [`docs/REDIS_SETUP.md`](docs/REDIS_SETUP.md) | Upstash REST rate limiting |

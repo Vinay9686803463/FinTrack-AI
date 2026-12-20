@@ -59,11 +59,12 @@ function titleFor(pathname) {
   if (pageTitles[pathname]) return pageTitles[pathname]
   if (pathname.startsWith('/accounts/')) return 'Account details | FinTrack AI'
   if (pathname.startsWith('/transactions/')) return 'Transaction details | FinTrack AI'
+  if (pathname.startsWith('/transfers/')) return 'Transfer details | FinTrack AI'
   return 'Page not found | FinTrack AI'
 }
 
 export default function AppRoutes() {
-  const { pathname, hash, key } = useLocation()
+  const { pathname, hash } = useLocation()
   const home = pathname === '/'
   const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
     '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
@@ -79,9 +80,9 @@ export default function AppRoutes() {
       section.scrollIntoView()
     } else {
       window.scrollTo({ top: 0, behavior: 'instant' })
-      if (key !== 'default') document.getElementById('main')?.focus({ preventScroll: true })
+      if (!workspace) document.getElementById('main')?.focus({ preventScroll: true })
     }
-  }, [pathname, hash, key])
+  }, [pathname, hash, workspace])
 
   if (workspace) {
     return (
@@ -98,6 +99,7 @@ export default function AppRoutes() {
               <Route path="/expenses" element={<Transactions kind="EXPENSE" />} />
               <Route path="/categories" element={<Categories />} />
               <Route path="/transfers" element={<Transfers />} />
+              <Route path="/transfers/:id" element={<Transfers />} />
               <Route element={<AdminRoute />}>
                 <Route path="/admin" element={<AccountHome admin />} />
               </Route>

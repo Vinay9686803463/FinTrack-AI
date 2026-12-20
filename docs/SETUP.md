@@ -14,12 +14,14 @@ Use Python 3.12 explicitly, even if `python3` points elsewhere. Step 1 was
 verified with Python **3.12.16**, Node.js **22.23.4** and npm **10.9.9**.
 The frontend's supported Node ranges are declared in `frontend/package.json`.
 Use a current browser with CSS container queries and native `<dialog>` support.
-The welcome page and liveness API need no PostgreSQL credentials. Step 3
-authentication uses a generated local development secret and a private local
+The welcome page and liveness API need no PostgreSQL credentials. Authentication
+and the financial workspace use a local development secret and a private local
 PostgreSQL cluster; external Google, SMTP, Upstash and Neon credentials remain
 optional until live verification. Full database tests require local PostgreSQL
 15+ server tools. See [database setup](DATABASE_SETUP.md) for isolation and
-Neon instructions.
+Neon instructions. The Step 4 workspace expects `0003_finance_management`.
+Install current backend requirements for Pillow and pypdf; local receipt
+storage uses a private directory as described in [receipt storage](RECEIPT_STORAGE.md).
 
 ## First installation
 
@@ -85,6 +87,7 @@ cp -n frontend/.env.example frontend/.env
 | Backend | `FRONTEND_URL`, `CORS_ORIGINS` | Explicit browser origins. A JSON list overrides the default based on `FRONTEND_URL` and the development loopback origin. |
 | Backend | `DATABASE_URL`, `DIRECT_DATABASE_URL` | Runtime/seed and direct migration endpoints; blank keeps local startup independent of PostgreSQL. |
 | Backend | `TEST_DATABASE_URL` | Optional local provisioning database. Leave blank for an isolated temporary cluster. |
+| Backend | `RECEIPT_STORAGE_BACKEND`, `RECEIPT_STORAGE_DIR` | `local` only; defaults to `backend/.receipts/` with private permissions. |
 | Backend | `DB_NULL_POOL`, `DB_ECHO`, `DB_CONNECT_TIMEOUT` | Serverless pooling option, sanitized operation logging and connection timeout. |
 | Backend | `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `JWT_ISSUER`, `JWT_AUDIENCE` | Signing key and access-token claims. Generate a local key with `.venv/bin/python -m app.core.dev_secret` if blank; never print or commit it. |
 | Backend | `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`, `REMEMBER_ME_EXPIRE_DAYS`, `COOKIE_SECURE`, `COOKIE_SAMESITE` | 15-minute access tokens, 7/30-day refresh lifetimes and HttpOnly cookie policy. |
@@ -166,11 +169,14 @@ From `frontend/`:
 npm run lint
 npm test
 npm run build
+npm run test:e2e -- e2e/finance.spec.js
 npm run test:e2e
 ```
 
-Browser tests provision their own temporary PostgreSQL cluster, mailbox and
-Vite instance on port 5184; they do not touch the development database.
+Browser tests provision their own temporary PostgreSQL cluster, seed all 30
+defaults, capture mail and receipts in separate temporary directories and
+serve Vite on port 5184 with an ephemeral API port. The first E2E command
+runs finance only; the second includes auth and finance.
 For a production asset check, stop the FinTrack development frontend first,
 then run `npm run preview` on the same port.
 

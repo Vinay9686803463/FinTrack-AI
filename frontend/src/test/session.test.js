@@ -61,6 +61,20 @@ test('a second rejection after a successful rotation stops after one retry', asy
   expect(useAuthStore.getState().user).toBeNull()
 })
 
+test('changing the cookie owner cannot replay a financial write or retain private data', async () => {
+  const writes = []
+  queryClient.setQueryData(['finance', user.id, 'accounts'], ['Private savings'])
+  api.defaults.adapter = async (config) => {
+    if (config.url === '/auth/refresh') return { data: { user: { id: 'other' }, access_token: 'new' } }
+    writes.push(config.headers.get('Authorization'))
+    return denied(config)
+  }
+  await expect(api.post('/transfers', {}, { private: true })).rejects.toThrow('Account changed')
+  expect(writes).toEqual(['Bearer old'])
+  expect(useAuthStore.getState().user).toBeNull()
+  expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
+})
+
 test('bootstrap restores once in memory, logout clears the account', async () => {
   clearSession()
   useAuthStore.setState({ ready: false })

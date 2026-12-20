@@ -1,125 +1,107 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import toast from 'react-hot-toast'
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { Editor, Field, IconPicker, MoneyInput, QueryState, RecordIcon, RecordTable, Stat } from '../../components/common/FinanceControls'
+import { useEditor, useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 import { formatMoney } from '../../utils/money'
 
-const empty = { name: '', account_type: 'BANK', opening_balance: '0.00', currency: 'INR', institution_name: '', description: '', credit_limit: '', color: '#3b82f6', icon: 'wallet' }
+const types = ['CASH', 'BANK', 'SAVINGS', 'CREDIT_CARD', 'WALLET', 'OTHER']
 
-function Field({ label, children }) { return <div className="field-wrap"><label>{label}{children}</label></div> }
-
-function AccountForm({ initial, onSubmit, busy, submitLabel }) {
-  const [form, setForm] = useState(initial)
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); const data = { ...form, opening_balance: form.opening_balance || '0.00' }; if (!data.credit_limit) delete data.credit_limit; if (!data.institution_name) data.institution_name = null; if (!data.description) data.description = null; onSubmit(data) }}>
-      <div className="form-grid">
-        <Field label={<>Name<input className="input" value={form.name} onChange={set('name')} required maxLength={100} /></>} />
-        <Field label={<>Type<select className="select" value={form.account_type} onChange={set('account_type')}>{['CASH','BANK','SAVINGS','CREDIT_CARD','WALLET','OTHER'].map((t)=><option key={t} value={t}>{t.replace('_',' ')}</option>)}</select></>} />
-        <Field label={<>Opening balance<input className="input" type="number" step="0.01" value={form.opening_balance} onChange={set('opening_balance')} required /></>} />
-        <Field label={<>Currency<input className="input" value={form.currency} onChange={set('currency')} maxLength={3} pattern="[A-Z]{3}" required /></>} />
-        <Field label={<>Institution<input className="input" value={form.institution_name || ''} onChange={set('institution_name')} maxLength={150} /></>} />
-        <Field label={<>Credit limit (optional)<input className="input" type="number" step="0.01" min="0.01" value={form.credit_limit || ''} onChange={set('credit_limit')} /></>} />
-        <Field label={<>Color<input className="input" type="color" value={form.color || '#3b82f6'} onChange={set('color')} /></>} />
-        <Field label={<>Icon<input className="input" value={form.icon || ''} onChange={set('icon')} maxLength={64} placeholder="wallet" /></>} />
-      </div>
-      <div className="field-wrap" style={{ marginTop: 16 }}><label>Description<textarea className="input" value={form.description || ''} onChange={set('description')} maxLength={500} /></label></div>
-      <div className="form-actions"><button className="btn btn-primary" disabled={busy} type="submit">{busy ? 'Saving...' : submitLabel}</button></div>
-    </form>
+function AccountForm({ account, onClose }) {
+  const preferences = useOutletContext()
+  const [type, setType] = useState(account.account_type || 'BANK')
+  const card = type === 'CREDIT_CARD'
+  const save = useFinanceMutation(
+    (data) => account.id ? finance.updateAccount(account.id, data) : finance.createAccount(data),
+    account.id ? 'Account updated.' : 'Account created.', onClose,
   )
+  function submit(event) {
+    event.preventDefault()
+    const data = Object.fromEntries(new FormData(event.currentTarget))
+    for (const key of ['icon', 'institution_name', 'description', 'credit_limit']) data[key] ||= null
+    save.submit(data)
+  }
+  return <Editor title={account.id ? 'Edit account' : 'New account'} busy={save.busy} onClose={onClose}>
+    <form onSubmit={submit}>
+      <div className="form-grid">
+        <Field label="Name"><input name="name" className="input" defaultValue={account.name} required pattern=".*\S.*" maxLength={100} /></Field>
+        <Field label="Type">
+          <select name="account_type" className="select" value={type} onChange={(e) => setType(e.target.value)}>
+            {types.map((t) => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+          </select>
+        </Field>
+        <Field label="Opening balance"><MoneyInput name="opening_balance" signed={card} allowZero defaultValue={account.opening_balance ?? '0.00'} /></Field>
+        <Field label="Currency"><input name="currency" className="input" defaultValue={account.currency || preferences?.currency || 'INR'} maxLength={3} required pattern="[A-Z]{3}" readOnly={!!account.id} /></Field>
+        {card && <Field label="Credit limit (optional)"><MoneyInput name="credit_limit" defaultValue={account.credit_limit} required={false} /></Field>}
+        <Field label="Institution"><input name="institution_name" className="input" defaultValue={account.institution_name} maxLength={150} /></Field>
+        <Field label="Color"><input name="color" className="input" type="color" defaultValue={account.color || '#3b82f6'} /></Field>
+        <IconPicker value={account.icon} />
+        <Field label="Description"><textarea name="description" className="input" defaultValue={account.description} maxLength={500} /></Field>
+      </div>
+      <p className="page-sub">{card && 'Enter debt as a negative opening balance within the limit. '}Leave out card numbers, PINs and bank credentials.</p>
+      <div className="form-actions">
+        <button className="btn btn-primary" disabled={save.busy}>{account.id ? 'Save changes' : 'Create account'}</button>
+      </div>
+    </form>
+  </Editor>
 }
 
 export default function Accounts() {
   const { id } = useParams()
-  const nav = useNavigate()
-  const qc = useQueryClient()
-  const [editing, setEditing] = useState(null)
-  const [showCreate, setShowCreate] = useState(false)
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: finance.accounts })
-  const detail = useQuery({ queryKey: ['account', id], queryFn: () => finance.account(id), enabled: Boolean(id) })
-
-  const refresh = () => { qc.invalidateQueries({ queryKey: ['accounts'] }); qc.invalidateQueries({ queryKey: ['summary'] }); qc.invalidateQueries({ queryKey: ['monthly'] }); qc.invalidateQueries({ queryKey: ['transactions'] }); }
-  const create = useMutation({ mutationFn: finance.createAccount, onSuccess: () => { toast.success('Account created.'); setShowCreate(false); refresh() }, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not create account.') })
-  const update = useMutation({ mutationFn: ({ id, data }) => finance.updateAccount(id, data), onSuccess: () => { toast.success('Account updated.'); setEditing(null); refresh() }, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not update account.') })
-  const archive = useMutation({ mutationFn: finance.archiveAccount, onSuccess: refresh, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not archive account.') })
-  const restore = useMutation({ mutationFn: finance.restoreAccount, onSuccess: refresh, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not restore account.') })
-
-  const current = id ? detail.data : null
-
-  return (
-    <div className="stack">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Accounts</h1>
-          <p className="page-sub">Manage the accounts that hold your real ledger balances.</p>
-        </div>
-        <button className="btn btn-primary" onClick={() => { setEditing(null); setShowCreate(true) }}>Add account</button>
+  const [params, setParams] = useSearchParams()
+  const { editing, open, dismiss } = useEditor(params.has('new'))
+  const accounts = useFinanceQuery(['accounts'], finance.accounts)
+  const detail = useFinanceQuery(['account', id], () => finance.account(id), { enabled: !!id })
+  const status = useFinanceMutation((item) => item.is_active ? finance.archiveAccount(item.id) : finance.restoreAccount(item.id), 'Account status updated.')
+  function close() {
+    dismiss()
+    if (params.has('new')) setParams({}, { replace: true })
+  }
+  const current = detail.data
+  return <div className="stack">
+    <div className="page-head">
+      <div>
+        <h1 className="page-title">Accounts</h1>
+        <p className="page-sub">Balances include opening amounts, income, expenses and transfers.</p>
       </div>
-
-      {showCreate && (
-        <section className="panel">
-          <div className="panel-head"><h2 className="panel-title">New account</h2><button className="btn btn-secondary" onClick={() => setShowCreate(false)}>Close</button></div>
-          <AccountForm initial={empty} busy={create.isPending} submitLabel="Create account" onSubmit={(data) => create.mutate(data)} />
-        </section>
-      )}
-
-      {current && (
-        <section className="panel">
-          <div className="panel-head">
-            <h2 className="panel-title">{current.name}</h2>
-            <div className="row">
-              <button className="btn btn-secondary" onClick={() => setEditing(current)}>Edit</button>
-              <button className="btn btn-secondary" onClick={() => nav('/accounts')}>Close</button>
-            </div>
-          </div>
-          {editing?.id === current.id ? (
-            <AccountForm initial={{...current, credit_limit: current.credit_limit || '', institution_name: current.institution_name || '', description: current.description || ''}} busy={update.isPending} submitLabel="Save changes" onSubmit={(data) => update.mutate({ id: current.id, data })} />
-          ) : (
-            <div className="grid-cards" style={{ marginBottom: 0 }}>
-              <Stat label="Current balance" value={formatMoney(current.current_balance, current.currency)} />
-              <Stat label="Available" value={formatMoney(current.available_balance, current.currency)} />
-              <Stat label="Opening balance" value={formatMoney(current.opening_balance, current.currency)} />
-              <Stat label="Type" value={current.account_type.replace('_',' ')} />
-            </div>
-          )}
-        </section>
-      )}
-
-      <section className="panel">
-        <div className="panel-head"><h2 className="panel-title">All accounts</h2></div>
-        {accounts.isLoading ? <p className="muted">Loading accounts...</p> : null}
-        {accounts.error ? <p role="alert">Could not load accounts.</p> : null}
-        {accounts.data?.length ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Name</th><th>Type</th><th>Currency</th><th>Balance</th><th>Available</th><th>Status</th><th>Actions</th></tr></thead>
-              <tbody>
-                {accounts.data.map((a) => (
-                  <tr key={a.id}>
-                    <td><Link className="text-link" to={`/accounts/${a.id}`}>{a.name}</Link></td>
-                    <td className="muted">{a.account_type.replace('_', ' ')}</td>
-                    <td className="muted">{a.currency}</td>
-                    <td>{formatMoney(a.current_balance, a.currency)}</td>
-                    <td>{formatMoney(a.available_balance, a.currency)}</td>
-                    <td><span className={`pill ${a.is_active ? 'income' : 'neutral'}`}>{a.is_active ? 'Active' : 'Archived'}</span></td>
-                    <td className="row">
-                      <button className="btn btn-secondary" onClick={() => { nav(`/accounts/${a.id}`); setEditing(a) }}>Edit</button>
-                      {a.is_active
-                        ? <button className="btn btn-secondary" onClick={() => archive.mutate(a.id)}>Archive</button>
-                        : <button className="btn btn-secondary" onClick={() => restore.mutate(a.id)}>Restore</button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <div className="empty">No accounts yet. Create one to start tracking balances.</div>}
-      </section>
+      <button className="btn btn-primary" disabled={!!editing} onClick={(e) => open({}, e.currentTarget)}>Add account</button>
     </div>
-  )
-}
-
-function Stat({ label, value }) {
-  return <div className="stat-card"><p className="stat-label">{label}</p><p className="stat-value" style={{ fontSize: '1.25rem' }}>{value}</p></div>
+    {editing && <AccountForm account={editing} onClose={close} />}
+    {id && <QueryState query={detail} label="account details" />}
+    {current && <section className="panel">
+      <div className="panel-head">
+        <h2 className="panel-title"><RecordIcon item={current} />{current.name}</h2>
+        <div className="row">
+          <Link className="text-link" to={`/transactions?account_id=${id}`}>Account history</Link>
+          <button className="btn btn-secondary" disabled={!!editing} onClick={(e) => open(current, e.currentTarget)}>Edit account</button>
+          <Link className="btn btn-secondary" to="/accounts">Close</Link>
+        </div>
+      </div>
+      <div className="grid-cards">
+        <Stat label="Current balance" value={formatMoney(current.current_balance, current.currency)} />
+        <Stat label="Available" value={formatMoney(current.available_balance, current.currency)}
+          meta={current.credit_limit && `Limit ${formatMoney(current.credit_limit, current.currency)}`} />
+        <Stat label="Opening balance" value={formatMoney(current.opening_balance, current.currency)} />
+        <Stat label="Type" value={current.account_type.replace('_', ' ')} meta={current.is_active ? 'Active' : 'Archived'} />
+      </div>
+      <p className="muted">{[current.institution_name, current.description].filter(Boolean).join(' · ')}</p>
+    </section>}
+    <section className="panel">
+      <div className="panel-head"><h2 className="panel-title">All accounts</h2></div>
+      <QueryState query={accounts} label="accounts" />
+      {accounts.data?.length > 0 && <RecordTable label="All accounts" rows={accounts.data}
+        columns={['Name', 'Type', 'Currency', 'Balance', 'Available', 'Status', 'Actions']} cells={(a) => [
+          <Link className="text-link" to={`/accounts/${a.id}`}><RecordIcon item={a} />{a.name}</Link>,
+          a.account_type.replace('_', ' '), a.currency, formatMoney(a.current_balance, a.currency), formatMoney(a.available_balance, a.currency),
+          <span className={`pill ${a.is_active ? 'income' : 'neutral'}`}>{a.is_active ? 'Active' : 'Archived'}</span>,
+          <div className="row">
+            <button className="btn btn-secondary" disabled={!!editing} onClick={(e) => open(a, e.currentTarget)}>Edit</button>
+            <button className="btn btn-secondary" disabled={status.busy || !!editing} onClick={() => {
+              if (!a.is_active || confirm(`Archive ${a.name}? Its balance and history will be kept.`)) status.submit(a)
+            }}>{a.is_active ? 'Archive' : 'Restore'}</button>
+          </div>,
+        ]} />}
+      {accounts.data?.length === 0 && <div className="empty">No accounts yet. Create one to start tracking balances.</div>}
+    </section>
+  </div>
 }

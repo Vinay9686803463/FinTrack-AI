@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.base import money
 from app.models import Account, Transfer
 from app.repositories.ownership import ResourceNotFound, owned
+from app.services.financial_calculations import available_funds
 
 
 def transfer_funds(
@@ -56,6 +57,10 @@ def transfer_funds(
         if result is None:
             if not all(account.is_active for account in accounts):
                 raise ValueError("Cannot transfer using an archived account")
+            # Replays must succeed even after the original consumed the entire balance.
+            source = next(a for a in accounts if a.id == source_account_id)
+            if available_funds(session, source) < amount:
+                raise ValueError("Insufficient funds in the source account")
             result = session.scalar(
                 insert(Transfer)
                 .values(**values)

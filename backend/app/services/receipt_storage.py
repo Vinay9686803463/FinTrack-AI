@@ -4,18 +4,22 @@ The local backend is intentionally private and ignored. It is suitable for
 development and tests, not durable serverless production storage.
 """
 
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from PIL import Image
+from pypdf import PdfReader
+
 MAX_RECEIPT_BYTES = 5 * 1024 * 1024
 
-_SIGNATURES = {
-    "application/pdf": (b"%PDF-", "pdf"),
-    "image/jpeg": (b"\xff\xd8\xff", "jpg"),
-    "image/png": (b"\x89PNG\r\n\x1a\n", "png"),
-    "image/webp": (b"WEBP", "webp"),
+_FORMATS = {
+    "application/pdf": "pdf",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
 }
 
 
@@ -36,20 +40,44 @@ def validate_receipt(content_type: str | None, data: bytes) -> str:
     if not data or len(data) > MAX_RECEIPT_BYTES:
         raise InvalidReceipt("Receipt must be between 1 byte and 5 MB.")
     declared = (content_type or "").split(";", 1)[0].strip().lower()
-    if declared not in _SIGNATURES:
+    if declared not in _FORMATS:
         raise InvalidReceipt("Use a PDF, JPEG, PNG or WebP receipt.")
-    marker, extension = _SIGNATURES[declared]
-    if declared == "image/webp":
-        if data[:4] != b"RIFF" or data[8:12] != marker:
-            raise InvalidReceipt("Receipt content does not match its type.")
-    elif not data.startswith(marker):
-        raise InvalidReceipt("Receipt content does not match its type.")
-    return extension
+    try:
+        if declared == "application/pdf":
+            if not data.startswith(b"%PDF-") or not data.rstrip().endswith(b"%%EOF"):
+                raise ValueError
+            pdf = PdfReader(BytesIO(data), strict=True)
+            if pdf.is_encrypted or not pdf.pages:
+                raise ValueError
+            root = pdf.root_object
+            if any(key in root for key in ("/OpenAction", "/AA")) or any(
+                key in root.get("/Names", {}) for key in ("/JavaScript", "/EmbeddedFiles")
+            ):
+                raise ValueError
+        else:
+            with Image.open(BytesIO(data), formats=["JPEG", "PNG", "WEBP"]) as image:
+                if Image.MIME[image.format] != declared or image.width * image.height > 25000000:
+                    raise ValueError
+                if getattr(image, "is_animated", False):
+                    raise ValueError
+                image.load()
+    except Exception as exc:
+        # Never expose decoder diagnostics, which may contain parts of the file.
+        raise InvalidReceipt("Receipt content is invalid or does not match its type.") from exc
+    return _FORMATS[declared]
 
 
-def safe_filename(name: str) -> str:
-    clean = "".join(c for c in Path(name).name if c.isprintable() and c not in "<>\\/")
-    return (clean or "receipt")[:255]
+def safe_filename(name: str, extension: str) -> str:
+    suffixes = {".jpg", ".jpeg"} if extension == "jpg" else {f".{extension}"}
+    if (
+        not name.isprintable()
+        or len(name) > 255
+        or any(c in name for c in '<>\\/:"')
+        or ".." in name
+        or Path(name).suffix.lower() not in suffixes
+    ):
+        raise InvalidReceipt("Use a plain filename with the correct file extension.")
+    return name
 
 
 def storage_key(user_id: UUID, transaction_id: UUID, extension: str) -> str:
@@ -82,7 +110,11 @@ class LocalReceiptStorage:
 
     def save(self, key: str, data: bytes) -> None:
         path = _target(self.root, key)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.root.is_symlink() or self.root.stat().st_mode & 0o077:
+            raise OSError("Receipt root must be private")
+        for parent in reversed(path.relative_to(self.root.resolve()).parents):
+            (self.root / parent).mkdir(mode=0o700, exist_ok=True)
         temporary = None
         try:
             with NamedTemporaryFile(dir=path.parent, delete=False) as handle:

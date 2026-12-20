@@ -7,9 +7,11 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.models import Account, Transaction, Transfer
+from app.models import Account, Transaction, Transfer, User
 from app.repositories.ownership import ResourceNotFound
+from app.schemas.finance import TransactionCreate
 from app.services import financial_calculations as calc
+from app.services.finance_service import create_transaction
 from app.services.goal_service import record_contribution
 from app.services.transfer_service import transfer_funds
 from tests.conftest import TODAY, make_ledger
@@ -207,6 +209,10 @@ def test_standalone_writes_commit_without_caller_transaction(engine):
 def test_concurrent_transfer_requests(engine, replay):
     with Session(engine) as setup, setup.begin():
         ledger = make_ledger(setup)
+        if not replay:
+            # Either direction must be funded even if the cash debit locks first.
+            setup.get(Account, ledger.bank).opening_balance = Decimal("90.25")
+            setup.get(Account, ledger.cash).opening_balance = Decimal("10.00")
 
     def submit(session, index):
         reverse = index == 1 and not replay
@@ -225,7 +231,46 @@ def test_concurrent_transfer_requests(engine, replay):
     with Session(engine) as session:
         count = session.scalar(select(func.count()).where(Transfer.user_id == ledger.user))
         assert count == (1 if replay else 2)
-        assert calc.current_account_balance(session, ledger.user, ledger.cash) == (
-            10 if replay else 0
-        )
+        assert calc.current_account_balance(session, ledger.user, ledger.cash) == 10
+        assert calc.current_account_balance(session, ledger.user, ledger.bank) == Decimal("90.25")
         assert calc.total_balance(session, ledger.user) == Decimal("100.25")
+
+
+@pytest.mark.parametrize("second", ["transfer", "expense"])
+def test_concurrent_ledger_debits_cannot_overdraw(engine, second):
+    with Session(engine) as setup, setup.begin():
+        ledger = make_ledger(setup)
+
+    def debit(session, index):
+        try:
+            if index == 1 and second == "expense":
+                create_transaction(
+                    session,
+                    session.get(User, ledger.user),
+                    TransactionCreate(
+                        account_id=ledger.bank,
+                        category_id=ledger.expense,
+                        transaction_type="EXPENSE",
+                        title="Fare",
+                        amount="75.00",
+                        transaction_date=TODAY,
+                    ),
+                )
+            else:
+                transfer_funds(
+                    session,
+                    user_id=ledger.user,
+                    source_account_id=ledger.bank,
+                    destination_account_id=ledger.cash,
+                    amount=75,
+                    transfer_date=TODAY,
+                    idempotency_key=str(index),
+                )
+        except ValueError as exc:
+            assert "Insufficient" in str(exc)
+            return False
+        return True
+
+    assert sorted(concurrent_requests(engine, debit)) == [False, True]
+    with Session(engine) as session:
+        assert calc.current_account_balance(session, ledger.user, ledger.bank) == Decimal("25.25")

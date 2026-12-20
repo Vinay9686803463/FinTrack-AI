@@ -1,78 +1,74 @@
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import toast from 'react-hot-toast'
+import { useRef, useState } from 'react'
+import { Field, IconPicker, QueryState, RecordIcon, RecordTable } from '../../components/common/FinanceControls'
+import { useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 
-const empty = { name: '', category_type: 'EXPENSE', icon: 'tag', color: '#3b82f6' }
-function Field({ label, children }) { return <div className="field-wrap"><label>{label}{children}</label></div> }
-
 export default function Categories() {
-  const qc = useQueryClient()
-  const [form, setForm] = useState(empty)
   const [editing, setEditing] = useState(null)
   const [kind, setKind] = useState('')
-  const cats = useQuery({ queryKey: ['categories', { kind, all: true }], queryFn: () => finance.categories({ kind: kind || undefined, include_archived: true }) })
-  const refresh = () => { qc.invalidateQueries({ queryKey: ['categories'] }); qc.invalidateQueries({ queryKey: ['transactions'] }); }
-  const create = useMutation({ mutationFn: finance.createCategory, onSuccess: () => { toast.success('Category created.'); setForm(empty); refresh() }, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not create category.') })
-  const update = useMutation({ mutationFn: ({ id, data }) => finance.updateCategory(id, data), onSuccess: () => { toast.success('Category updated.'); setEditing(null); refresh() }, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not update category.') })
-  const archive = useMutation({ mutationFn: finance.archiveCategory, onSuccess: refresh, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not archive category.') })
-  const restore = useMutation({ mutationFn: finance.restoreCategory, onSuccess: refresh, onError: (e) => toast.error(e?.response?.data?.error?.message || 'Could not restore category.') })
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
-
-  return (
-    <div className="stack">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Categories</h1>
-          <p className="page-sub">Use default categories or create your own. Global defaults stay protected.</p>
-        </div>
-      </div>
-
-      <section className="panel">
-        <div className="panel-head"><h2 className="panel-title">{editing ? 'Edit custom category' : 'Create custom category'}</h2>{editing && <button className="btn btn-secondary" onClick={() => { setEditing(null); setForm(empty) }}>Cancel</button>}</div>
-        <form onSubmit={(e) => { e.preventDefault(); const data = { name: form.name, category_type: form.category_type, icon: form.icon || null, color: form.color || null }; if (editing) update.mutate({ id: editing.id, data: { name: data.name, icon: data.icon, color: data.color } }); else create.mutate(data) }}>
-          <div className="form-grid">
-            <Field label={<>Name<input className="input" value={form.name} onChange={set('name')} required maxLength={100} /></>} />
-            <Field label={<>Type<select className="select" value={form.category_type} onChange={set('category_type')} disabled={Boolean(editing)}><option value="EXPENSE">Expense</option><option value="INCOME">Income</option></select></>} />
-            <Field label={<>Icon<input className="input" value={form.icon || ''} onChange={set('icon')} maxLength={64} placeholder="tag" /></>} />
-            <Field label={<>Color<input className="input" type="color" value={form.color || '#3b82f6'} onChange={set('color')} /></>} />
-          </div>
-          <div className="form-actions"><button className="btn btn-primary" disabled={create.isPending || update.isPending} type="submit">{editing ? 'Save changes' : 'Create category'}</button></div>
-        </form>
-      </section>
-
-      <section className="panel">
-        <div className="panel-head">
-          <h2 className="panel-title">All categories</h2>
-          <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Filter category type"><option value="">All types</option><option value="INCOME">Income</option><option value="EXPENSE">Expense</option></select>
-        </div>
-        {cats.isLoading ? <p className="muted">Loading categories...</p> : null}
-        {cats.data?.length ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Name</th><th>Type</th><th>Scope</th><th>Usage</th><th>Status</th><th>Actions</th></tr></thead>
-              <tbody>
-                {cats.data.map((c) => (
-                  <tr key={c.id}>
-                    <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 999, background: c.color || '#64748b', display: 'inline-block' }} />{c.name}</span></td>
-                    <td><span className={`pill ${c.category_type === 'INCOME' ? 'income' : 'expense'}`}>{c.category_type}</span></td>
-                    <td className="muted">{c.is_default ? 'Default' : 'Custom'}</td>
-                    <td className="muted">{c.usage_count}</td>
-                    <td><span className={`pill ${c.is_active ? 'income' : 'neutral'}`}>{c.is_active ? 'Active' : 'Archived'}</span></td>
-                    <td className="row">
-                      {!c.is_default && <button className="btn btn-secondary" onClick={() => { setEditing(c); setForm({ name: c.name, category_type: c.category_type, icon: c.icon || '', color: c.color || '#3b82f6' }) }}>Edit</button>}
-                      {!c.is_default && (c.is_active
-                        ? <button className="btn btn-secondary" onClick={() => archive.mutate(c.id)}>Archive</button>
-                        : <button className="btn btn-secondary" onClick={() => restore.mutate(c.id)}>Restore</button>)}
-                      {c.is_default && <span className="muted">Protected</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <div className="empty">No categories found.</div>}
-      </section>
-    </div>
+  const form = useRef(null)
+  const cats = useFinanceQuery(['categories', kind], () => finance.categories({ kind, include_archived: true }))
+  const save = useFinanceMutation(
+    (data) => editing ? finance.updateCategory(editing.id, data) : finance.createCategory(data),
+    editing ? 'Category updated.' : 'Category created.',
+    () => { setEditing(null); form.current?.reset(); setKind('') },
   )
+  const status = useFinanceMutation((c) => c.is_active ? finance.archiveCategory(c.id) : finance.restoreCategory(c.id), 'Category status updated.')
+  function submit(event) {
+    event.preventDefault()
+    const data = Object.fromEntries(new FormData(event.currentTarget))
+    data.icon ||= null
+    save.submit(data)
+  }
+  return <div className="stack">
+    <div className="page-head">
+      <div>
+        <h1 className="page-title">Categories</h1>
+        <p className="page-sub">Use a default category or create your own.</p>
+      </div>
+    </div>
+    <section className="panel">
+      <div className="panel-head">
+        <h2 className="panel-title">{editing ? 'Edit custom category' : 'Create custom category'}</h2>
+        {editing && <button className="btn btn-secondary" disabled={save.busy} onClick={() => setEditing(null)}>Cancel</button>}
+      </div>
+      <form key={editing?.id ?? 'create'} ref={form} onSubmit={submit}>
+        <div className="form-grid">
+          <Field label="Name"><input name="name" className="input" defaultValue={editing?.name} autoFocus={!!editing} required pattern=".*\S.*" maxLength={100} /></Field>
+          <Field label="Type">
+            <select name="category_type" className="select" defaultValue={editing?.category_type} disabled={!!editing}>
+              <option value="EXPENSE">Expense</option><option value="INCOME">Income</option>
+            </select>
+          </Field>
+          <IconPicker value={editing?.icon} />
+          <Field label="Color"><input name="color" className="input" type="color" defaultValue={editing?.color || '#3b82f6'} /></Field>
+        </div>
+        <div className="form-actions">
+          <button className="btn btn-primary" disabled={save.busy}>{editing ? 'Save changes' : 'Create category'}</button>
+        </div>
+      </form>
+    </section>
+    <section className="panel">
+      <div className="panel-head">
+        <h2 className="panel-title">All categories</h2>
+        <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Filter category type">
+          <option value="">All types</option><option value="INCOME">Income</option><option value="EXPENSE">Expense</option>
+        </select>
+      </div>
+      <QueryState query={cats} label="categories" />
+      {cats.data?.length > 0 && <RecordTable label="All categories" rows={cats.data}
+        columns={['Name', 'Type', 'Scope', 'Usage', 'Status', 'Actions']} cells={(c) => [
+          <span><RecordIcon item={c} />{c.name}</span>,
+          <span className={`pill ${c.category_type.toLowerCase()}`}>{c.category_type}</span>,
+          c.is_default ? 'Default' : 'Custom', c.usage_count, c.is_active ? 'Active' : 'Archived',
+          c.is_default ? 'Protected' : <div className="row">
+            <button className="btn btn-secondary" disabled={save.busy} onClick={() => setEditing(c)}>Edit</button>
+            <button className="btn btn-secondary" disabled={status.busy || !!editing} onClick={() => {
+              if (!c.is_active || confirm(`Archive ${c.name}? Existing transactions will keep this category.`)) status.submit(c)
+            }}>{c.is_active ? 'Archive' : 'Restore'}</button>
+          </div>,
+        ]} />}
+      {cats.data?.length === 0 && <div className="empty">No categories found.</div>}
+    </section>
+  </div>
 }

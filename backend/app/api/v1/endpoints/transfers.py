@@ -4,36 +4,22 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import DB, Verified, csrf
-from app.models import Account
 from app.repositories import finance_repository as repo
-from app.schemas.finance import TransferCreate, TransferResponse
+from app.schemas.finance import Page, TransferCreate, TransferResponse
 from app.services import finance_service as finance
 
 router = APIRouter(prefix="/transfers", tags=["Transfers"], dependencies=[Depends(csrf)])
 
 
 def _payload(db: DB, user_id, transfer):
-    names = {a.id: a.name for a in db.scalars(repo.owned(Account, user_id)).all()}
-    return {
-        "id": transfer.id,
-        "source_account_id": transfer.source_account_id,
-        "source_account_name": names.get(transfer.source_account_id, ""),
-        "destination_account_id": transfer.destination_account_id,
-        "destination_account_name": names.get(transfer.destination_account_id, ""),
-        "amount": transfer.amount,
-        "transfer_date": transfer.transfer_date,
-        "description": transfer.description,
-        "reference_number": transfer.reference_number,
-        "idempotency_key": transfer.idempotency_key,
-        "created_at": transfer.created_at,
-    }
+    return finance.transfer_payloads(db, user_id, [transfer])[0]
 
 
-@router.get("")
+@router.get("", response_model=Page[TransferResponse])
 def list_transfers(
     user: Verified,
     db: DB,
-    page: Annotated[int, Query(ge=1)] = 1,
+    page: Annotated[int, Query(ge=1, le=1000000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
     return finance.list_transfers(db, user.id, page=page, page_size=page_size)

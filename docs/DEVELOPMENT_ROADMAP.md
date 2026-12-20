@@ -1,7 +1,7 @@
 # Development roadmap
 
-**Steps 1–3 are complete locally. Neon activation and live external providers
-are pending. Steps 4–15 are planned.** Numbers in parentheses
+**Current local milestone: Step 4, core financial management.** Neon and live
+external provider verification are pending. Numbers in parentheses
 refer to the [feature checklist](FEATURE_CHECKLIST.md). The
 [architecture decisions](ARCHITECTURE.md#financial-data-decisions)
 apply throughout. Add automated tests as features land; Step 14 consolidates
@@ -33,28 +33,22 @@ verification, password recovery and change, profile GET/PATCH, role checks,
 session management, CSRF/Origin validation, strict CORS, rate limiting,
 redacted errors and branded responsive protected routes. Migration
 `0002_auth_sessions` extends the Step 2 token table without replacing rows.
-Verified with 86 backend tests, 9 frontend unit tests and 8 Chrome E2E tests;
-see the [Step 3 report](STEP_3_REPORT.md). Live Google, SMTP, Upstash and Neon
+See the historical [Step 3 report](STEP_3_REPORT.md). Live Google, SMTP, Upstash and Neon
 verification is pending credentials and explicit authorization.
 
-### Step 4 — Personal workspace (6, 32–33)
+### Step 4 — Core financial management (6–13, 33)
 
-Build the authenticated user dashboard, profile management and dark and
-light modes. Start with useful empty states. Verify protected navigation,
-preference persistence, keyboard access and mobile layouts.
+Implemented the protected dashboard, accounts, income and expenses, unified
+history, categories, transfers, receipt management and persisted workspace
+theme. `0003_finance_management` extends existing tables. See
+[financial management](FINANCIAL_MANAGEMENT.md) and the [local checks](STEP_4_REPORT.md).
+Profile read/update APIs exist; a dedicated profile editor (32) remains future work.
 
-### Step 5 — Accounts and transfers (12–13)
+### Steps 5 and 6 — Future scope
 
-Support multiple financial accounts and atomic account transfers. Prove
-balance conservation, rollback on failure and rejection of cross-owner
-transfers. Exclude transfers from income and expense totals.
-
-### Step 6 — Transaction ledger (7–11)
-
-Deliver income management, expense management, transaction history,
-transaction search and filtering, and custom categories. Validate decimal
-amounts and account/category ownership. Reconcile edits and reversals with
-balances and dashboard totals.
+The original accounts/transfers and transaction ledger deliverables were
+included in Step 4. Later milestones have not started; confirm their scope
+before proceeding.
 
 ### Step 7 — Budgets and goals (14–16)
 

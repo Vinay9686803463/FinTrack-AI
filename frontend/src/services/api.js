@@ -28,6 +28,8 @@ export function refreshSession() {
     if (generation !== useAuthStore.getState().generation) throw new Error('Session ended')
     const { data } = await api.post('/auth/refresh')
     if (generation !== useAuthStore.getState().generation) throw new Error('Session ended')
+    // Another tab can replace the shared cookie. Never replay private writes as a new owner.
+    if (user && data.user.id !== user.id) throw new Error('Account changed')
     acceptSession(data)
     return data
   }
@@ -51,6 +53,7 @@ api.interceptors.response.use(undefined, async (error) => {
   }
   config.retried = true
   if (config.headers.get('Authorization') === `Bearer ${state.access}`) await refreshSession()
+  if (config.generation !== useAuthStore.getState().generation) throw error
   return api.request(config)
 })
 

@@ -2,14 +2,15 @@
 
 FinTrack AI targets **PostgreSQL 15 or newer**. PostgreSQL 15 introduced
 `NULLS NOT DISTINCT`, used to enforce uniqueness for global categories and
-overall monthly limits and predictions. Step 2 is verified on local PostgreSQL
-18.7. Migration `0002_auth_sessions` adds session-family fields to
-`refresh_tokens` without adding a table or rewriting existing rows. Neon
+overall monthly limits and predictions. Local verification uses PostgreSQL
+18.7. `0002_auth_sessions` backfills the existing `refresh_tokens` table.
+`0003_finance_management` adds account descriptions and limits, void state,
+receipt size and finance audit types. There are 22 application tables. Neon
 connection, migration and seeding are pending.
 
 [Setup](DATABASE_SETUP.md) · [Schema](DATABASE_SCHEMA.md) ·
 [ER diagram](ER_DIAGRAM.md) · [Migrations and recovery](MIGRATIONS.md) ·
-[Authentication](AUTHENTICATION.md) · [Step 3 report](STEP_3_REPORT.md)
+[Authentication](AUTHENTICATION.md) · [Step 4 report](STEP_4_REPORT.md)
 
 ## Connection lifecycle
 
@@ -30,9 +31,10 @@ factory under a lock. Shutdown disposes the engine.
   SQL echo is disabled. `DB_ECHO` records only a statement kind; bind values
   are hidden. Keep raw exception messages out of API responses and logs.
 - `app/db/dependencies.py:get_db` yields a session and always closes it.
-  Services explicitly own writes. On a fresh session they begin and commit
-  a transaction. Inside an existing transaction they use a savepoint; the
-  caller owns the final commit. Exceptions roll back the relevant scope.
+  Finance handlers commit ledger writes and their audit rows together.
+  The transfer helper uses a savepoint inside an existing transaction; the
+  caller owns the final commit. Receipt services coordinate commits with
+  [private file storage](RECEIPT_STORAGE.md). Exceptions roll back open work.
   Use synchronous FastAPI handlers for blocking database work.
 
 ### Health contract
@@ -66,7 +68,7 @@ with `used_at` and short expiries. See [authentication](AUTHENTICATION.md).
 
 SQLAlchemy money bindings accept exact `Decimal` values and whole integers.
 They reject floats, booleans, non-finite amounts, overflow and fractional
-paise. Construct decimals from validated strings at future input boundaries.
+paise. Construct decimals from validated strings at API input boundaries.
 The store is `NUMERIC(19,2)`. PostgreSQL rounds excess scale on raw numeric
 inserts, so all application writes must use the validated bindings.
 The default is INR, displayed with `en-IN` grouping (₹1,23,456.78).
@@ -77,10 +79,12 @@ user timezone is `Asia/Kolkata`.
 
 | Result | Rule |
 | --- | --- |
-| Total income / expenses | Sum only the matching transaction type, owner and account currency. Empty totals are zero. |
+| Total income / expenses | Sum non-void entries of the matching type, owner and account currency. Empty totals are zero. |
 | Net savings | Income − expenses. |
 | Savings percentage | 100 × net savings / income; zero when income is zero. |
-| Account balance | Opening balance + income − expenses + incoming transfers − outgoing transfers. Separate aggregates avoid multiplication by joins. |
+| Account balance | Opening balance + non-void income − non-void expenses + incoming transfers − outgoing transfers. Separate aggregates avoid multiplication by joins. |
+| Available funds | Balance plus the credit limit for credit cards only. |
+| Net worth | Positive balances (assets) minus the absolute value of negative balances (liabilities). |
 | Total balance | Sum owner balances in one currency, including archived accounts. Never add INR to another currency. |
 | Monthly spending | Expenses between the first and last calendar day, inclusive. |
 | Category spending | Expenses matching the owner's transactions and requested category. |
@@ -99,15 +103,22 @@ single transaction. One transfer row represents both legs. Accounts must be
 different, active for a new request and use the same currency. A replay with
 the same owner, key and payload returns the original transfer; conflicting
 reuse is rejected. Unique constraints also resolve races across workers.
-Transfers never enter spending, income, net savings or budgets.
+The debit must fit available funds under the same locks. A reversal is an
+opposing transfer with the reserved key `reverse:<original UUID>`. Transfers
+never enter spending, income, net savings or budgets.
+
+The service locks affected accounts before checking replacement deltas on an
+edit. Deleting a transaction sets `is_void` and `voided_at` without removing
+the row or its attachments. All aggregates ignore voids. History can include
+them and combine transfers with entries via a paginated, owner-scoped SQL
+`UNION ALL`. See [calculation examples](FINANCIAL_CALCULATIONS.md).
 
 `record_contribution` locks the owned account, then the goal, before checking
 available allocations. A withdrawal cannot exceed the amount earmarked in
 that account for the goal. A PostgreSQL trigger serializes direct writers via
 the parent goal and rejects negative allocations, including edits or deletes.
 Contributions allocate INR already in accounts: they do not debit an account,
-create income/expenses, or guarantee available cash. No overdraft policy is
-assumed for transfers or credit cards.
+create income/expenses, or guarantee available cash.
 
 ### Ownership and privacy
 
@@ -131,5 +142,5 @@ assumed for transfers or credit cards.
   system flags are allowlisted; no raw payloads, receipt data, transaction
   details, tokens, passwords or API keys belong in either table.
 - `ai_enabled` defaults to false. External processing requires explicit,
-  purpose-specific user consent. There are no external AI calls, financial
-  endpoints or recurring workers in Step 2.
+  purpose-specific user consent. The finance endpoints perform no external AI
+  calls or scheduled processing.

@@ -4,6 +4,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -11,8 +12,11 @@ from threading import Thread
 import uvicorn
 from alembic import command
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from app.core.logging import logger
+from app.db.seed import seed_categories
 from tests.auth_helpers import test_app
 from tests.conftest import alembic_config
 from tests.postgres import fresh_database, private_cluster
@@ -25,15 +29,24 @@ def main() -> None:
         private_cluster() as server,
         fresh_database(server) as url,
         TemporaryDirectory(dir=server.query["host"]) as inbox,
+        TemporaryDirectory(dir=server.query["host"]) as receipts,
         socket.socket() as sock,
     ):
-        engine = create_engine(url)
+        engine = create_engine(url, poolclass=NullPool)
         with engine.connect() as conn:
             command.upgrade(alembic_config(conn), "head")
+        with Session(engine) as db, db.begin():
+            assert seed_categories(db) == 30
         sock.bind(("127.0.0.1", 0))
         api = f"http://127.0.0.1:{sock.getsockname()[1]}"
         web = "http://127.0.0.1:5184"
-        app = test_app(engine, frontend_url=web, backend_url=api, cors_origins=[web])
+        app = test_app(
+            engine,
+            frontend_url=web,
+            backend_url=api,
+            cors_origins=[web],
+            receipt_storage_dir=Path(receipts),
+        )
         logger.setLevel("WARNING")
         app.state.mail.capture = Path(inbox)
         config = uvicorn.Config(app, access_log=False, proxy_headers=False, log_level="warning")
@@ -52,7 +65,7 @@ def main() -> None:
                 FINTRACK_CHROME=shutil.which("google-chrome") or "",
             )
             subprocess.run(
-                [FRONTEND / "node_modules/.bin/playwright", "test"],
+                [FRONTEND / "node_modules/.bin/playwright", "test", *sys.argv[1:]],
                 cwd=FRONTEND,
                 env=env,
                 check=True,

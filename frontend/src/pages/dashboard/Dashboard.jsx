@@ -1,120 +1,94 @@
-import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useOutletContext } from 'react-router-dom'
+import { QueryState, RecordIcon, RecordTable, Stat } from '../../components/common/FinanceControls'
+import { useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 import { formatMoney } from '../../utils/money'
 import { useAuth } from '../../hooks/useAuth'
 
-function useAuthName() {
-  const { user } = useAuth()
-  return user?.full_name || 'there'
-}
-
-function Stat({ label, value, meta }) {
-  return (
-    <div className="stat-card">
-      <p className="stat-label">{label}</p>
-      <p className="stat-value">{value}</p>
-      {meta ? <p className="stat-meta">{meta}</p> : null}
-    </div>
-  )
-}
-
 export default function Dashboard() {
-  const summary = useQuery({ queryKey: ['summary'], queryFn: () => finance.summary('INR') })
-  const monthly = useQuery({ queryKey: ['monthly'], queryFn: () => finance.monthly('INR', 6) })
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: finance.accounts })
-  const recent = useQuery({ queryKey: ['transactions', { page: 1, page_size: 5 }], queryFn: () => finance.transactions({ page: 1, page_size: 5 }) })
-
+  const { user } = useAuth()
+  const preferences = useOutletContext()
+  const [selected, select] = useState('')
+  const [group, setGroup] = useState('category')
+  const accounts = useFinanceQuery(['accounts'], finance.accounts)
+  const currencies = [...new Set(accounts.data?.map((a) => a.currency))]
+  const preferred = preferences?.currency || 'INR'
+  const currency = selected || (currencies.includes(preferred) ? preferred : currencies[0] || preferred)
+  const visible = accounts.data?.filter((a) => a.currency === currency)
+  const summary = useFinanceQuery(['summary', currency], () => finance.summary(currency))
+  const monthly = useFinanceQuery(['monthly', currency], () => finance.monthly(currency))
+  const recent = useFinanceQuery(['recent', currency], () => finance.transactions({ page_size: 5, currency, include_transfers: true }))
+  const spending = useFinanceQuery(['breakdown', currency, group], () => finance.breakdown(currency, group))
+  const money = (value) => formatMoney(value, currency)
   const s = summary.data
-  const hasData = (s?.transaction_count || 0) > 0 || (s?.account_count || 0) > 0
-
+  const month = monthly.data?.at(-1)
   return (
     <div className="stack">
       <div className="page-head">
         <div>
-          <h1 className="page-title">Welcome, {useAuthName()}</h1>
-          <p className="page-sub">Your real balances and activity, calculated from ledger records.</p>
+          <h1 className="page-title">Welcome, {user.full_name}</h1>
+          <p className="page-sub">Balances and activity in {currency}.</p>
           <div className="row" style={{ marginTop: 12 }}>
             <Link className="text-link" to="/admin">Administrator</Link>
             <Link className="text-link" to="/unauthorized">Denied admin route</Link>
           </div>
         </div>
         <div className="row">
-          <Link className="btn btn-secondary" to="/accounts">Add account</Link>
-          <Link className="btn btn-primary" to="/transactions">Add transaction</Link>
+          {currencies.length > 1 && <select className="select" aria-label="Dashboard currency" value={currency} onChange={(e) => select(e.target.value)}>
+            {currencies.map((code) => <option key={code}>{code}</option>)}
+          </select>}
+          <Link className="btn btn-secondary" to="/accounts?new=1">Add account</Link>
+          <Link className="btn btn-primary" to="/transactions?new=1">Add transaction</Link>
         </div>
       </div>
 
-      {summary.isLoading ? <div className="panel">Loading your financial summary...</div> : null}
-      {summary.error ? <div className="panel" role="alert">Could not load the summary. Please refresh.</div> : null}
-
-      {s ? (
+      <QueryState query={summary} label="financial summary" />
+      {s && (
         <div className="grid-cards">
-          <Stat label="Total income" value={formatMoney(s.total_income, s.currency)} meta="All time, excluding transfers" />
-          <Stat label="Total expenses" value={formatMoney(s.total_expenses, s.currency)} meta="All time, excluding transfers" />
-          <Stat label="Net savings" value={formatMoney(s.net_savings, s.currency)} meta={`${s.savings_percentage}% savings rate`} />
-          <Stat label="Net worth" value={formatMoney(s.net_worth, s.currency)} meta={`Assets ${formatMoney(s.total_assets)} · Liabilities ${formatMoney(s.total_liabilities)}`} />
+          <Stat label="Total balance" value={money(s.net_worth)} meta={`Assets ${money(s.total_assets)} · Liabilities ${money(s.total_liabilities)}`} />
+          <Stat label="Monthly income" value={money(month?.income)} meta={`All time: ${money(s.total_income)}`} />
+          <Stat label="Monthly expenses" value={money(month?.expenses)} meta={`All time: ${money(s.total_expenses)}`} />
+          <Stat label="Net savings" value={money(month?.net_savings)} meta={month && `${month.savings_percentage}% this month · ${money(s.net_savings)} all time`} />
         </div>
-      ) : null}
+      )}
 
-      {!summary.isLoading && !hasData ? (
+      {s && accounts.data?.length === 0 && (
         <div className="panel empty">
           <h2>Welcome to your workspace</h2>
-          <p className="muted">Start by creating an account, then record income or expenses. Your dashboard will update from real ledger data.</p>
+          <p className="muted">Create an account, then record your first income or expense.</p>
           <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
-            <Link className="btn btn-primary" to="/accounts">Create your first account</Link>
+            <Link className="btn btn-primary" to="/accounts?new=1">Create your first account</Link>
             <Link className="btn btn-secondary" to="/categories">Review categories</Link>
           </div>
         </div>
-      ) : null}
+      )}
 
-      <div className="grid-cards" style={{ gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }}>
+      <div className="grid-cards overview">
         <section className="panel">
           <div className="panel-head">
             <h2 className="panel-title">Accounts</h2>
             <Link className="text-link" to="/accounts">View all</Link>
           </div>
-          {accounts.isLoading ? <p className="muted">Loading accounts...</p> : null}
-          {accounts.data?.length ? (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead><tr><th>Name</th><th>Type</th><th>Balance</th><th>Status</th></tr></thead>
-                <tbody>
-                  {accounts.data.slice(0, 5).map((a) => (
-                    <tr key={a.id}>
-                      <td><Link className="text-link" to={`/accounts/${a.id}`}>{a.name}</Link></td>
-                      <td className="muted">{a.account_type.replace('_', ' ')}</td>
-                      <td>{formatMoney(a.current_balance, a.currency)}</td>
-                      <td><span className={`pill ${a.is_active ? 'income' : 'neutral'}`}>{a.is_active ? 'Active' : 'Archived'}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <p className="muted">No accounts yet.</p>}
+          <QueryState query={accounts} label="accounts" />
+          {visible?.length > 0 && <RecordTable label="Account balances" rows={visible.slice(0, 5)}
+            columns={['Name', 'Type', 'Balance']} cells={(a) => [
+              <Link className="text-link" to={`/accounts/${a.id}`}><RecordIcon item={a} />{a.name}</Link>,
+              a.is_active ? a.account_type.replace('_', ' ') : 'Archived', money(a.current_balance),
+            ]} />}
+          {visible?.length === 0 && <p className="muted">No accounts yet.</p>}
         </section>
 
         <section className="panel">
           <div className="panel-head">
             <h2 className="panel-title">Monthly summary</h2>
           </div>
-          {monthly.data?.length ? (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net</th></tr></thead>
-                <tbody>
-                  {monthly.data.map((m) => (
-                    <tr key={m.month}>
-                      <td>{m.month}</td>
-                      <td className="amount-income">{formatMoney(m.income)}</td>
-                      <td className="amount-expense">{formatMoney(m.expenses)}</td>
-                      <td>{formatMoney(m.net_savings)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <p className="muted">Monthly totals will appear after you add transactions.</p>}
+          <QueryState query={monthly} label="monthly totals" />
+          {monthly.data && <RecordTable label="Monthly summary" rows={monthly.data.toReversed()}
+            columns={['Month', 'Income', 'Expenses', 'Net']} cells={(m) => [
+              m.month, <span className="amount-income">{money(m.income)}</span>,
+              <span className="amount-expense">{money(m.expenses)}</span>, money(m.net_savings),
+            ]} />}
         </section>
       </div>
 
@@ -123,26 +97,29 @@ export default function Dashboard() {
           <h2 className="panel-title">Recent transactions</h2>
           <Link className="text-link" to="/transactions">View all</Link>
         </div>
-        {recent.data?.items?.length ? (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead><tr><th>Date</th><th>Title</th><th>Category</th><th>Account</th><th>Amount</th></tr></thead>
-              <tbody>
-                {recent.data.items.map((t) => (
-                  <tr key={t.id}>
-                    <td className="muted">{t.transaction_date}</td>
-                    <td><Link className="text-link" to={`/transactions/${t.id}`}>{t.title}</Link></td>
-                    <td className="muted">{t.category_name}</td>
-                    <td className="muted">{t.account_name}</td>
-                    <td className={t.transaction_type === 'INCOME' ? 'amount-income' : 'amount-expense'}>
-                      {t.transaction_type === 'INCOME' ? '+' : '-'}{formatMoney(t.amount)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="muted">No transactions yet. Add income or an expense to get started.</p>}
+        <QueryState query={recent} label="recent activity" />
+        {recent.data?.items.length > 0 && <RecordTable label="Recent transactions" rows={recent.data.items}
+          columns={['Date', 'Title', 'Category', 'Account', 'Amount']} cells={(t) => [
+            t.transaction_date,
+            <Link className="text-link" to={`/${t.transaction_type === 'TRANSFER' ? 'transfers' : 'transactions'}/${t.id}`}>{t.title}</Link>,
+            t.category_name || 'Transfer', t.account_name,
+            <span className={`amount-${t.transaction_type.toLowerCase()}`}>
+              {t.transaction_type === 'INCOME' ? '+' : t.transaction_type === 'EXPENSE' ? '-' : ''}{money(t.amount)}
+            </span>,
+          ]} />}
+        {recent.data?.total === 0 && <p className="muted">No transactions yet. Add income or an expense to get started.</p>}
+      </section>
+      <section className="panel">
+        <div className="panel-head">
+          <h2 className="panel-title">All-time spending</h2>
+          <select className="select" aria-label="Group spending by" value={group} onChange={(e) => setGroup(e.target.value)}>
+            <option value="category">By category</option><option value="account">By account</option>
+          </select>
+        </div>
+        <QueryState query={spending} label="spending" />
+        {spending.data?.length > 0 && <RecordTable label="Spending" rows={spending.data}
+          columns={[group === 'category' ? 'Category' : 'Account', 'Expenses']} cells={(item) => [item.name, money(item.amount)]} />}
+        {spending.data?.length === 0 && <p className="muted">No expenses yet.</p>}
       </section>
     </div>
   )

@@ -6,7 +6,7 @@ const send = (method, path, data) => api.request({ method, url: path, data, priv
 export const finance = {
   summary: (currency = 'INR') => p(`/finance/summary?currency=${currency}`),
   monthly: (currency = 'INR', months = 6) => p(`/finance/monthly-summary?currency=${currency}&months=${months}`),
-  breakdown: (currency = 'INR', kind = 'EXPENSE') => p(`/finance/breakdown?currency=${currency}&kind=${kind}`),
+  breakdown: (currency, group) => p(`/finance/breakdown?currency=${currency}&group_by=${group}`),
   settings: () => p('/finance/settings'),
   updateSettings: (data) => send('patch', '/finance/settings', data),
 
@@ -51,6 +51,7 @@ export const finance = {
     return p(`/transfers${s ? `?${s}` : ''}`)
   },
   createTransfer: (data) => send('post', '/transfers', data),
+  transfer: (id) => p(`/transfers/${id}`),
   reverseTransfer: (id) => send('post', `/transfers/${id}/reverse`),
 
   receipts: (transactionId) => p(`/transactions/${transactionId}/receipts`),
@@ -63,14 +64,8 @@ export const finance = {
     })
     return res.data
   },
-  downloadReceipt: async (id, filename) => {
-    const res = await api.get(`/receipts/${id}/download`, { private: true, responseType: 'blob' })
-    const url = URL.createObjectURL(res.data)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename || 'receipt'
-    a.click()
-    URL.revokeObjectURL(url)
-  },
+  receiptBlob: (id) => api.get(`/receipts/${id}/download`, {
+    private: true, responseType: 'blob',
+  }).then((response) => response.data),
   deleteReceipt: (id) => api.delete(`/receipts/${id}`, { private: true }).then((r) => r.data),
 }

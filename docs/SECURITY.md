@@ -1,6 +1,6 @@
 # Security controls
 
-This document describes controls that are implemented in Step 3, how they were
+This document describes controls implemented through Step 4, how they were
 verified locally, and which settings are required before a deployment. It is
 not a claim that external providers have been configured.
 
@@ -10,7 +10,7 @@ not a claim that external providers have been configured.
 | --- | --- |
 | Transport/origin | Explicit `FRONTEND_URL`/`CORS_ORIGINS`; no wildcard, path, userinfo or query in an origin. Credentialed CORS allows only GET, POST, PATCH and DELETE. |
 | CSRF | Every non-safe request must send exactly one allowed `Origin` and `X-FinTrack-CSRF: 1`. The non-simple header forces a successful preflight; CORS is not treated as authorization. |
-| Headers | `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, restrictive `Permissions-Policy`, `Cache-Control: no-store` and CSP for auth/profile paths. HSTS in staging/production. |
+| Headers | `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, restrictive `Permissions-Policy`, `Cache-Control: no-store` and CSP on `/api/v1/` responses. HSTS in staging/production. |
 | Proxy trust | `X-Forwarded-For` is read only from an exact configured `TRUSTED_PROXIES` address; otherwise the immediate peer is used. |
 | Validation | Pydantic models forbid extra fields. Emails are normalized; token values are bounded; passwords use `SecretStr`. Field locations and error types are returned without submitted values. |
 | Errors | Unexpected exceptions are caught inside request middleware. Responses say only `Internal server error`; logs record exception type and request ID, never provider text, SQL values, passwords or tokens. |
@@ -32,6 +32,8 @@ not a claim that external providers have been configured.
   `Secure` in deployed environments. Failed refresh clears the cookie.
   The browser keeps only access tokens in memory and clears its query cache on
   logout, expiry or deactivation.
+  Finance query keys contain the authenticated owner ID. A refresh with a
+  different user or an ended session cannot replay a pending private write.
 - Logout works from cookie or bearer alone. Session listing/revocation is
   owner-scoped; another user's session ID returns 404. Role and verification
   flags cannot be injected through registration or profile updates.
@@ -44,6 +46,17 @@ not a claim that external providers have been configured.
 - All financial reads and writes remain scoped to the authenticated owner.
   UUIDs are identifiers, never proof of ownership. Admins have no owner
   override. These are application controls, not PostgreSQL row-level security.
+- The ledger derives ownership from the verified bearer session. Requests
+  cannot set computed balances, void flags or other read-only fields. SQL
+  uses bound values, allowlisted sort columns and escaped substring searches.
+  Missing and foreign detail IDs return 404. Default categories are immutable
+  through the finance API.
+- Account locks serialize balance checks. Transaction and transfer keys are
+  owner-scoped. The service checks edits, transfers, income voids and reversals
+  against spendable funds. Void preserves history.
+- [Receipt validation](RECEIPT_STORAGE.md) checks decoded content, size, names
+  and owner. Preview and download share an authenticated endpoint; files live
+  outside the web root. Local storage is not durable on serverless hosts.
 - Audit rows record action, actor, session or subject ID and outcome only.
   They never contain raw payloads, secrets, receipt data or financial details.
 - Tokens are digest-only. Passwords, API keys, database URLs and provider
@@ -62,6 +75,7 @@ not a claim that external providers have been configured.
 | Change password/link confirmation | login limit | account |
 | Refresh | 30 / min | session, plus coarse per-IP guard |
 | Google start and callback | 30 / 15 min | per IP |
+| Receipt upload | 30 / min | verified user |
 
 Redis keys are HMAC-SHA256 of the subject under the signing key, prefixed by
 environment and API version, so email addresses and tokens are not stored in
@@ -86,12 +100,12 @@ hold:
 Generate a development secret locally with
 `.venv/bin/python -m app.core.dev_secret` when `JWT_SECRET_KEY` is blank. Never
 print, commit or reuse it. Keep `.env`, `backend/.local-pg/`, `backend/.mail/`,
-virtual environments and `node_modules` ignored. See
+`backend/.receipts/`, virtual environments and `node_modules` ignored. See
 [setup](SETUP.md), [Redis](REDIS_SETUP.md) and [email](EMAIL_SETUP.md).
 
 ## Verification and remaining work
 
-The repository's automated suite exercises consent-free CSRF rejection,
+The repository's automated suite exercises CSRF rejection,
 insecure-configuration rejection, replay and race handling, redacted 500s,
 mocked SMTP/Upstash behavior, concurrent verification, bearer-only logout and
 migration preservation of existing token rows. Browser tests check protected
@@ -99,6 +113,5 @@ routes, admin denial, two-tab logout, remote revocation, responsive widths,
 keyboard access, no horizontal overflow, no storage of sensitive tokens and no
 unexpected console errors.
 
-Not yet verified against live services: Google, SMTP, Upstash and Neon. They
-require credentials and explicit authorization described in the Step 3 report.
-Production deployment, CI and Step 4 financial screens are out of scope.
+See [Step 4 verification](STEP_4_REPORT.md) for financial isolation tests
+and remaining live Google, SMTP, Upstash, Neon and private object storage work.

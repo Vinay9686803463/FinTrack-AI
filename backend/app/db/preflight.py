@@ -26,10 +26,9 @@ def inspect_database(url: URL, expected_name: str, settings: Settings) -> tuple[
             revision = "absent"
             if conn.scalar(text("SELECT to_regclass('public.alembic_version')")):
                 heads = conn.scalars(text("SELECT version_num FROM public.alembic_version")).all()
+                known = {"0001_fintrack", "0002_auth_sessions", "0003_finance_management"}
                 revision = (
-                    heads[0]
-                    if heads in (["0001_fintrack"], ["0002_auth_sessions"], ["0003_finance_management"])
-                    else "other or unversioned"
+                    heads[0] if len(heads) == 1 and heads[0] in known else "other or unversioned"
                 )
             return version, count, revision
     finally:

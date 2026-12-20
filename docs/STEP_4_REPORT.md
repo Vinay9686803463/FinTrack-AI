@@ -1,203 +1,243 @@
-# Step 4 Report — Core Financial Management
+# Step 4 — Core financial management: local verification
 
-Date: 2026-12-20  
-Project: `/home/vinay/Windows File/1DI24CS087/FinTrack-AI`  
-Branch: `main` (ahead of `origin/main` by local commits already present; no commit/push performed)
+Verification date: 2026-12-20 · **Step 4 complete locally**
 
-## 1. Previous-step verification
+Baseline: `main` at `bb08546` (one existing local commit ahead of `origin/main`).
+The checkout was clean before this verification pass. The earlier 98/9/8
+counts are historical. Results below are from this checkout.
 
-- Confirmed Step 1/2/3 baseline from existing reports and repository state: Step 3 report records 86 backend tests, 9 frontend unit tests, 8 Playwright E2E tests, lint/format/build pass, and disposable PostgreSQL migration roundtrip on `0002_auth_sessions`.
-- Confirmed current branch state before Step 4 resume: `main` with local commit `55d36f9 step3 is done` containing partial Step 4 groundwork (0003 migration, finance models/schemas/services/repository/storage groundwork) plus existing Step 3 codebase.
-- Preserved uncommitted user/previous-session work; no reset/stash/discard/overwrite/force-push.
-- Live local services baseline checked before restart: FinTrack frontend on 5174 (Vite, PID owned by FinTrack frontend process) and FinTrack backend on 8001 (`.venv/bin/python -m app.db.local`, PID 60924, cwd `backend`). Eventify ports 5173/8000 were not touched.
+## 1. Remaining work addressed
 
-## 2. Features implemented
+Added the missing real-browser workflow, expanded the PostgreSQL and unit
+regressions, checked the financial pages against their API contracts, and
+updated the project documentation. The Playwright launcher migrates its own
+socket-only database, seeds 30 categories and uses isolated local mail and
+receipt directories. The tests exercise the application through Vite on 5184
+and a loopback API on an ephemeral port, with no mocked financial responses.
 
-- Additive Step 4 schema support (migration `0003_finance_management`): account `description`, account `credit_limit` with positive check, transaction `is_void`/`voided_at` with consistency check, receipt `size_bytes`, and audit log entity type expansion for account/transaction/transfer/receipt.
-- Account management: create/list/detail/update/archive/restore, opening/current/available balances, credit-limit-aware available funds, assets/liabilities/net worth summary, ownership/currency validation.
-- Income/expense management: create/list/detail/update/void (soft void, history preserved), category/account ownership checks, category type checks, active account/category checks, insufficient-funds checks, Decimal validation.
-- Category management: list defaults + custom categories, create/update/archive/restore custom categories, global default protection, duplicate-scope protection, usage counts.
-- Transfer management: authenticated transfer create/list/detail/reverse (safe reversal as opposite transfer with deterministic idempotency key), reuse of existing atomic transfer service, owner-scoped idempotency, insufficient source funds check, no income/expense classification.
-- Receipt management: upload/list/download/delete via authenticated endpoints, PDF/JPEG/PNG/WebP signature validation, 5 MB limit, safe storage keys, local ignored private storage, ownership checks.
-- Financial summaries: `/finance/summary`, `/finance/monthly-summary`, `/finance/breakdown`, plus settings read/update for theme preference.
-- Frontend workspace: authenticated sidebar layout, dashboard, accounts, transactions (with filters/pagination/detail/edit/void/receipt UI), income/expense views, categories, transfers, dark/light theme toggle persisted via settings API.
+## 2. Files in this verification pass
 
-## 3. Backend APIs implemented
+**Created** under `frontend/`:
 
-Implemented/extended under `/api/v1` (all authenticated/verified where required, CSRF-protected by router dependencies):
+- `e2e/authHelpers.js`, `e2e/finance.spec.js`
+- `src/components/common/FinanceControls.jsx`, `src/hooks/useFinance.js`
+- `src/pages/transactions/History.jsx`, `src/pages/transactions/Receipts.jsx`
+- `src/test/finance.test.jsx`
 
-- Accounts: `GET /accounts`, `POST /accounts`, `GET /accounts/{id}`, `PATCH /accounts/{id}`, `POST /accounts/{id}/archive`, `POST /accounts/{id}/restore`
-- Categories: `GET /categories`, `POST /categories`, `GET /categories/{id}`, `PATCH /categories/{id}`, `POST /categories/{id}/archive`, `POST /categories/{id}/restore`
-- Transactions: `GET /transactions` (search/filter/sort/pagination), `POST /transactions`, `GET /transactions/{id}`, `PATCH /transactions/{id}`, `DELETE /transactions/{id}` (safe void)
-- Transfers: `GET /transfers`, `POST /transfers`, `GET /transfers/{id}`, `POST /transfers/{id}/reverse`
-- Receipts: `POST /transactions/{id}/receipts`, `GET /transactions/{id}/receipts`, `GET /receipts/{id}/download`, `DELETE /receipts/{id}`
-- Finance: `GET /finance/summary`, `GET /finance/monthly-summary`, `GET /finance/breakdown`, `GET /finance/settings`, `PATCH /finance/settings`
+**Modified** under `backend/`:
 
-## 4. Frontend pages implemented
+- `app/api/v1/endpoints/{finance,receipts,transactions,transfers}.py`
+- `app/db/preflight.py`, `app/middleware/request_log.py`
+- `app/repositories/finance_repository.py`, `app/schemas/finance.py`
+- `app/services/{finance_service,financial_calculations,receipt_storage,transfer_service}.py`
+- `requirements.txt`, `tests/{browser,test_finance,test_step4_finance}.py`
 
-- Authenticated workspace shell with responsive sidebar/mobile nav (`WorkspaceLayout`).
-- Dashboard financial overview (`/dashboard`) with real summary/cards/monthly table/recent transactions/empty onboarding state.
-- Accounts page (`/accounts`, `/accounts/:id`) with create/edit/archive/restore/detail.
-- Transactions page (`/transactions`, `/transactions/:id`) with create/edit/void, filters, search, sort, pagination, receipt upload/download/remove.
-- Income/expense filtered views (`/income`, `/expenses`) using transaction workspace.
-- Categories page (`/categories`) with default/custom listing, create/edit/archive/restore.
-- Transfers page (`/transfers`) with transfer form/history/reversal.
+**Modified** under `frontend/`:
 
-## 5. Files created
+- `e2e/auth.spec.js` (shared helpers), `src/components/layout/WorkspaceLayout.jsx`
+- `src/pages/{accounts/Accounts,categories/Categories,dashboard/Dashboard,transactions/Transactions,transfers/Transfers}.jsx`
+- `src/routes/AppRoutes.jsx`, `src/services/{api,financeService}.js`
+- `src/styles/workspace.css`, `src/test/session.test.js`, `src/utils/money.js`
 
-- `backend/app/api/v1/endpoints/accounts.py`
-- `backend/app/api/v1/endpoints/categories.py`
-- `backend/app/api/v1/endpoints/finance.py`
-- `backend/app/api/v1/endpoints/receipts.py`
-- `backend/app/api/v1/endpoints/transactions.py`
-- `backend/app/api/v1/endpoints/transfers.py`
-- `backend/tests/test_step4_finance.py`
-- `frontend/src/components/layout/WorkspaceLayout.jsx`
-- `frontend/src/pages/accounts/Accounts.jsx`
-- `frontend/src/pages/categories/Categories.jsx`
-- `frontend/src/pages/dashboard/Dashboard.jsx`
-- `frontend/src/pages/transactions/Transactions.jsx`
-- `frontend/src/pages/transfers/Transfers.jsx`
-- `frontend/src/services/financeService.js`
-- `frontend/src/styles/workspace.css`
-- `frontend/src/utils/money.js`
-- `docs/STEP_4_REPORT.md`
+Documentation files are listed in section 12.
 
-(Commit `55d36f9` already contained Step 4 groundwork files including `0003_finance_management.py`, finance schema/repo/service, receipt storage, and model/config changes; this session extended/fixed them.)
+## 3. Financial Playwright scenarios
 
-## 6. Files modified
+- Register A, explicitly verify the captured email, sign in, check empty
+  onboarding and zero-income handling, create savings and wallet accounts,
+  inspect and edit the account, post salary, create and rename a custom expense
+  category, and record rent, climbing and meals. Rapid double-clicks on salary
+  and transfer submissions must each send only one POST.
+- Transfer funds, check both accounts and the dashboard, compare category
+  and account breakdowns, reload and reconcile. Combine search, account,
+  category, type, date and amount filters, empty results, clearing, amount
+  ordering, page size and forward/back navigation.
+- Reject a fake PNG, upload and render a real PNG, compare downloaded bytes,
+  remove it, attach a second file and reload. Keep the second file present
+  for an actual foreign-owner lookup.
+- Edit rent, archive/restore wallet and custom category, cancel then confirm
+  a void, recover the historical row with **Include voided**, inspect and
+  reverse the transfer. Recheck balances and flow totals.
+- Sign out and check protected routes. Register and verify B in a separate
+  tab and sign in to A's original document. Check for transient or retained
+  A data, empty lists and denied access to A's resource IDs.
+- Separately exercise responsive navigation, forms, tables, previews, focus
+  return, persisted theme and API-driven session revocation.
 
-- `backend/alembic/versions/0003_finance_management.py` (fixed constraint naming consistency)
-- `backend/app/api/v1/router.py`
-- `backend/app/core/exceptions.py`
-- `backend/app/db/preflight.py` (recognize `0003_finance_management` as known head)
-- `backend/app/models/audit_log.py`
-- `backend/app/models/receipt.py`
-- `backend/app/repositories/finance_repository.py`
-- `backend/app/schemas/finance.py`
-- `backend/app/services/finance_service.py`
-- `backend/app/services/financial_calculations.py`
-- `backend/app/services/transfer_service.py`
-- `backend/tests/test_database.py` (updated head/revision assertions for legitimate 0003 migration)
-- `frontend/src/routes/AppRoutes.jsx`
+## 4. Backend regression
 
-## 7. Account management status
+From `backend/`, with `.venv/bin/python -m`:
 
-Implemented. Authenticated users can create/list/view/edit/archive/restore accounts. Current balance is derived from ledger (`opening_balance + signed non-void transactions + incoming transfers - outgoing transfers`). Available balance includes `credit_limit` (if configured). Ownership is enforced by user-scoped lookups. Account currency change is blocked. Archive preserves history.
+| Command | Result |
+| --- | --- |
+| `pip check` | No broken requirements |
+| `ruff check .` | Passed |
+| `ruff format --check .` | 100 files formatted |
+| `pytest -v` | 106 passed, including 18 in `test_step4_finance.py` and 12 in `test_finance.py` |
+| `alembic heads`, `alembic history`, `tests.postgres` | Passed; section 13 |
 
-## 8. Income and expense management status
+Python 3.12.16. Coverage includes auth, migration preservation, ledger math,
+concurrent competing debits, rollback, replay, cross-currency and ownership
+checks, limits, exact amounts, local month rollover and all four receipt formats.
 
-Implemented. Income/expense create/list/detail/update/void endpoints and UI are present. Voiding preserves history (`is_void`, `voided_at`) and excludes voided rows from active totals. Category type and account/category ownership/active checks enforced. Insufficient available funds prevents invalid expenses (including credit-limit-aware available funds). Existing transfer service remains separate.
+## 5. Frontend regression
 
-## 9. Category management status
+`npm test`: 14 tests passed in three files, including exact formatting,
+amount validation, draft request keys, late receipt reads and a changed
+refresh-cookie owner.
+`npm run lint` passed with zero warnings and `npm run build` completed.
 
-Implemented for custom categories. Defaults remain protected (403 on modify). Duplicate custom names in scope rejected by DB constraint / API conflict handling. Categories list includes defaults and custom categories, usage counts, and archive state. Category type cannot be used across income/expense flows.
+## 6. Authentication E2E results
 
-## 10. Transfer management status
+All **8/8** existing `auth.spec.js` cases passed in the complete run: the
+public preview and navigation, five responsive form scenarios, registration,
+verification, sign-in, refresh rotation, admin denial, cross-tab logout,
+password recovery and remote revocation.
 
-Implemented using existing transfer service for atomic/locked/idempotent core transfer. Endpoints/UI support create/list/detail/reverse. Reversal creates a new opposite transfer with deterministic idempotency key `reverse:<transfer_id>`. Transfers remain non-income/non-expense and are excluded from income/expense totals.
+## 7. Financial E2E results
 
-## 11. Receipt management status
+`npm run test:e2e -- e2e/finance.spec.js` passed both scenarios independently
+of the auth suite (2/2). The browser tests exercised real FastAPI requests,
+fresh PostgreSQL data and local verification links. The dashboard and second
+receipt persisted across reloads. User B could not view A's records.
+The subsequent full `npm run test:e2e` run passed **10/10** in 1.9 minutes:
+eight existing cases and two finance scenarios, one worker, no retries or skips.
 
-Implemented (local/private storage). Upload validates declared content type + signature/content, max 5 MB, safe filename/key, owner-scoped transaction/receipt lookup. Download/delete authenticated and owner-scoped. Storage path is ignored local filesystem (`.receipts/` default) and not durable for serverless production.
+## 8. Responsive UI and accessibility
 
-## 12. Financial calculation accuracy
+Chrome passed the workspace checks at **360, 390, 768, 1024 and 1440 px**
+(900 px height). Checks covered the mobile menu through 768 px, desktop
+sidebar from 1024 px, summary cards, account details, history and data tables,
+forms, receipt input/preview, keyboard traversal, Escape and focus return.
+The tested layouts had no unintended horizontal overflow. Targeted axe scans
+reported no violations on the dashboard, transaction form and receipt detail
+at mobile and desktop widths, and on the light-theme receipt detail. Theme
+persisted on reload. The tests asserted no unexpected console errors,
+uncaught exceptions, transport failures or API error statuses. Intentional
+400/401/404 responses were checked by endpoint and status.
 
-- Money uses Decimal/NUMERIC(19,2) and Pydantic decimal constraints; API serializes money as decimal strings.
-- Income/expense totals sum only non-void transactions for the selected currency.
-- Transfers affect balances but are excluded from income/expense totals.
-- Net savings = income - expenses. Savings percentage = 0 when income is 0, else `(income-expenses)/income*100` rounded half-up to 2 decimals.
-- Assets/liabilities/net worth computed from per-account balances (positive balances as assets, negative as liabilities).
-- Manual verification target from prompt: 10000 opening + 25000 income - 8000 expense => 27000 balance, net savings 17000, savings 68.00% (covered by Step 4 API test).
+## 9. Errors found and corrected
 
-## 13. Security and data isolation results
+- The browser database lacked defaults and receipts could reach development
+  storage. The runner now seeds its database, isolates file paths and forwards
+  Playwright CLI filters.
+- Account and transaction edits sent read-only fields. Forms now submit
+  writable controls only. Decimal inputs, empty patches and required-field
+  nulls are checked; archived and voided states have explicit behavior.
+- The expense replacement sign was wrong and reducing or moving income could
+  overdraw an account. Checks now apply both deltas under locks. Full-balance
+  transfer retries no longer fail an early funds check.
+- The dashboard mixed currency labels, activity omitted transfers and voids,
+  and detail caches could go stale. History now has deterministic combined
+  pagination, scoped totals and month labels. Summaries and counts use a
+  currency and local month boundary. Successful writes invalidate owner data.
+- Combining an account UUID with an expense-only history filter exposed a
+  PostgreSQL text/UUID comparison on an untyped null transfer destination.
+  The column is explicitly typed and the exact combination is regression-tested.
+- Fixed inaccessible off-screen navigation, narrow tables and focus loss
+  after closing an editor or preview. Changed an ambiguous test wallet name
+  that matched the global “Pocket Money” category.
+- Added missing receipt preview, validated file content beyond magic bytes
+  and coordinated private file operations with metadata commits.
+- The first combined suite exposed a race: an in-flight initial receipt read
+  could hide a completed upload. A deferred-read unit test reproduced the
+  failure. Successful mutations now cancel pending owner queries before
+  invalidation. The unit, finance-only and combined suites then passed.
+- Fixed the preflight line-length/format conflict without altering revision
+  recognition. Reused auth helpers and located selects by accessible role.
 
-- All new finance endpoints require authenticated verified active user (`Verified`) and CSRF dependency where applicable.
-- Owner-scoped record lookups prevent IDOR/cross-user access (404 for foreign/missing resources).
-- Category default modification blocked.
-- Receipt access/download/delete owner-scoped; no public filesystem paths exposed.
-- Validation rejects unsupported receipt types/content and oversize uploads.
-- Financial errors mapped to safe JSON responses; unexpected errors remain redacted.
-- No credentials/secrets/tokens logged in new code.
+## 10. Financial reconciliation
 
-## 14. Database models and migrations
+The test ledger opens with ₹10,000 savings and ₹0 wallet. A ₹25,000 salary
+and ₹8,000 expenses (₹6,000 rent + ₹500 custom climbing + three ₹500 meals)
+leave ₹27,000. Moving ₹5,000 yields ₹22,000 savings and ₹5,000 wallet.
+Net savings are ₹17,000, or **68.00%**. Editing rent to ₹5,500 yields ₹27,500;
+voiding the climbing expense leaves ₹28,000 and ₹7,000 expenses. Reversal
+returns the wallet to zero. Neither transfer changes income or expenses.
+See [calculation rules](FINANCIAL_CALCULATIONS.md).
 
-- Existing models preserved; no historical migrations edited.
-- New migration: `0003_finance_management` (parent `0002_auth_sessions`) adds additive columns/constraints only.
-- Local persistent dev DB was backed up before manual schema upgrade:
-  - Backup: `backend/.local-pg/backups/fintrack_dev_before_0003_20261220_184349.dump`
-  - Local DB revision after upgrade: `0003_finance_management`
-  - Local DB counts after upgrade: 23 public relations total context unchanged (no table drop), 30 default categories, 0 users.
-- Migration applied to local persistent DB manually as owner role due local role ownership; SQL equivalent to migration and alembic version stamped. Disposable migration verification passed via Alembic/tests.postgres.
-- No Neon migration applied.
+## 11. Security and isolation
 
-## 15. Actual backend test results
+All 30 finance operations declare bearer protection in live OpenAPI. A
+verified active user and current session are required. The API enforces
+Origin/CSRF on writes, owner-scoped queries and `no-store` on v1 responses.
+Unauthorized requests to account, transaction, category, summary and transfer
+lists returned 401. PostgreSQL tests verified inaccessible owner IDs, default
+protection, foreign receipt removal denial and rejected mass assignment.
+Uploads require matching names, type, parseable content and size; audit rows
+exclude uploaded bytes and amounts.
+The browser verified that switching accounts in the same document never
+rendered A's private labels, and that B received 404 for A's account,
+transaction, transfer, custom category, attachment list and existing file.
+The expiry scenario returned to sign-in and removed the financial UI.
 
-Executed (backend venv, Python 3.12.16):
+## 12. Documentation consistency
 
-- `python -m pip check` — pass (`No broken requirements found.`)
-- `python -m ruff check .` — pass (`All checks passed!`)
-- `python -m ruff format --check .` — pass (`100 files already formatted` after format normalization)
-- `python -m pytest -v tests/test_step4_finance.py` — **12 passed**.
-- `python -m pytest -v` — **98 passed in 24.80s** (includes prior suites + Step 4 finance tests; 3 DB/head assertions updated for legitimate 0003 head).
-- `python -m alembic heads` — `0003_finance_management (head)`.
-- `python -m alembic history` — shows 0001→0002→0003 chain.
-- `python -m tests.postgres` — pass (upgrade/current/check/downgrade base/re-upgrade/check; PostgreSQL 18.7; 22 tables; 30 default categories inserted then 0).
+Updated `README.md` and `docs/{ARCHITECTURE,API_REFERENCE,DATABASE,
+DATABASE_SCHEMA,DATABASE_SETUP,ER_DIAGRAM,MIGRATIONS,SECURITY,SETUP,
+FEATURE_CHECKLIST,DEVELOPMENT_ROADMAP,FINANCIAL_MANAGEMENT,
+FINANCIAL_CALCULATIONS,RECEIPT_STORAGE,STEP_4_REPORT}.md`. The
+[API reference](API_REFERENCE.md) describes 30 financial operations; the
+[workspace guide](FINANCIAL_MANAGEMENT.md) lists ten financial route patterns.
+Live OpenAPI paths were checked against the reference, and the table-specific
+column names in the dictionary were checked against all 22 models.
+The checklist distinguishes attachment handling from future OCR and a profile
+API from a dedicated profile editor.
 
-## 16. Actual frontend test results
+## 13. Database and migrations
 
-Executed (`frontend/`):
+Single head `0001_fintrack` → `0002_auth_sessions` → `0003_finance_management`.
+On disposable PostgreSQL 18.7, upgrade, current, schema check, downgrade to
+base, re-upgrade and second check passed. The seed inserted 30 and then zero.
+Read-only inspection of `fintrack_dev` over its private socket confirmed head,
+22 application tables, 224 application columns, 34 foreign keys, no Alembic
+metadata differences and the finance constraints. All 30 active defaults
+matched the seed's names, types, colors and icons (20 expense, 10 income).
+The persistent database still had zero users, accounts, transactions,
+transfers and receipts. Reload/persistence tests ran only on disposable data.
+The existing migration was neither changed nor applied to a persistent target.
+For provenance, the previous Step 4 report recorded a private pre-0003 dump
+under `backend/.local-pg/backups/`, an owner-applied local schema change and
+an Alembic stamp. This pass checked the live schema and constraints in
+addition to the revision marker. Local receipt and backup directories were
+restricted to 0700 and the existing dump to 0600.
 
-- `npm run lint` — pass.
-- `npm test` — **2 files passed, 9 tests passed** (Vitest).
-- `npm run build` — pass (Vite production build).
+## 14. Local services
 
-## 17. Actual browser E2E test results
+Restarted only the FinTrack Uvicorn process on port 8001 using its existing
+`fintrack_app` socket database. `http://localhost:5174`,
+`http://localhost:8001/docs`, `/api/v1/health`, `/api/v1/health/database`
+and `/openapi.json` returned 200. Health was `healthy`, database `connected`.
+The live schema exposes `History` and 54 operations in total. The frontend
+remains on 5174. Eventify was untouched.
 
-Executed (`frontend/`):
+## 15. Git and secret verification
 
-- `npm run test:e2e` — **8 passed (45.7s)**.
-- Existing auth-flow Playwright scenarios passed after preserving dashboard/admin/sign-out affordances and restoring unauthorized link text compatibility.
-- New Step 4 end-to-end browser scenario requested in prompt was **not fully authored** as a dedicated new Playwright spec in this session; Step 4 flows are covered by backend API integration tests and local manual/service checks. This is a remaining gap.
+Reviewed `git status --short --branch --untracked-files=all`, `git diff --stat`
+and `git diff --check`. The verification pass has 45 modified tracked files
+and seven new source/test files. A separate untracked root `index.php`
+appeared during verification and was left untouched; it is outside this
+change set. No whitespace errors, staged changes or migration edits.
+Filename and credential-pattern checks covered tracked and
+non-ignored untracked files. The two URL assignment matches in the existing
+test launcher use runtime-generated disposable URLs, not literal secrets.
+Only `.env.example` templates are tracked. Ignore checks cover private
+environment, mail, database, backup, receipt, dependency, build and test
+output paths. No commit, push or deployment was performed.
 
-## 18. Lint, formatting and build results
+## 16. Remaining external requirements
 
-- Backend ruff lint: pass.
-- Backend ruff format check: pass.
-- Backend pip check: pass.
-- Frontend eslint: pass.
-- Frontend Vitest: pass.
-- Frontend build: pass.
+Neon requires a confirmed target, pooled/direct connections, backup and
+explicit authorization before any remote migration. Live Google OAuth needs
+an OAuth client and redirect registration; SMTP needs a sender and relay;
+Upstash needs its REST configuration. Live provider behavior is unverified.
+Local mail capture, in-memory rate limiting and provider mocks are the local
+test paths. Durable private receipt storage requires an adapter and separate
+configuration; the local filesystem is unsuitable for serverless persistence.
 
-## 19. Local service status
+## 17. Final local status
 
-- FinTrack backend restarted on `http://127.0.0.1:8001` (uvicorn, using existing local Postgres socket DB). Health checks: `/api/v1/health` 200, `/api/v1/health/database` 200.
-- FinTrack frontend dev server remained on `http://localhost:5174`.
-- Eventify was not modified/stopped.
-- Local Postgres remains private under `backend/.local-pg/`; data preserved (0 users, 30 categories).
-
-## 20. Documentation status
-
-- Created: `docs/STEP_4_REPORT.md`.
-- Existing docs were not fully rewritten in this session due scope/time after implementation+verification; API/schema/migration behavior is documented here and in code/OpenAPI. README/architecture/feature checklist/roadmap/API reference/database/migration/security/finance-specific docs still need a focused consistency pass for Step 4 details.
-
-## 21. Git and secret verification
-
-- `git status --short --branch --untracked-files=all` shows modified/untracked Step 4 code/test/frontend files (no .env, no .local-pg, no .receipts contents, no node_modules, no venv).
-- No secrets/credentials added to tracked files. `.env` remains untracked/private; `.env.example` contains placeholders only.
-- `.gitignore` includes `.receipts/`.
-- No commit/push/force-push performed.
-
-## 22. Remaining blockers and exact user actions required
-
-- **Neon/Postgres remote**: `DATABASE_URL`/`DIRECT_DATABASE_URL` not configured in local `.env` for Neon; no remote migration applied. Action: provide explicit authorization and Neon connection details if remote migration is desired.
-- **Google OAuth**: credentials unavailable; only mock/local verification possible. Action: provide Google client config in env if live OAuth verification needed.
-- **SMTP**: credentials unavailable; local mail capture/mock only. Action: provide SMTP credentials for real email delivery verification.
-- **Upstash Redis**: credentials unavailable; in-memory/local fallback only. Action: provide Upstash REST URL/token for live rate-limit verification.
-- **External durable receipt storage**: no cloud storage configured; local ignored filesystem used (not durable on serverless). Action: choose/configure S3/R2/Supabase/etc. adapter for production.
-- **Step 4 E2E gap**: dedicated Playwright scenario for the full finance workflow (accounts/income/expense/transfer/receipt/archive/isolation across two users) not authored. Action: add `frontend/e2e/finance.spec.js` and run it.
-- **Docs consistency pass**: update README/ARCHITECTURE/API_REFERENCE/DATABASE_SCHEMA/ER_DIAGRAM/MIGRATIONS/FEATURE_CHECKLIST/DEVELOPMENT_ROADMAP/SECURITY and add FINANCIAL_MANAGEMENT/FINANCIAL_CALCULATIONS/RECEIPT_STORAGE docs.
-
-## External-provider verification statement
-
-Local verification is real for code/tests/builds and local Postgres. Google/SMTP/Upstash/Neon/external receipt storage were not live-verified because credentials/services were not provided; no credentials invented, no paid resources created, no remote DB modified.
+**Step 4 is complete locally.** All required backend, frontend, browser,
+database, documentation and repository checks passed. Live external services
+remain unverified. No persistent database was reset, no Neon migration was
+run and no real email was sent. Work stopped at Step 4.

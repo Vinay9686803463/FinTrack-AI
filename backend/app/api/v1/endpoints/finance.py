@@ -1,9 +1,10 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 
 from app.api.dependencies import DB, Verified, csrf
 from app.repositories import finance_repository as repo
+from app.repositories.user_repository import audit
 from app.schemas.finance import (
     Breakdown,
     FinanceSummary,
@@ -41,8 +42,9 @@ def get_breakdown(
     db: DB,
     currency: Annotated[str, Query(pattern="^[A-Z]{3}$")] = "INR",
     kind: Annotated[str, Query(pattern="^(INCOME|EXPENSE)$")] = "EXPENSE",
+    group_by: Literal["category", "account"] = "category",
 ):
-    return finance.breakdowns(db, user.id, currency, kind)
+    return finance.breakdowns(db, user.id, currency, kind, group_by)
 
 
 @router.get("/settings", response_model=SettingsResponse)
@@ -54,6 +56,7 @@ def get_settings(user: Verified, db: DB):
 def update_settings(data: SettingsUpdate, user: Verified, db: DB):
     current = repo.settings(db, user.id)
     current.theme = data.theme
+    audit(db, user, "UPDATE")
     db.commit()
     db.refresh(current)
     return finance.settings_payload(current)

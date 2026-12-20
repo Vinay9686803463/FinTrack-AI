@@ -1,10 +1,11 @@
-# PostgreSQL schema · `0002_auth_sessions` (head)
+# PostgreSQL schema · `0003_finance_management` (head)
 
 The [initial revision](../backend/alembic/versions/0001_fintrack_initial_schema.py)
 creates 22 application tables plus Alembic's own `alembic_version` table. The
 [auth revision](../backend/alembic/versions/0002_auth_sessions.py) extends
-`refresh_tokens` in place and adds no table. No model, column or row from
-Step 2 was replaced. See the [relationships](ER_DIAGRAM.md) and
+`refresh_tokens` in place. The [finance revision](../backend/alembic/versions/0003_finance_management.py)
+adds five columns and updates checks. The head has 224 application columns and
+34 foreign keys across the same 22 tables. See the [relationships](ER_DIAGRAM.md) and
 [financial rules](DATABASE.md).
 
 **Notation:** all tables have `id UUID PRIMARY KEY` (Python UUIDv4 or
@@ -54,7 +55,9 @@ tokens cascade on user deletion.
 
 **6. `accounts` · T** — `user_id UUID`, `name V(100)`, `account_type V(16)`,
 `opening_balance M`, `currency V(3)`, `institution_name V(150)?`,
-`color V(7)?`, `icon V(64)?`, `is_active B`.
+`color V(7)?`, `icon V(64)?`, `is_active B`, `description V(500)?`, `credit_limit M?`.
+The optional limit must be positive and not NaN; the API allows it only on
+credit cards. Current balance and available funds are derived.
 Types: CASH, BANK, SAVINGS, CREDIT_CARD, WALLET, OTHER. Finite opening
 balance defaults to zero. Currency is immutable, three uppercase letters,
 default INR. Unique `(user_id,id)` supports ownership references.
@@ -71,7 +74,9 @@ Names must be nonblank. Owner and type are immutable.
 `transaction_date DATE`, `payment_method V(20)`, `description V?`,
 `merchant_name V(200)?`, `reference_number V(128)?`,
 `recurring_transaction_id UUID?`, `recurring_occurrence_date DATE?`,
-`idempotency_key V(128)?`.
+`idempotency_key V(128)?`, `is_void B` (default false), `voided_at TS?`.
+The check requires a void flag if a timestamp is present. API voiding sets both
+and retains the transaction, including its receipt references.
 Positive amount. Owned account and optional owned recurring schedule.
 Category must match owner/global scope and type. Schedule ID and due occurrence
 date are both present or both absent; their combination is unique. Each
@@ -83,6 +88,7 @@ Indexes cover owner/date, account/date, owner/category/date and owner/type/date.
 `reference_number V(128)?`, `idempotency_key V(128)`.
 Distinct, same-owner, same-currency accounts. Positive amount, nonblank key
 unique per owner. Indexes on both accounts and `(user_id,transfer_date)`.
+Reversals are new rows with `reverse:<original UUID>` keys, not extra columns.
 
 **10. `budgets` · T** — `user_id UUID`, `category_id UUID?`, `amount M`,
 `month S`, `year S`, `alert_threshold S`.
@@ -128,10 +134,11 @@ UNUSUAL_SPENDING, MONTHLY_REPORT, SYSTEM. Owner/read/created index.
 **16. `receipts` · T** — `user_id UUID`, `transaction_id UUID?`,
 `storage_key V(512)`, `original_filename V(255)`, `content_type V(100)`,
 `merchant_name V(200)?`, `extracted_amount M?`, `extracted_date DATE?`,
-`extracted_data JSONB?`, `processing_status V(16)`.
+`extracted_data JSONB?`, `processing_status V(16)`, `size_bytes BIGINT` (default 0).
 Unique private relative key, no URL or parent traversal. Optional owned
 transaction; owner/transaction index. Nonnegative extracted amount. Status:
-PENDING, PROCESSING, COMPLETED or FAILED.
+PENDING, PROCESSING, COMPLETED or FAILED. Step 4 uploads require an owned
+transaction; `COMPLETED` means stored, not OCR-processed. Bytes live outside PostgreSQL.
 
 **17. `ai_conversations` · T** — `user_id UUID`, `title V(200)`.
 Unique `(user_id,id)` for message ownership.
@@ -157,7 +164,8 @@ when both are present. Inactive by default.
 **21. `audit_logs` · C** — `actor_user_id UUID?`, `action V(32)`,
 `entity_type V(32)`, `entity_id UUID?`, `metadata_json JSONB`.
 Actor/created index. Action: CREATE, UPDATE, ARCHIVE, DELETE, LOGIN or LOGOUT.
-Entity: USER, CATEGORY, ANNOUNCEMENT, SYSTEM_SETTING or SESSION. The optional
+Entity: USER, CATEGORY, ANNOUNCEMENT, SYSTEM_SETTING, SESSION, ACCOUNT,
+TRANSACTION, TRANSFER or RECEIPT. The optional
 entity UUID is a historical reference, not a polymorphic foreign key.
 Metadata is `{}` or a single `outcome` of SUCCESS, FAILURE or DENIED.
 

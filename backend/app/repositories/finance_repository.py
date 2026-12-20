@@ -2,8 +2,8 @@
 
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, Uuid, cast, func, literal, null, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.models import Account, Category, Receipt, Transaction, Transfer, UserSettings
 from app.repositories.ownership import owned
@@ -105,15 +105,72 @@ def transaction_query(user_id: UUID) -> Select:
     )
 
 
-def receipt_for(session: Session, user_id: UUID, transaction_id: UUID, receipt_id: UUID) -> Receipt:
-    result = session.scalar(
-        owned(Receipt, user_id).where(
-            Receipt.id == receipt_id, Receipt.transaction_id == transaction_id
+def activity(user_id: UUID, include_transfers: bool):
+    """Use the same owner scope for both sides of the paginated ledger."""
+    count = (
+        select(func.count(Receipt.id))
+        .where(Receipt.user_id == user_id, Receipt.transaction_id == Transaction.id)
+        .correlate(Transaction)
+        .scalar_subquery()
+    )
+    entries = transaction_query(user_id).with_only_columns(
+        Transaction.id,
+        Transaction.account_id,
+        Account.name.label("account_name"),
+        Account.currency,
+        Transaction.category_id,
+        Category.name.label("category_name"),
+        Transaction.transaction_type,
+        Transaction.title,
+        Transaction.amount,
+        Transaction.transaction_date,
+        Transaction.payment_method,
+        Transaction.description,
+        Transaction.merchant_name,
+        Transaction.reference_number,
+        Transaction.is_void,
+        Transaction.voided_at,
+        count.label("receipt_count"),
+        Transaction.created_at,
+        # Without a UNION, PostgreSQL resolves an untyped NULL column to
+        # text, which cannot be compared with the account UUID filter.
+        cast(null(), Uuid).label("destination_account_id"),
+        null().label("destination_account_name"),
+    )
+    if not include_transfers:
+        return entries.subquery()
+    destination = aliased(Account)
+    transfers = (
+        select(
+            Transfer.id,
+            Transfer.source_account_id,
+            Account.name,
+            Account.currency,
+            null(),
+            null(),
+            literal("TRANSFER"),
+            Account.name + " → " + destination.name,
+            Transfer.amount,
+            Transfer.transfer_date,
+            null(),
+            Transfer.description,
+            null(),
+            Transfer.reference_number,
+            literal(False),
+            null(),
+            literal(0),
+            Transfer.created_at,
+            Transfer.destination_account_id,
+            destination.name,
+        )
+        .select_from(Transfer)
+        .join(Account, Transfer.source_account_id == Account.id)
+        .join(destination, Transfer.destination_account_id == destination.id)
+        .where(
+            Transfer.user_id == user_id, Account.user_id == user_id, destination.user_id == user_id
         )
     )
-    if result is None:
-        raise NotFound("Receipt not found")
-    return result
+    return entries.union_all(transfers).subquery()
 
 
 def transfer_for(session: Session, user_id: UUID, transfer_id: UUID) -> Transfer:

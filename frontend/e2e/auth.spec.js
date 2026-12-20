@@ -1,37 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-
-const inbox = process.env.FINTRACK_TEST_INBOX
-
-function findLink(path, email) {
-  for (const file of readdirSync(inbox)) {
-    const raw = readFileSync(join(inbox, file), 'utf8').replace(/=\r?\n/g, '').replaceAll('=3D', '=')
-    if (!raw.includes(email)) continue
-    const match = raw.match(new RegExp(`http://127\\.0\\.0\\.1:5184/${path}#token=[a-zA-Z0-9_-]{64}`))
-    if (match) return match[0]
-  }
-}
-
-async function openMail(page, path, email) {
-  await expect.poll(() => Boolean(findLink(path, email))).toBe(true)
-  await page.goto(findLink(path, email))
-  await expect(page).toHaveURL(`/${path}`)
-}
-
-async function passwordFields(page, password) {
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByLabel('Confirm password', { exact: true }).fill(password)
-}
-
-async function signIn(page, email, password) {
-  await page.getByLabel('Email address').fill(email)
-  await page.getByLabel('Password', { exact: true }).fill(password)
-  await page.getByRole('button', { name: 'Sign In', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Welcome, FinTrack Reader' })).toBeVisible()
-}
+import { openMail, passwordFields, signIn } from './authHelpers.js'
 
 test('welcome page, product tour, preview, FAQ and login navigation', async ({ page }) => {
   await page.goto('/')

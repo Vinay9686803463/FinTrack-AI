@@ -35,24 +35,27 @@
 - [x] SMTP/Upstash mocks, Alembic preservation tests and browser accessibility checks
 - [ ] Live Google, SMTP, Upstash and Neon integration verification (credentials pending)
 
-## Planned capabilities
+## Step 4 financial workspace
 
-39 of the original 44 roadmap items remain future work. Check an item only when
-its functional, privacy and verification criteria in the
-[15-step roadmap](DEVELOPMENT_ROADMAP.md) are met. Step 3 completes the five
-identity items and adds the shared security foundation; it does not add the
-personal finance screens.
+The numbered items retain their original [roadmap](DEVELOPMENT_ROADMAP.md)
+IDs. The financial workspace brings together items 6–13 and 33. See the
+[Step 4 report](STEP_4_REPORT.md) for local verification and external requirements.
+
+- [x] Private receipt upload, preview, download, validation and removal
+- [x] Decimal-safe per-currency calculations, credit limits, account/category archive and restore
+- [x] Session-scoped financial queries, cache clearing and protected financial routes
+- [ ] Durable private object storage for serverless use
 
 ### Personal finances
 
-- [ ] 6. User dashboard — Step 4
-- [ ] 7. Income management — Step 6
-- [ ] 8. Expense management — Step 6
-- [ ] 9. Transaction history — Step 6
-- [ ] 10. Transaction search and filtering — Step 6
-- [ ] 11. Custom categories — Step 6
-- [ ] 12. Multiple financial accounts — Step 5
-- [ ] 13. Account transfers — Step 5
+- [x] 6. User dashboard — Step 4
+- [x] 7. Income management — Step 4
+- [x] 8. Expense management — Step 4
+- [x] 9. Transaction history with voids and transfer details — Step 4
+- [x] 10. Transaction search, filtering, sorting and pagination — Step 4
+- [x] 11. Custom categories — Step 4
+- [x] 12. Multiple financial accounts — Step 4
+- [x] 13. Account transfers and safe reversals — Step 4
 - [ ] 14. Monthly budgets — Step 7
 - [ ] 15. Budget alerts — Step 7
 - [ ] 16. Savings goals — Step 7
@@ -80,8 +83,8 @@ personal finance screens.
 ### Communication and preferences
 
 - [ ] 31. Notifications — Step 8
-- [ ] 32. Profile management — Step 4 (read/update API exists; full screen pending)
-- [ ] 33. Dark and light modes — Step 4
+- [ ] 32. Profile management (read/update API exists; dedicated screen pending)
+- [x] 33. Dark and light workspace modes — Step 4
 
 ### Administration
 
@@ -90,7 +93,7 @@ personal finance screens.
 - [ ] 36. Default category management — Step 13
 - [ ] 37. Platform analytics — Step 13
 - [ ] 38. Announcements — Step 13
-- [ ] 39. Audit logs — Step 13 (auth events recorded; admin viewer pending)
+- [ ] 39. Audit logs — Step 13 (auth and finance events recorded; admin viewer pending)
 - [ ] 40. System settings — Step 13
 
 ### Operations

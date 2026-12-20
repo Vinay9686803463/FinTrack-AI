@@ -1,10 +1,10 @@
 # Architecture
 
-## Step 3 runtime
+## Step 4 runtime
 
 FinTrack AI has two independently runnable processes. The browser and API
-exchange liveness, authentication, profile and email-link state; financial
-ledger routes remain internal until Step 4.
+exchange liveness, authentication, profile and email-link state. The protected
+workspace uses the [finance API](API_REFERENCE.md#financial-workspace).
 
 ```text
 Browser: http://localhost:5174
@@ -17,16 +17,16 @@ FastAPI: http://localhost:8001
   request ID & redacted errors → CORS/CSRF → v1 router → Pydantic responses
   /auth/* → Argon2id, JWT, rotating cookies, SMTP/Google/Upstash adapters
   /users/me → verified owner → lazy SQLAlchemy → Psycopg 3 → PostgreSQL
-  Internal financial services → ownership queries → transaction / row locks
+  /accounts, /categories, /transactions, /transfers, /finance → owner-scoped ledger
+  /transactions/{id}/receipts, /receipts/* → owner checks → private storage
   Alembic CLI → direct connection → versioned DDL
 ```
 
 Liveness is independent of database readiness. The local launcher starts a
-private PostgreSQL cluster and applies migration head before serving. Google
+private PostgreSQL cluster and migrates it on first initialization. Google
 is disabled without credentials; development mail is captured privately;
-Upstash uses a memory fallback only in development and test. Financial
-services are internal, with no public ledger routes, background schedules or
-external AI requests. The welcome dashboard uses static whole-rupee strings
+Upstash uses a memory fallback only in development and test. The protected
+dashboard uses live ledger summaries. The public welcome illustration uses static whole-rupee strings
 and normalized SVG coordinates; changing a time range selects artwork.
 
 ## Browser client
@@ -35,23 +35,30 @@ and normalized SVG coordinates; changing a time range selects artwork.
 | --- | --- |
 | `src/main.jsx`, `App.jsx`, `routes/` | Browser history, query provider, error boundary, notifications, page titles, route fallbacks and focus management. |
 | `components/layout`, `components/common` | Navigation, branded footer, connection state, native modal tour and shared fallbacks. |
-| `components/dashboard` | Recharts curves and original SVG artwork for the labeled preview. No ledger queries. |
+| `components/dashboard` | Recharts curves and original SVG artwork for the public preview. |
+| `pages/dashboard`, `accounts`, `transactions`, `categories`, `transfers` | Authenticated pages, query states, server-side history controls and private receipt actions. |
 | `pages/`, `hooks/`, `services/`, `store/` | Page composition, query lifecycle, HTTP transport and shared UI state respectively. |
 | `styles/`, `utils/`, `public/` | Tailwind 4 theme tokens and component CSS, display formatting and original SVG mark. |
 
 - Vite uses the Tailwind CSS Vite plugin and CSS `@theme` tokens. DM Sans is
   served locally. Responsive grids and container queries scale the illustration.
 - React Router serves public `/`, `/login`, `/register` and recovery pages,
-  protected `/dashboard`, admin-only `/admin`, `/unauthorized`, and Google
+  the [protected workspace](FINANCIAL_MANAGEMENT.md), admin-only `/admin`, `/unauthorized`, and Google
   callback routes. `/sign-in` redirects to `/login`; unknown paths have a
   recovery link. Auth pages and the Framer Motion tour load on demand.
-- React Hook Form and Zod provide local feedback; forms submit to the real API.
+- React Hook Form and Zod validate auth forms. Financial forms use native
+  controls, decimal strings and explicit writable fields.
   Passwords are never persisted in browser storage and are cleared after use.
 - Axios reads the public `VITE_API_BASE_URL` prefix, sends credentials and a
   CSRF header on mutations, and uses a 12-second default timeout. Private 401s
   share one refresh request, retry once, and clear Zustand plus React Query on
   failure. `navigator.locks` serializes browser rotations where available.
-  `BroadcastChannel` synchronizes explicit logout across tabs.
+  `BroadcastChannel` synchronizes explicit logout across tabs. A change in
+  the cookie owner prevents replay of a private request.
+- `useFinanceQuery` prefixes query keys with the owner ID. `useFinanceMutation`
+  guards submissions and invalidates the owner's queries after successful writes.
+  Transaction and transfer drafts reuse a request key for unchanged retries.
+  Receipt previews use temporary object URLs, revoked on close or unmount.
 - TanStack Query forwards cancellation to the footer health probe. Zustand
   holds the memory-only session and UI state; `ProtectedRoute` rechecks
   `/auth/me` every five minutes and on visibility changes. Connectivity
@@ -114,14 +121,17 @@ the machine-readable contract is at `/openapi.json`.
 ## Financial data decisions
 
 The [database architecture](DATABASE.md) describes current enforcement and
-the [field dictionary](DATABASE_SCHEMA.md) documents both revisions. Identity
+the [field dictionary](DATABASE_SCHEMA.md) documents the three revisions through
+`0003_finance_management`. Identity
 is now supplied by verified sessions rather than an arbitrary payload. Rules
 concerning reports, automation and external processing also apply to future
 steps; see [authentication](AUTHENTICATION.md) and [security](SECURITY.md).
 
 | Decision | Current and future enforcement |
 | --- | --- |
-| Money is exact | Use Python `Decimal` and PostgreSQL `NUMERIC(19,2)`. Reject excess fractional digits at input. Never use floating-point arithmetic for stored money. Future APIs should serialize amounts as decimal strings. |
+| Money is exact | Use Python `Decimal` and PostgreSQL `NUMERIC(19,2)`. Reject excess fractional digits at input. Responses serialize money as fixed-scale decimal strings. |
+| Ledger integrity | Exclude voided entries from live balances and aggregates. Count transfers only in balances. Debt is negative; only a credit card can spend against its limit. See [calculations](FINANCIAL_CALCULATIONS.md). |
+| Private files | PostgreSQL holds metadata and generated keys. Local storage is private and development-only; see [receipt storage](RECEIPT_STORAGE.md). |
 | Currency is explicit | Default to `INR`, use `en-IN` grouping and the rupee sign (e.g. `₹1,23,456.78`). Preserve fixed-scale values through serialization. Apply currency-specific rounding only at a documented boundary. |
 | Stable identifiers | Use UUID primary keys. A UUID is not proof of ownership. Never accept the acting owner from an untrusted payload. |
 | Owner isolation | Scope every financial read, write, relation, aggregate, search, import, report, job and export to the authenticated owner. Check all referenced resources, including both accounts on a transfer. Test cross-user access denial. |

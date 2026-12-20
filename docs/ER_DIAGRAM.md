@@ -1,6 +1,7 @@
 # Entity relationships
 
-All 22 application tables and 34 foreign keys are shown. `||` means exactly
+All 22 application tables and 34 foreign keys at `0003_finance_management`
+are shown. `||` means exactly
 one, `o|` zero or one, and `o{` zero or many. A link labeled “owned” includes
 `user_id` in the foreign key to enforce matching owners.
 
@@ -44,9 +45,15 @@ erDiagram
 
 The optional owner of a category is absent only for global defaults. A null
 budget or prediction category means overall monthly scope. A receipt can
-exist before it is attached to a transaction. Administrative authorship
+be unattached at the schema level, but the upload API requires an owned
+transaction. Administrative authorship
 does not convey ownership of other users' private records. The Step 3 migration
 extends `refresh_tokens` with `session_id` and rotation/activity timestamps;
-the ER relationships are unchanged.
+the ER relationships are unchanged. The finance revision adds
+`accounts.description`, `accounts.credit_limit`, `transactions.is_void`,
+`transactions.voided_at` and `receipts.size_bytes`, and extends audit entity
+types. Void preserves receipt links. The two legs of a transfer are the two
+account references on one row; a reversal is a separate, oppositely directed
+row linked by request-key convention, not a foreign key.
 
 [Field dictionary](DATABASE_SCHEMA.md) · [Invariants](DATABASE.md)
