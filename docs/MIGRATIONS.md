@@ -1,0 +1,93 @@
+# Alembic operations and recovery
+
+Run from `backend/` with `.venv` active. The single initial head is
+`0001_fintrack`. Its reviewed revision contains ordered PostgreSQL DDL for 22
+application tables, named indexes, unique/check constraints, 34 foreign keys
+and trigger functions. `alembic_version` is separate bookkeeping.
+
+`alembic/env.py` imports all models, renders the underlying PostgreSQL types
+for the Python bind validators, and compares live schema and metadata. The
+revision is self-contained. The application never calls `create_all`, migrates
+on startup or seeds automatically.
+
+## Local checks
+
+```bash
+python -m alembic heads
+python -m alembic history
+python -m alembic upgrade head --sql
+python -m tests.postgres
+```
+
+The first three commands need no credentials. `--sql` emits SQL only.
+`tests.postgres` runs these CLI steps **inside its own disposable cluster**:
+
+1. `alembic heads`, `alembic history`, read-only preflight.
+2. `alembic upgrade head`, `alembic current`, `alembic check`.
+3. `alembic downgrade base`, verify the application tables are gone.
+4. `alembic upgrade head`, count the tables, repeat `alembic check`.
+5. Run `python -m app.db.seed` twice. Assert 30 defaults and zero users.
+
+The online downgrade is guarded by a loopback/socket and disposable-name
+check. Never run downgrade testing on Neon or a shared database. Alembic
+does not detect every PostgreSQL check or trigger change. The integration
+suite also tests the guards by exercising actual writes, including rollback
+and competing sessions.
+
+## Authorized initial setup
+
+First complete [Neon preflight](DATABASE_SETUP.md#neon-handoff-pending).
+**Only on an explicitly authorized, verified empty FinTrack target**, run
+the following one command at a time. Stop on any failure or unexpected state.
+
+```bash
+python -m alembic upgrade head
+python -m alembic current
+python -m alembic check
+python -m app.db.seed
+python -m app.db.preflight --expected-database "$FINTRACK_DB_NAME"
+```
+
+Alembic prefers `DIRECT_DATABASE_URL` and uses `NullPool`. The seed command
+uses `DATABASE_URL`, inserts only the 20 expense and 10 income defaults in
+one transaction, and ignores unique conflicts. It does not update existing
+rows or create users, credentials, balances or transactions. Expected on a
+fresh installation: head `0001_fintrack`, no pending upgrade operations,
+30 defaults and 23 tables including Alembic's. A repeated seed on that same
+state inserts zero. No remote migration or seed has been performed here.
+
+## Future revisions
+
+Use a disposable development copy already at head. Change the mappings,
+then run `python -m alembic revision --autogenerate -m "describe change"`.
+Review table ordering, ownership, numeric scale, checks, index expressions,
+lock duration, data backfills, trigger definitions and rollback behavior by
+hand. Verify exactly one head, upgrade, schema comparison and integration
+tests before release. Extend the isolated test harness's expected head and
+table counts with each intentional revision.
+
+## Backup and recovery
+
+- Before a production change, record the project, branch, database, current
+  revision and timestamp. Confirm available point-in-time recovery retention
+  and a restorable backup. Use an approved encrypted location outside Git.
+- For a logical backup, configure a private libpq service profile and secure
+  password file for the **direct** endpoint. Never put a connection string
+  in command arguments. Example using separately provisioned service names:
+
+```bash
+umask 077
+PGSERVICE=fintrack_backup pg_dump --format=custom --file="$BACKUP_FILE"
+pg_restore --list "$BACKUP_FILE" >/dev/null
+PGSERVICE=fintrack_restore_test pg_restore --exit-on-error --single-transaction \
+  --no-owner --no-privileges --dbname="$EMPTY_RESTORE_DB" "$BACKUP_FILE"
+```
+
+- Set `BACKUP_FILE` to a new private archive path and `EMPTY_RESTORE_DB`
+  to an independently verified, fresh recovery database. Match client/server
+  versions. Confirm restoration with revision, row counts, owner isolation,
+  ledger reconciliation and application checks. Never restore over live data.
+- If a release fails, pause writes, preserve diagnostics without sensitive
+  values and determine whether transactional DDL rolled back. Prefer a
+  forward fix or restore into a separate target and validate before a
+  controlled cutover. Do not use a destructive downgrade as recovery.

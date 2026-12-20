@@ -1,8 +1,9 @@
 # Development roadmap
 
-**Step 1 is complete. Steps 2–15 are planned.** Numbers in parentheses
+**Step 1 and local Step 2 are complete. Neon activation is pending.
+Steps 3–15 are planned.** Numbers in parentheses
 refer to the [feature checklist](FEATURE_CHECKLIST.md). The
-[architecture decisions](ARCHITECTURE.md#financial-data-decisions-for-future-steps)
+[architecture decisions](ARCHITECTURE.md#financial-data-decisions)
 apply throughout. Add automated tests as features land; Step 14 consolidates
 the release suite.
 
@@ -15,10 +16,14 @@ navigation and live browser connectivity without credentials.
 
 ### Step 2 — PostgreSQL foundation and ownership
 
-Plan Neon PostgreSQL configuration, SQLAlchemy 2/Psycopg sessions, UUID keys,
-owner-scoped repositories, decimal money, INR defaults and initial Alembic
-revisions. Verify reversible migrations in an isolated test database and
-prove precision and ownership constraints.
+Implemented lazy SQLAlchemy 2/Psycopg sessions, UUID keys, 22 mappings,
+owner-scoped relationships, decimal INR calculations, transfer/goal services,
+a database probe and an idempotent default-category command. Verified migration
+`0001_fintrack`, rollback, schema comparison and concurrency on disposable
+PostgreSQL. See the [Step 2 report](STEP_2_REPORT.md).
+
+Pending: confirm the intended new Neon database with read-only preflight,
+obtain explicit authorization, then migrate, seed and verify remotely.
 
 ### Step 3 — Authentication and recovery (1–5)
 

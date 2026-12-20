@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     cors_origins: list[Origin] | None = None
 
     database_url: SecretStr | None = None
+    direct_database_url: SecretStr | None = None
+    test_database_url: SecretStr | None = None
+    db_null_pool: bool = True
+    db_echo: bool = False
+    db_connect_timeout: int = Field(default=5, ge=2, le=60)
     jwt_secret_key: SecretStr | None = None
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: PositiveInt = 15

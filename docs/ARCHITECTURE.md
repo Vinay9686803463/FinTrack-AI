@@ -1,6 +1,6 @@
 # Architecture
 
-## Step 1 runtime
+## Step 2 runtime
 
 FinTrack AI has two independently runnable processes. The only data exchanged
 between them is a liveness response.
@@ -13,10 +13,14 @@ Browser: http://localhost:5174
                                         ▼
 FastAPI: http://localhost:8001
   request ID & logging → CORS → v1 router → Pydantic health response
+  GET /api/v1/health/database → lazy synchronous SQLAlchemy → Psycopg 3 → SELECT 1
+  Internal services → ownership queries → transaction / row locks → PostgreSQL
+  Alembic CLI → direct connection → versioned DDL
 ```
 
-Neither process opens a database connection. There are no financial records,
-accounts, credentials, applied migrations, cloud dependencies or AI requests.
+Startup does not require a database. The database probe is independent of
+the browser's liveness check. Financial services are internal, with no
+public ledger routes, background schedules or external AI requests.
 The dashboard uses static whole-rupee strings and normalized SVG drawing
 coordinates. Changing a time range selects artwork. Nothing is saved.
 
@@ -61,8 +65,8 @@ application does not start workers, run migrations or contact providers.
 | `app/api/v1/endpoints`, `app/api/v1/router.py` | Versioned FastAPI endpoints and routing. Keep handlers thin. |
 | `app/schemas`, `app/core` | Public Pydantic contracts, settings, logging and exception responses. |
 | `app/middleware` | Request IDs, method, route template, status and elapsed time. |
-| `app/db`, `alembic/` | SQLAlchemy 2 metadata and migration environment. Offline mode needs only the PostgreSQL dialect. |
-| `app/models`, `repositories`, `services` | Reserved for persistent mappings, ownership-scoped queries and transactional business rules. |
+| `app/db`, `alembic/` | Lazy SQLAlchemy sessions, dependency cleanup, connectivity, preflight, seed command and versioned schema. |
+| `app/models`, `repositories`, `services` | 22 typed mappings, ownership-scoped reads, Decimal calculations, atomic transfers and savings allocations. |
 | `app/ai`, `ml`, `tasks`, `utils` | Reserved for consent-aware integrations, local models, scheduled work and shared helpers. |
 
 ### Contract and operations
@@ -96,22 +100,26 @@ the machine-readable contract is at `/openapi.json`.
   Deployment must treat frontend and backend environment scopes separately.
   Dependencies that need infrastructure are configured only at their roadmap step.
 
-## Financial data decisions for future steps
+## Financial data decisions
 
-These are design constraints, not an implemented schema.
+The [database architecture](DATABASE.md) describes current enforcement and
+the [field dictionary](DATABASE_SCHEMA.md) documents the migrated schema.
+Rules concerning authenticated callers, reports, automation and external
+processing also apply to future steps.
 
-| Decision | Enforcement plan |
+| Decision | Current and future enforcement |
 | --- | --- |
-| Money is exact | Use Python `Decimal` constructed from validated decimal strings and PostgreSQL `NUMERIC` with explicit precision and scale. Reject excess fractional digits at input. Never use floating-point arithmetic for stored money. Return amounts as decimal strings in JSON. |
+| Money is exact | Use Python `Decimal` and PostgreSQL `NUMERIC(19,2)`. Reject excess fractional digits at input. Never use floating-point arithmetic for stored money. Future APIs should serialize amounts as decimal strings. |
 | Currency is explicit | Default to `INR`, use `en-IN` grouping and the rupee sign (e.g. `₹1,23,456.78`). Preserve fixed-scale values through serialization. Apply currency-specific rounding only at a documented boundary. |
 | Stable identifiers | Use UUID primary keys. A UUID is not proof of ownership. Never accept the acting owner from an untrusted payload. |
 | Owner isolation | Scope every financial read, write, relation, aggregate, search, import, report, job and export to the authenticated owner. Check all referenced resources, including both accounts on a transfer. Test cross-user access denial. |
-| Atomic transfers | Validate both accounts and currency, lock in a deterministic order and commit the linked debit and credit in one database transaction. Roll back both on any failure. Exclude transfers from income and expenses, budget consumption and related analytics. |
+| Atomic transfers | Lock both owned accounts in UUID order and validate currency. One transfer row represents both legs. Roll back on failure. Exclude transfers from income, expenses, budget consumption and related analytics. |
 | Idempotent recurrence | Derive a stable occurrence key from the owner, schedule and intended due occurrence. Enforce a unique constraint and record the occurrence and ledger entry in a single transaction. Retries and concurrent runs must not create duplicates. |
 | Admin privacy | Never expose private transactions to platform admins, even via search, logs, announcements, diagnostics, reports or exports. Provide only operational metadata and privacy-preserving aggregate analytics. |
 | AI consent | Never send financial data, receipts or derived details to external AI services without appropriate informed user consent for that purpose. Minimize and redact inputs, support withdrawal, and check consent again when running queued work. |
 
-Future integration boundaries include Neon PostgreSQL via Psycopg 3, Google
+Psycopg 3 and Alembic are ready for Neon; remote setup is pending.
+Future integration boundaries include Google
 OAuth, Argon2 password hashing, PyJWT, SMTP, Gemini, receipt OCR, scikit-learn,
 Upstash Redis and report writers. Each requires separate verification before
 enablement. See the [roadmap](DEVELOPMENT_ROADMAP.md).

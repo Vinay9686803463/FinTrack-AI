@@ -10,12 +10,24 @@
 - [x] SQLAlchemy metadata and offline Alembic configuration
 - [x] Baseline API tests, local checks and project documentation
 
+## Step 2 database foundation
+
+- [x] Lazy synchronous Psycopg sessions, URL normalization, TLS and database health
+- [x] 22 SQLAlchemy models and one reversible PostgreSQL revision
+- [x] Owner-scoped relationships, financial constraints, private receipt references
+- [x] Decimal calculations, atomic and idempotent transfers, protected goal withdrawals
+- [x] Local seed verified: 20 expense and 10 income categories, stable on repetition
+- [x] Disposable PostgreSQL tests, migration round trip and concurrent writers
+- [ ] Neon connection, project/branch confirmation and explicit remote change authorization
+- [ ] Neon migration, category seed and post-change verification
+
 ## Planned capabilities
 
 All 44 items below are future work. Check an item only when its functional,
 privacy and verification criteria in the [15-step roadmap](DEVELOPMENT_ROADMAP.md)
 are met. The illustration, form layouts and baseline tests do not complete
-these product features.
+these product features. Step 2 adds internal foundations, not user-facing
+financial workflows.
 
 ### Identity and access
 

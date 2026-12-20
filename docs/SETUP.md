@@ -14,7 +14,9 @@ Use Python 3.12 explicitly, even if `python3` points elsewhere. Step 1 was
 verified with Python **3.12.16**, Node.js **22.23.4** and npm **10.9.9**.
 The frontend's supported Node ranges are declared in `frontend/package.json`.
 Use a current browser with CSS container queries and native `<dialog>` support.
-PostgreSQL and external accounts are not needed.
+The welcome page and liveness API need no PostgreSQL credentials. Full
+database tests require local PostgreSQL 15+ server tools. See
+[database setup](DATABASE_SETUP.md) for isolation and Neon instructions.
 
 ## First installation
 
@@ -64,7 +66,7 @@ These versions describe the initial installation. Use the manifests and
 
 ## Environment
 
-Step 1 works without local `.env` files. To override defaults, copy only the
+The application starts without local `.env` files. To override defaults, copy only the
 relevant example without overwriting an existing file:
 
 ```bash
@@ -78,7 +80,9 @@ cp -n frontend/.env.example frontend/.env
 | Frontend | `VITE_API_BASE_URL` | Public API prefix, default `http://localhost:8001/api/v1`. Axios appends `/health`. |
 | Backend | `APP_NAME`, `APP_ENV`, `DEBUG` | Service name, environment (`development`, `test`, `staging`, `production`) and application log verbosity. |
 | Backend | `FRONTEND_URL`, `CORS_ORIGINS` | Explicit browser origins. A JSON list overrides the default based on `FRONTEND_URL` and the development loopback origin. |
-| Backend | `DATABASE_URL` | Leave empty. Only an explicitly requested online migration reads this for a connection. |
+| Backend | `DATABASE_URL`, `DIRECT_DATABASE_URL` | Runtime/seed and direct migration endpoints; blank keeps local startup independent of PostgreSQL. |
+| Backend | `TEST_DATABASE_URL` | Optional local provisioning database. Leave blank for an isolated temporary cluster. |
+| Backend | `DB_NULL_POOL`, `DB_ECHO`, `DB_CONNECT_TIMEOUT` | Serverless pooling option, sanitized operation logging and connection timeout. |
 | Backend | `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS` | Future authentication settings. No token is issued in Step 1. |
 | Backend | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GEMINI_API_KEY` | Future Google OAuth and opt-in AI access. |
 | Backend | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Future distributed rate limiting. |
@@ -118,6 +122,7 @@ other projects.
 | <http://localhost:8001/> | Health JSON |
 | <http://localhost:8001/api/health> | Unversioned health JSON |
 | <http://localhost:8001/api/v1/health> | Versioned health JSON |
+| <http://localhost:8001/api/v1/health/database> | Database connectivity, 503 when unconfigured |
 | <http://localhost:8001/docs> | Swagger UI |
 | <http://localhost:8001/openapi.json> | OpenAPI schema |
 
@@ -129,13 +134,14 @@ From `backend/` with the environment activated:
 python -m pip check
 python -m ruff check .
 python -m ruff format --check .
-python -m pytest -q
+python -m pytest -v
 python -m alembic upgrade head --sql
+python -m tests.postgres
 ```
 
-`--sql` generates SQL **offline**. With no revisions the expected output is
-only transaction delimiters. Do not run online migrations during Step 1.
-Tests use an in-process HTTPX ASGI transport, independent of a running server.
+`--sql` generates SQL **offline**. `tests.postgres` verifies the migration
+round trip and category seed inside a disposable PostgreSQL cluster.
+API tests use an in-process HTTPX ASGI transport, independent of a running server.
 
 From `frontend/`:
 

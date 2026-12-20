@@ -10,6 +10,7 @@ from app.api.v1.router import router as v1_router
 from app.core.config import Settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, logger
+from app.db import Database
 from app.middleware.request_log import log_request
 
 
@@ -19,6 +20,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        app.state.database.dispose()
         logger.info("app.stopped")
 
 
@@ -34,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json",
     )
     app.state.settings = settings
+    app.state.database = Database(settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins,

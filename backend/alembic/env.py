@@ -1,9 +1,19 @@
 from alembic import context
 from alembic.util import CommandError
-from sqlalchemy import create_engine, make_url, pool
+from sqlalchemy import Connection
+from sqlalchemy.exc import SQLAlchemyError
 
+from app import models  # noqa: F401 -- register every mapper with Base
 from app.core.config import Settings
-from app.db.base import Base
+from app.db.base import Base, Money, UTCDateTime
+from app.db.session import DatabaseUnavailable, build_engine, migration_url
+
+
+def render_item(kind, obj, autogen_context):
+    # Revisions must be self-contained, independent of future Python validators.
+    if kind == "type" and isinstance(obj, (Money, UTCDateTime)):
+        return f"sa.{obj.impl!r}"
+    return False
 
 
 def run_migrations_offline() -> None:
@@ -13,18 +23,35 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def migrate(connection: Connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=Base.metadata,
+        compare_type=True,
+        render_item=render_item,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
 def run_migrations_online() -> None:
-    database_url = Settings().database_url
-    if database_url is None:
-        raise CommandError("Online migrations require DATABASE_URL.")
-    url = make_url(database_url.get_secret_value())
-    if url.get_backend_name() != "postgresql":
-        raise CommandError("DATABASE_URL must be a PostgreSQL URL.")
-    engine = create_engine(url.set(drivername="postgresql+psycopg"), poolclass=pool.NullPool)
-    with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=Base.metadata)
-        with context.begin_transaction():
-            context.run_migrations()
+    # Test callers supply a connection to a database they created themselves.
+    connection = context.config.attributes.get("connection")
+    if connection is not None:
+        migrate(connection)
+        return
+    settings = Settings()
+    try:
+        engine = build_engine(migration_url(settings), settings, direct=True)
+        try:
+            with engine.connect() as conn:
+                migrate(conn)
+        finally:
+            engine.dispose()
+    except (DatabaseUnavailable, SQLAlchemyError, ValueError) as exc:
+        raise CommandError(
+            f"Migration failed ({type(exc).__name__}). Check direct connection and schema."
+        ) from None
 
 
 if context.is_offline_mode():

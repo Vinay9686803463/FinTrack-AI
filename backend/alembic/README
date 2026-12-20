@@ -1,3 +1,2 @@
-FinTrack AI uses a single PostgreSQL database and SQLAlchemy 2 metadata.
-The versions directory is intentionally empty in Step 1. Offline commands
-use only the PostgreSQL dialect. Online migrations require DATABASE_URL.
+FinTrack AI targets PostgreSQL 15+ via Psycopg 3. See docs/MIGRATIONS.md.
+Offline SQL uses no database. Online commands prefer DIRECT_DATABASE_URL.

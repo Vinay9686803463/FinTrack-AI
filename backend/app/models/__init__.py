@@ -1,1 +1,49 @@
-"""SQLAlchemy models."""
+"""Import all application tables before configuring mappers or comparing metadata."""
+
+from app.models.account import Account
+from app.models.ai_conversation import AIConversation
+from app.models.ai_message import AIMessage
+from app.models.announcement import Announcement
+from app.models.audit_log import AuditLog
+from app.models.bill_reminder import BillReminder
+from app.models.budget import Budget
+from app.models.category import Category
+from app.models.email_verification_token import EmailVerificationToken
+from app.models.expense_prediction import ExpensePrediction
+from app.models.goal_contribution import GoalContribution
+from app.models.notification import Notification
+from app.models.password_reset_token import PasswordResetToken
+from app.models.receipt import Receipt
+from app.models.recurring_transaction import RecurringTransaction
+from app.models.refresh_token import RefreshToken
+from app.models.savings_goal import SavingsGoal
+from app.models.system_setting import SystemSetting
+from app.models.transaction import Transaction
+from app.models.transfer import Transfer
+from app.models.user import User
+from app.models.user_settings import UserSettings
+
+__all__ = [
+    "AIConversation",
+    "AIMessage",
+    "Account",
+    "Announcement",
+    "AuditLog",
+    "BillReminder",
+    "Budget",
+    "Category",
+    "EmailVerificationToken",
+    "ExpensePrediction",
+    "GoalContribution",
+    "Notification",
+    "PasswordResetToken",
+    "Receipt",
+    "RecurringTransaction",
+    "RefreshToken",
+    "SavingsGoal",
+    "SystemSetting",
+    "Transaction",
+    "Transfer",
+    "User",
+    "UserSettings",
+]
