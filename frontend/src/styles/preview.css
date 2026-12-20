@@ -1,0 +1,174 @@
+/* Keep the engraving, chart and callout in proportion to their local canvas. */
+.dashboard-preview {
+  container-type: inline-size;
+  position: relative;
+  padding-top: 13%;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-art {
+  position: absolute;
+  width: 47%;
+  top: 7%;
+  right: 3%;
+  transform: rotate(12deg);
+}
+
+.balance-panel, .savings-note {
+  position: relative;
+  border: 1px solid #ffffff24;
+  box-shadow: 0 16px 44px #03061266, inset 0 1px 1px #ffffff09;
+}
+.balance-panel {
+  width: 82.5%;
+  margin-left: 4%;
+  padding: 3.8cqw 4.6cqw;
+  background: linear-gradient(113deg, #172239 0%, #101728 50%, #151933 100%);
+  border-radius: 4cqw;
+}
+
+.balance-panel p, .savings-note p {
+  font-size: max(.75rem, 2.45cqw);
+  color: #b1bdd2;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.visibility-toggle {
+  display: grid;
+  place-items: center;
+  color: var(--color-muted);
+  width: max(28px, 5cqw);
+  height: max(28px, 5cqw);
+  border-radius: 8px;
+}
+.visibility-toggle:hover { color: white; }
+.visibility-toggle svg { width: max(15px, 2.7cqw); }
+
+.period-picker { position: relative; font-size: max(.6875rem, 2cqw); }
+.period-picker select {
+  appearance: none;
+  padding: 0 4.8cqw 0 2cqw;
+  height: max(30px, 5.2cqw);
+  border-radius: 8px;
+  border: 1px solid var(--color-line);
+  background: #ffffff07;
+  color: #ccd5e8;
+  font-weight: 500;
+}
+.period-picker select:hover { border-color: #657194; }
+.period-picker option { background: var(--color-card); }
+.period-picker svg {
+  position: absolute;
+  right: 1.5cqw;
+  top: 50%;
+  transform: translateY(-50%);
+  width: max(12px, 2.3cqw);
+  pointer-events: none;
+}
+
+.balance-amount {
+  display: flex;
+  align-items: center;
+  gap: 2.4cqw;
+  margin-top: .6cqw;
+  font-size: 6.4cqw;
+  font-weight: 600;
+  letter-spacing: -.04em;
+  line-height: 1.2;
+}
+.balance-amount span span { color: #a6b4cc; font-size: .78em; }
+.gain {
+  display: flex;
+  align-items: center;
+  gap: .7cqw;
+  padding: .8cqw 1.35cqw;
+  color: #40e3ac;
+  background: #10b98120;
+  border-radius: 99px;
+  font-size: max(.6875rem, 2.1cqw);
+  letter-spacing: normal;
+}
+.gain svg { width: 2.7cqw; height: 2.7cqw; }
+.balance-chart { margin-top: 2.6cqw; font-size: max(.6875rem, 2.1cqw); line-height: 1.3; }
+
+.summary-row {
+  display: grid;
+  grid-template-columns: 36% 1fr;
+  margin-top: 3.2cqw;
+  padding-top: 3.2cqw;
+  border-top: 1px solid var(--color-line);
+}
+.summary-row > div, .savings-note {
+  display: flex;
+  align-items: center;
+  gap: 1.8cqw;
+}
+.summary-row p, .savings-note p { font-size: max(.6875rem, 2.15cqw); }
+.summary-row strong, .savings-note strong {
+  display: block;
+  margin-top: .35cqw;
+  font-size: max(.875rem, 3.1cqw);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+.summary-row span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 6.2cqw;
+  height: 6.2cqw;
+}
+.income-icon { background: #10b98120; color: #37e9ad; }
+.expense-icon { background: #ef444423; color: #ff717e; }
+.summary-row svg { width: 3.6cqw; height: 3.6cqw; }
+
+.savings-note {
+  position: absolute;
+  right: 0;
+  bottom: 1.4cqw;
+  gap: 2.4cqw;
+  padding: 2.8cqw 4cqw 2.8cqw 3cqw;
+  border-radius: 3.2cqw;
+  background: linear-gradient(114deg, #202d49, #1b213b 70%);
+}
+.goal-ring { display: grid; place-items: center; width: 10.5cqw; }
+.goal-ring svg, .goal-ring span { grid-area: 1 / 1; }
+.goal-ring svg { width: 100%; }
+.goal-ring span { font-size: max(.6875rem, 2.65cqw); font-weight: 600; }
+
+.dashboard-preview figcaption {
+  margin: 2.8cqw 0 0 5%;
+  font-size: max(.6875rem, 2cqw);
+  line-height: 1.4;
+  color: var(--color-muted);
+}
+
+@container (width < 31rem) {
+  .balance-panel { width: 89%; margin-left: 1%; }
+  .balance-amount { font-size: 7.4cqw; }
+  .summary-row { grid-template-columns: 35% 1fr; }
+  .savings-note { padding: 2.8cqw; gap: 2cqw; }
+  .goal-ring { width: 12cqw; }
+  .dashboard-preview figcaption { margin-left: 2%; margin-top: 3.6cqw; }
+}
+
+@container (width < 25rem) {
+  .card-art { top: 5%; }
+  .balance-panel { width: 97%; margin-left: 0; border-radius: 18px; padding-bottom: 6cqw; }
+  .balance-amount { font-size: 8cqw; margin-block: 1cqw 4cqw; }
+  .period-picker select { padding-inline: 2cqw 6cqw; }
+  .summary-row { display: flex; gap: 8cqw; padding-top: 4cqw; }
+  .summary-row span { width: 8cqw; height: 8cqw; }
+  .summary-row svg { width: 5cqw; height: 5cqw; }
+  .savings-note { bottom: 0; padding: 2.5cqw 4cqw; gap: 2.5cqw; border-radius: 14px; }
+  .goal-ring { width: max(42px, 12cqw); }
+  .dashboard-preview figcaption { margin-top: 6cqw; padding-bottom: 4cqw; }
+}
+
+@container (width < 21rem) {
+  .balance-panel { width: 100%; }
+  .dashboard-preview figcaption { margin-top: 9cqw; }
+  .summary-row { gap: 6cqw; }
+}

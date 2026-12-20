@@ -1,0 +1,168 @@
+.hero { overflow: clip; }
+.hero-layout {
+  display: grid;
+  grid-template-columns: 47% 51%;
+  gap: 2%;
+  align-items: center;
+  padding-block: clamp(52px, 5vw, 76px) clamp(60px, 5.4vw, 84px);
+}
+
+.hero-copy { z-index: 1; }
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: .9375rem;
+  line-height: 24px;
+  font-weight: 500;
+  color: #b8adff;
+}
+.eyebrow svg { color: #a890ff; }
+
+.hero h1 {
+  font-size: clamp(3.75rem, 5.9vw, 5.25rem);
+  font-weight: 630;
+  line-height: 1.06;
+  letter-spacing: -.065em;
+  margin: 20px 0 24px;
+}
+
+.hero h1 span {
+  background: linear-gradient(100deg, #5796ff 4%, #7b83ff 50%, #af7bff 99%);
+  background-clip: text;
+  color: transparent;
+  padding-right: .035em;
+}
+
+.intro {
+  max-width: 24em;
+  color: #a8b4ca;
+  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.hero-actions { margin-top: 36px; }
+.hero-actions .button { min-height: 54px; padding-inline: 26px; border-radius: 12px; }
+.hero-actions .primary { gap: 16px; }
+.hero-actions .secondary svg { color: #c1cbe0; }
+
+.hero-art { position: relative; isolation: isolate; }
+.hero-art::before {
+  content: "";
+  position: absolute;
+  inset: -32% -42%;
+  z-index: -2;
+  background:
+    radial-gradient(ellipse at 42% 50%, #245dd13d, transparent 56%),
+    radial-gradient(ellipse at 66% 46%, #7034de33, transparent 51%);
+}
+.linework { position: absolute; z-index: -1; width: 176%; max-width: none; left: -38%; top: -11%; }
+
+#features, .faq { scroll-margin-top: 28px; }
+.features {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.feature {
+  --accent: #639dff;
+  --tint: #307afa1c;
+  padding: clamp(20px, 1.95vw, 28px);
+  border: 1px solid var(--color-line);
+  border-radius: 18px;
+  background: linear-gradient(120deg, #101725, #0d1320);
+}
+.feature:nth-child(2) { --accent: #aa87ff; --tint: #9557ff1a; }
+.feature:nth-child(3) { --accent: #40d6bb; --tint: #19bd9b1a; }
+.feature:nth-child(4) { --accent: #9892ff; --tint: #7371ff1c; }
+.feature-icon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: 14px;
+}
+
+.feature h3 {
+  font-size: 1.1875rem;
+  letter-spacing: -.025em;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+.feature p { color: var(--color-muted); line-height: 1.6; font-size: .9375rem; }
+
+.faq {
+  padding-block: clamp(64px, 8vw, 120px);
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 40px;
+}
+.faq h2 {
+  max-width: 10em;
+  font-size: clamp(2rem, 3vw, 2.75rem);
+  font-weight: 580;
+  line-height: 1.12;
+  letter-spacing: -.05em;
+}
+.faq details { border-bottom: 1px solid var(--color-line); }
+.faq summary {
+  list-style: none;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 24px;
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary:hover, .faq svg { color: #90afff; }
+.faq details[open] svg { transform: rotate(45deg); }
+.faq details p { margin: 0 32px 24px 0; color: #a8b4ca; line-height: 1.65; }
+
+@media (width < 70rem) {
+  .hero-actions .button { padding-inline: 20px; min-height: 50px; }
+  .features { gap: 16px; }
+  .feature h3 { font-size: 1.125rem; }
+}
+
+@media (width < 60rem) {
+  .hero-layout { grid-template-columns: 1fr; justify-items: center; gap: 44px; }
+  .hero-copy { text-align: center; }
+  .eyebrow, .hero-actions { justify-content: center; }
+  .hero h1 { font-size: clamp(3.125rem, 9vw, 4.75rem); }
+  .intro { margin-inline: auto; max-width: 26em; font-size: 1.125rem; }
+  .hero-actions { margin-top: 28px; }
+  .hero-art { width: min(100%, 580px); }
+  .features { grid-template-columns: 1fr 1fr; }
+  .faq { grid-template-columns: 1fr; gap: 20px; }
+  .faq h2 { max-width: none; }
+}
+
+@media (width < 35rem) {
+  .hero-layout { gap: 36px; padding-block: 44px; }
+  .eyebrow { font-size: .875rem; }
+  .hero h1 { font-size: clamp(2.625rem, 12.25vw, 3.875rem); margin: 16px 0 20px; }
+  .intro { font-size: 1.0625rem; line-height: 1.55; text-wrap: balance; }
+  .hero-actions { gap: 12px; }
+  .hero-actions .button { padding-inline: 16px; font-size: .9375rem; gap: 8px; }
+  .hero-actions svg { width: 18px; }
+  .features { grid-template-columns: 1fr; gap: 12px; }
+  .feature { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; }
+  .feature h3 { margin: 0; }
+  .feature-icon { grid-row: span 2; width: 44px; height: 44px; }
+  .faq summary { font-size: 1rem; }
+}
+
+@media (width < 23rem) {
+  .hero-actions { gap: 8px; }
+  .hero-actions .button { font-size: .875rem; padding-inline: 10px; min-height: 46px; gap: 6px; }
+}
+
+@media (forced-colors: active) {
+  .hero h1 span { color: CanvasText; }
+}
