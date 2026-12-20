@@ -108,7 +108,11 @@ def category_breakdown(
     session: Session, user_id: UUID, *, currency: str = "INR", kind: str = "EXPENSE"
 ) -> list[tuple[UUID, str, Decimal]]:
     query = (
-        select(Transaction.category_id, Category.name, func.coalesce(func.sum(Transaction.amount), ZERO))
+        select(
+            Transaction.category_id,
+            Category.name,
+            func.coalesce(func.sum(Transaction.amount), ZERO),
+        )
         .join(Account, Transaction.account_id == Account.id)
         .join(Category, Transaction.category_id == Category.id)
         .where(

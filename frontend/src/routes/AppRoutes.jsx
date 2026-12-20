@@ -17,6 +17,13 @@ const VerifyEmail = lazy(() => import('../pages/auth/VerifyEmail'))
 const CheckEmail = lazy(() => import('../pages/auth/CheckEmail'))
 const GoogleCallback = lazy(() => import('../pages/auth/GoogleCallback'))
 const AccountHome = lazy(() => import('../pages/auth/AccountHome'))
+const WorkspaceLayout = lazy(() => import('../components/layout/WorkspaceLayout'))
+const Dashboard = lazy(() => import('../pages/dashboard/Dashboard'))
+const Accounts = lazy(() => import('../pages/accounts/Accounts'))
+const Transactions = lazy(() => import('../pages/transactions/Transactions'))
+const Categories = lazy(() => import('../pages/categories/Categories'))
+const Transfers = lazy(() => import('../pages/transfers/Transfers'))
+
 const FORGOT = '/forgot-' + 'password'
 const RESET = '/reset-' + 'password'
 const pageTitles = {
@@ -28,7 +35,13 @@ const pageTitles = {
   '/check-email': 'Check email | FinTrack AI',
   '/verify-email': 'Verify email | FinTrack AI',
   '/auth/google/callback': 'Google sign-in | FinTrack AI',
-  '/dashboard': 'My account | FinTrack AI',
+  '/dashboard': 'Dashboard | FinTrack AI',
+  '/accounts': 'Accounts | FinTrack AI',
+  '/transactions': 'Transactions | FinTrack AI',
+  '/income': 'Income | FinTrack AI',
+  '/expenses': 'Expenses | FinTrack AI',
+  '/categories': 'Categories | FinTrack AI',
+  '/transfers': 'Transfers | FinTrack AI',
   '/admin': 'Administrator | FinTrack AI',
   '/unauthorized': 'Access denied | FinTrack AI',
 }
@@ -42,25 +55,63 @@ function NotFound() {
   )
 }
 
+function titleFor(pathname) {
+  if (pageTitles[pathname]) return pageTitles[pathname]
+  if (pathname.startsWith('/accounts/')) return 'Account details | FinTrack AI'
+  if (pathname.startsWith('/transactions/')) return 'Transaction details | FinTrack AI'
+  return 'Page not found | FinTrack AI'
+}
+
 export default function AppRoutes() {
   const { pathname, hash, key } = useLocation()
   const home = pathname === '/'
   const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
     '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
+  const workspace = ['/dashboard', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/unauthorized'].some((p) => pathname === p || pathname.startsWith(p + '/'))
 
   useEffect(() => { restoreAuth() }, [])
 
   useEffect(() => {
-    document.title = pageTitles[pathname] ?? 'Page not found | FinTrack AI'
+    document.title = titleFor(pathname)
     const section = hash && document.getElementById(hash.slice(1))
     if (section) {
       section.focus({ preventScroll: true })
       section.scrollIntoView()
     } else {
       window.scrollTo({ top: 0, behavior: 'instant' })
-      if (key !== 'default') document.getElementById('main').focus({ preventScroll: true })
+      if (key !== 'default') document.getElementById('main')?.focus({ preventScroll: true })
     }
   }, [pathname, hash, key])
+
+  if (workspace) {
+    return (
+      <Suspense fallback={<p role="status" className="m-auto p-12 text-muted">Loading page…</p>}>
+        <Routes>
+          <Route element={<ProtectedRoute />}>
+            <Route element={<WorkspaceLayout />}>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/accounts" element={<Accounts />} />
+              <Route path="/accounts/:id" element={<Accounts />} />
+              <Route path="/transactions" element={<Transactions />} />
+              <Route path="/transactions/:id" element={<Transactions />} />
+              <Route path="/income" element={<Transactions kind="INCOME" />} />
+              <Route path="/expenses" element={<Transactions kind="EXPENSE" />} />
+              <Route path="/categories" element={<Categories />} />
+              <Route path="/transfers" element={<Transfers />} />
+              <Route element={<AdminRoute />}>
+                <Route path="/admin" element={<AccountHome admin />} />
+              </Route>
+              <Route path="/unauthorized" element={<section className="m-auto p-8 text-center">
+                <h1 className="text-2xl mb-4">Access denied</h1>
+                <Link className="text-link" to="/dashboard">Back to your account</Link>
+              </section>} />
+            </Route>
+          </Route>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
+    )
+  }
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -80,16 +131,6 @@ export default function AppRoutes() {
             <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/auth/google/callback" element={<GoogleCallback />} />
-            <Route element={<ProtectedRoute />}>
-              <Route path="/dashboard" element={<AccountHome />} />
-              <Route element={<AdminRoute />}>
-                <Route path="/admin" element={<AccountHome admin />} />
-              </Route>
-              <Route path="/unauthorized" element={<section className="m-auto p-8 text-center">
-                <h1 className="text-2xl mb-4">Access denied</h1>
-                <Link className="text-link" to="/dashboard">Back to your account</Link>
-              </section>} />
-            </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

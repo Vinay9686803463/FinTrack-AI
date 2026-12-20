@@ -16,7 +16,20 @@ class AuditLog(Created, Base):
     __tablename__ = "audit_logs"
     __table_args__ = (
         choice("action", ("CREATE", "UPDATE", "ARCHIVE", "DELETE", "LOGIN", "LOGOUT")),
-        choice("entity_type", ("USER", "CATEGORY", "ANNOUNCEMENT", "SYSTEM_SETTING", "SESSION")),
+        choice(
+            "entity_type",
+            (
+                "USER",
+                "CATEGORY",
+                "ANNOUNCEMENT",
+                "SYSTEM_SETTING",
+                "SESSION",
+                "ACCOUNT",
+                "TRANSACTION",
+                "TRANSFER",
+                "RECEIPT",
+            ),
+        ),
         CheckConstraint(
             """metadata_json IN ('{}'::jsonb, '{"outcome":"SUCCESS"}'::jsonb,
             '{"outcome":"FAILURE"}'::jsonb, '{"outcome":"DENIED"}'::jsonb)""",

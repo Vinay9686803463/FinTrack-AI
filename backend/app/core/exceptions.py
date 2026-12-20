@@ -4,6 +4,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.core.logging import logger
+from app.repositories.finance_repository import FinanceError
+from app.repositories.ownership import ResourceNotFound
 from app.services.token_service import clear_cookie
 
 
@@ -18,6 +20,20 @@ def register_exception_handlers(app: FastAPI) -> None:
         if exc.status_code == 401 and request.url.path == "/api/v1/auth/refresh":
             clear_cookie(response, request.app.state.settings)
         return response
+
+    @app.exception_handler(ResourceNotFound)
+    async def not_found(_: Request, exc: ResourceNotFound) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "not_found", "message": str(exc) or "Resource not found"}},
+        )
+
+    @app.exception_handler(FinanceError)
+    async def finance_error(_: Request, exc: FinanceError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status,
+            content={"error": {"code": exc.code, "message": str(exc)}},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

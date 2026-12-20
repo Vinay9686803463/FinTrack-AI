@@ -4,7 +4,7 @@ All money is Decimal from validated strings. Balances are always derived from
 the authoritative ledger; nothing is persisted as a cached total.
 """
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -14,10 +14,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.base import money
-from app.models import Account, Category, Receipt, Transaction, Transfer, User
+from app.models import Account, AuditLog, Category, Receipt, Transaction, Transfer, User
 from app.repositories import finance_repository as repo
 from app.repositories.ownership import ResourceNotFound, owned
-from app.repositories.user_repository import audit
 from app.services import financial_calculations as calc
 from app.services.receipt_storage import (
     InvalidReceipt,
@@ -30,8 +29,24 @@ from app.services.receipt_storage import (
 ZERO = Decimal("0.00")
 
 
-def _audit(session: Session, actor: User, action: str, subject: UUID) -> None:
-    audit(session, actor, action, subject_id=subject)
+def _audit(
+    session: Session,
+    actor: User,
+    action: str,
+    entity_type: str,
+    entity_id: UUID,
+    *,
+    outcome: str = "SUCCESS",
+) -> None:
+    session.add(
+        AuditLog(
+            actor_user_id=actor.id,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            metadata_json={"outcome": outcome},
+        )
+    )
 
 
 # --------------------------------------------------------------------------- accounts
@@ -64,12 +79,10 @@ def available_funds(
     balance = calc.current_account_balance(session, user_id, account.id)
     if exclude is not None:
         previous = session.get(Transaction, exclude)
-        if (
-            previous is not None
-            and previous.account_id == account.id
-            and not previous.is_void
-        ):
-            balance += previous.amount if previous.transaction_type == "INCOME" else -previous.amount
+        if previous is not None and previous.account_id == account.id and not previous.is_void:
+            balance += (
+                previous.amount if previous.transaction_type == "INCOME" else -previous.amount
+            )
     return balance + (account.credit_limit or ZERO)
 
 
@@ -99,12 +112,12 @@ def create_account(session: Session, actor: User, data) -> Account:
     )
     session.add(account)
     session.flush()
-    _audit(session, actor, "CREATE", account.id)
+    _audit(session, actor, "CREATE", "ACCOUNT", account.id)
     return account
 
 
 def update_account(session: Session, actor: User, account_id: UUID, data) -> Account:
-    account = repo.record(session, actor.id, Account, account_id, lock=True)
+    account = repo.record(session, Account, actor.id, account_id, lock=True)
     changes = data.model_dump(exclude_unset=True)
     if "currency" in changes and changes["currency"] != account.currency:
         raise repo.FinanceError("Account currency cannot be changed")
@@ -116,15 +129,15 @@ def update_account(session: Session, actor: User, account_id: UUID, data) -> Acc
     if "credit_limit" in changes:
         account.credit_limit = money(changes["credit_limit"]) if changes["credit_limit"] else None
     session.flush()
-    _audit(session, actor, "UPDATE", account.id)
+    _audit(session, actor, "UPDATE", "ACCOUNT", account.id)
     return account
 
 
 def set_account_status(session: Session, actor: User, account_id: UUID, *, active: bool) -> Account:
-    account = repo.record(session, actor.id, Account, account_id, lock=True)
+    account = repo.record(session, Account, actor.id, account_id, lock=True)
     account.is_active = active
     session.flush()
-    _audit(session, actor, "UPDATE" if active else "ARCHIVE", account.id)
+    _audit(session, actor, "UPDATE" if active else "ARCHIVE", "ACCOUNT", account.id)
     return account
 
 
@@ -147,14 +160,14 @@ def category_payload(category: Category, usage: int) -> dict:
 def list_categories(
     session: Session, user_id: UUID, *, kind: str | None = None, include_archived: bool = False
 ) -> list[dict]:
-    query = select(Category).where(
-        or_(Category.user_id.is_(None), Category.user_id == user_id)
-    )
+    query = select(Category).where(or_(Category.user_id.is_(None), Category.user_id == user_id))
     if kind is not None:
         query = query.where(Category.category_type == kind)
     if not include_archived:
         query = query.where(Category.is_active.is_(True))
-    categories = session.scalars(query.order_by(Category.category_type, Category.name, Category.id)).all()
+    categories = session.scalars(
+        query.order_by(Category.category_type, Category.name, Category.id)
+    ).all()
     counts = repo.usage_counts(session, user_id, [item.id for item in categories])
     return [category_payload(item, counts.get(item.id, 0)) for item in categories]
 
@@ -175,7 +188,7 @@ def create_category(session: Session, actor: User, data) -> Category:
     except IntegrityError as exc:
         session.rollback()
         raise repo.Conflict("A category with that name already exists in this scope") from exc
-    _audit(session, actor, "CREATE", category.id)
+    _audit(session, actor, "CREATE", "CATEGORY", category.id)
     return category
 
 
@@ -190,7 +203,7 @@ def update_category(session: Session, actor: User, category_id: UUID, data) -> C
     except IntegrityError as exc:
         session.rollback()
         raise repo.Conflict("A category with that name already exists in this scope") from exc
-    _audit(session, actor, "UPDATE", category.id)
+    _audit(session, actor, "UPDATE", "CATEGORY", category.id)
     return category
 
 
@@ -200,7 +213,7 @@ def set_category_status(
     category = repo.private_category(session, actor.id, category_id, lock=True)
     category.is_active = active
     session.flush()
-    _audit(session, actor, "UPDATE" if active else "ARCHIVE", category.id)
+    _audit(session, actor, "UPDATE" if active else "ARCHIVE", "CATEGORY", category.id)
     return category
 
 
@@ -223,16 +236,18 @@ def transaction_payload(transaction: Transaction, account_name: str, category_na
         "merchant_name": transaction.merchant_name,
         "reference_number": transaction.reference_number,
         "is_void": transaction.is_void,
-        "receipt_count": len(transaction.receipts),
+        "receipt_count": len(getattr(transaction, "receipts", []) or []),
         "created_at": transaction.created_at,
     }
 
 
 def create_transaction(session: Session, actor: User, data) -> Transaction:
-    account = repo.record(session, actor.id, Account, data.account_id, lock=True)
+    account = repo.record(session, Account, actor.id, data.account_id, lock=True)
     if not account.is_active:
         raise repo.FinanceError("Cannot record an entry on an archived account")
-    category = repo.category(session, actor.id, data.category_id, kind=data.transaction_type, lock=True)
+    category = repo.category(
+        session, actor.id, data.category_id, kind=data.transaction_type, lock=True
+    )
     if not category.is_active:
         raise repo.FinanceError("Cannot use an archived category")
     amount = money(data.amount)
@@ -269,17 +284,17 @@ def create_transaction(session: Session, actor: User, data) -> Transaction:
         if existing is None:
             raise repo.Conflict("Request key is already in use")
         return existing
-    _audit(session, actor, "CREATE", result.id)
+    _audit(session, actor, "CREATE", "TRANSACTION", result.id)
     return result
 
 
 def update_transaction(session: Session, actor: User, transaction_id: UUID, data) -> Transaction:
-    entry = repo.record(session, actor.id, Transaction, transaction_id, lock=True)
+    entry = repo.record(session, Transaction, actor.id, transaction_id, lock=True)
     changes = data.model_dump(exclude_unset=True)
     account_id = changes.get("account_id", entry.account_id)
     category_id = changes.get("category_id", entry.category_id)
     kind = changes.get("transaction_type", entry.transaction_type)
-    account = repo.record(session, actor.id, Account, account_id, lock=True)
+    account = repo.record(session, Account, actor.id, account_id, lock=True)
     if not account.is_active and account_id != entry.account_id:
         raise repo.FinanceError("Cannot move an entry to an archived account")
     category = repo.category(session, actor.id, category_id, kind=kind, lock=True)
@@ -294,23 +309,23 @@ def update_transaction(session: Session, actor: User, transaction_id: UUID, data
             value = money(value)
         setattr(entry, field, value)
     session.flush()
-    _audit(session, actor, "UPDATE", entry.id)
+    _audit(session, actor, "UPDATE", "TRANSACTION", entry.id)
     return entry
 
 
 def set_transaction_void(
     session: Session, actor: User, transaction_id: UUID, *, void: bool
 ) -> Transaction:
-    entry = repo.record(session, actor.id, Transaction, transaction_id, lock=True)
+    entry = repo.record(session, Transaction, actor.id, transaction_id, lock=True)
     if void and not entry.is_void:
         if entry.transaction_type == "INCOME":
-            account = repo.record(session, actor.id, Account, entry.account_id, lock=True)
+            account = repo.record(session, Account, actor.id, entry.account_id, lock=True)
             if calc.current_account_balance(session, actor.id, account.id) < entry.amount:
                 raise repo.FinanceError("Voiding this income would overdraw the account")
     entry.is_void = void
-    entry.voided_at = datetime.now(timezone.utc) if void else None
+    entry.voided_at = datetime.now(UTC) if void else None
     session.flush()
-    _audit(session, actor, "UPDATE", entry.id)
+    _audit(session, actor, "UPDATE", "TRANSACTION", entry.id)
     return entry
 
 
@@ -387,7 +402,7 @@ def list_transactions(
 
 
 def create_transfer(session: Session, actor: User, data) -> Transfer:
-    source = repo.record(session, actor.id, Account, data.source_account_id, lock=True)
+    source = repo.record(session, Account, actor.id, data.source_account_id, lock=True)
     amount = money(data.amount)
     if calc.current_account_balance(session, actor.id, source.id) < amount:
         raise repo.FinanceError("Insufficient funds in the source account")
@@ -407,7 +422,7 @@ def create_transfer(session: Session, actor: User, data) -> Transfer:
         raise repo.NotFound(str(exc)) from exc
     except ValueError as exc:
         raise repo.FinanceError(str(exc)) from exc
-    _audit(session, actor, "CREATE", transfer.id)
+    _audit(session, actor, "CREATE", "TRANSFER", transfer.id)
     return transfer
 
 
@@ -418,24 +433,19 @@ def transfer_service_transfer(session: Session, **kwargs) -> Transfer:
 
 
 def reverse_transfer(session: Session, actor: User, transfer_id: UUID) -> Transfer:
+    from types import SimpleNamespace
+
     original = repo.transfer_for(session, actor.id, transfer_id)
-    return create_transfer(
-        session,
-        actor,
-        type(
-            "Reversal",
-            (),
-            {
-                "source_account_id": original.destination_account_id,
-                "destination_account_id": original.source_account_id,
-                "amount": original.amount,
-                "transfer_date": date.today(),
-                "description": f"Reversal of {original.id}",
-                "reference_number": original.reference_number,
-                "idempotency_key": f"reverse:{original.id}",
-            },
-        )(),
+    data = SimpleNamespace(
+        source_account_id=original.destination_account_id,
+        destination_account_id=original.source_account_id,
+        amount=original.amount,
+        transfer_date=date.today(),
+        description=f"Reversal of {original.id}",
+        reference_number=original.reference_number,
+        idempotency_key=f"reverse:{original.id}",
     )
+    return create_transfer(session, actor, data)
 
 
 def list_transfers(session: Session, user_id: UUID, *, page: int = 1, page_size: int = 20) -> dict:
@@ -446,10 +456,7 @@ def list_transfers(session: Session, user_id: UUID, *, page: int = 1, page_size:
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
-    names = {
-        account.id: account.name
-        for account in session.scalars(owned(Account, user_id)).all()
-    }
+    names = {account.id: account.name for account in session.scalars(owned(Account, user_id)).all()}
     return {
         "items": [
             {
@@ -487,7 +494,7 @@ def attach_receipt(
     data: bytes,
     storage: ReceiptStorage,
 ) -> Receipt:
-    repo.record(session, actor.id, Transaction, transaction_id)
+    repo.record(session, Transaction, actor.id, transaction_id)
     try:
         extension = validate_receipt(content_type, data)
     except InvalidReceipt as exc:
@@ -509,7 +516,7 @@ def attach_receipt(
     except Exception as exc:
         session.rollback()
         raise repo.FinanceError("Receipt could not be stored") from exc
-    _audit(session, actor, "CREATE", receipt.id)
+    _audit(session, actor, "CREATE", "RECEIPT", receipt.id)
     return receipt
 
 
@@ -526,7 +533,7 @@ def receipt_payload(receipt: Receipt) -> dict:
 
 
 def list_receipts(session: Session, user_id: UUID, transaction_id: UUID) -> list[dict]:
-    repo.record(session, user_id, Transaction, transaction_id)
+    repo.record(session, Transaction, user_id, transaction_id)
     rows = session.scalars(
         owned(Receipt, user_id)
         .where(Receipt.transaction_id == transaction_id)
@@ -559,7 +566,7 @@ def remove_receipt(
         storage.delete(receipt.storage_key)
     except (OSError, InvalidReceipt):
         pass
-    _audit(session, actor, "DELETE", receipt.id)
+    _audit(session, actor, "DELETE", "RECEIPT", receipt.id)
 
 
 # --------------------------------------------------------------------------- summaries
@@ -628,3 +635,33 @@ def breakdowns(session: Session, user_id: UUID, currency: str, kind: str) -> lis
         {"id": item[0], "name": item[1], "amount": item[2]}
         for item in calc.category_breakdown(session, user_id, currency=currency, kind=kind)
     ]
+
+
+def _receipt_owned(session: Session, user_id: UUID, receipt_id: UUID) -> Receipt:
+    receipt = session.scalar(owned(Receipt, user_id).where(Receipt.id == receipt_id))
+    if receipt is None:
+        raise repo.NotFound("Receipt not found")
+    return receipt
+
+
+def read_receipt_any(
+    session: Session, user_id: UUID, receipt_id: UUID, storage: ReceiptStorage
+) -> tuple[Receipt, bytes]:
+    receipt = _receipt_owned(session, user_id, receipt_id)
+    try:
+        return receipt, storage.read(receipt.storage_key)
+    except (OSError, InvalidReceipt) as exc:
+        raise repo.FinanceError("Receipt is unavailable") from exc
+
+
+def remove_receipt_any(
+    session: Session, actor: User, receipt_id: UUID, storage: ReceiptStorage
+) -> None:
+    receipt = _receipt_owned(session, actor.id, receipt_id)
+    session.delete(receipt)
+    session.flush()
+    try:
+        storage.delete(receipt.storage_key)
+    except (OSError, InvalidReceipt):
+        pass
+    _audit(session, actor, "DELETE", "RECEIPT", receipt.id)

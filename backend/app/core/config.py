@@ -82,9 +82,7 @@ class Settings(BaseSettings):
     smtp_from_email: EmailStr | None = None
     smtp_from_name: str = "FinTrack AI"
     receipt_storage_backend: Literal["local"] = "local"
-    receipt_storage_dir: Path = Field(
-        default=Path(__file__).resolve().parents[2] / ".receipts"
-    )
+    receipt_storage_dir: Path = Field(default=Path(__file__).resolve().parents[2] / ".receipts")
 
     @property
     def google_enabled(self) -> bool:

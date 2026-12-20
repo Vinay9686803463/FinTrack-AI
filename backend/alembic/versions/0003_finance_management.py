@@ -25,25 +25,34 @@ def upgrade() -> None:
     )
     op.add_column(
         "transactions",
-        sa.Column(
-            "is_void", sa.Boolean(), nullable=False, server_default=sa.false()
-        ),
+        sa.Column("is_void", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
     op.add_column("transactions", sa.Column("voided_at", sa.DateTime(timezone=True), nullable=True))
-    op.create_check_constraint(
-        "void_stamp", "transactions", "voided_at IS NULL OR is_void"
-    )
+    op.create_check_constraint("void_stamp", "transactions", "voided_at IS NULL OR is_void")
     op.add_column(
         "receipts",
-        sa.Column(
-            "size_bytes", sa.BigInteger(), nullable=False, server_default=sa.text("0")
-        ),
+        sa.Column("size_bytes", sa.BigInteger(), nullable=False, server_default=sa.text("0")),
+    )
+    op.drop_constraint("entity_type", "audit_logs", type_="check")
+    op.create_check_constraint(
+        "entity_type",
+        "audit_logs",
+        "entity_type IN ("
+        "'USER', 'CATEGORY', 'ANNOUNCEMENT', 'SYSTEM_SETTING', 'SESSION', "
+        "'ACCOUNT', 'TRANSACTION', 'TRANSFER', 'RECEIPT'"
+        ")",
     )
 
 
 def downgrade() -> None:
     if not context.is_offline_mode() and not op.get_bind().scalar(sa.text(_DISPOSABLE)):
         raise CommandError("Rollback requires a disposable local test database.")
+    op.drop_constraint("entity_type", "audit_logs", type_="check")
+    op.create_check_constraint(
+        "entity_type",
+        "audit_logs",
+        "entity_type IN ('USER', 'CATEGORY', 'ANNOUNCEMENT', 'SYSTEM_SETTING', 'SESSION')",
+    )
     op.drop_column("receipts", "size_bytes")
     op.drop_constraint("void_stamp", "transactions", type_="check")
     op.drop_column("transactions", "voided_at")

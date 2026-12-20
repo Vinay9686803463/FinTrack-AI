@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.db.base import money
 from app.models import Account, Transfer
 from app.repositories.ownership import ResourceNotFound, owned
-from app.services import financial_calculations as calc
 
 
 def transfer_funds(

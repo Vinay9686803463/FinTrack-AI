@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, Index, String
+from sqlalchemy import BigInteger, CheckConstraint, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -31,7 +31,7 @@ class Receipt(Owned, Timestamps, Base):
     storage_key: Mapped[str] = mapped_column(String(512), unique=True)
     original_filename: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(100))
-    size_bytes: Mapped[int] = mapped_column(server_default="0")
+    size_bytes: Mapped[int] = mapped_column(BigInteger, server_default="0")
     merchant_name: Mapped[str | None] = mapped_column(String(200))
     extracted_amount: Mapped[Decimal | None]
     extracted_date: Mapped[date | None]

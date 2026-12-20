@@ -14,20 +14,14 @@ from pydantic import (
     model_validator,
 )
 
-Money = Annotated[
-    Decimal, Field(max_digits=19, decimal_places=2, allow_inf_nan=False)
-]
+Money = Annotated[Decimal, Field(max_digits=19, decimal_places=2, allow_inf_nan=False)]
 PositiveMoney = Annotated[Money, Field(gt=0)]
 DecimalText = Annotated[
     Decimal,
     PlainSerializer(lambda value: f"{value:.2f}", return_type=str, when_used="json"),
 ]
-Name = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
-]
-Title = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
 Color = Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Icon = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$")]

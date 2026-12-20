@@ -6,7 +6,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Account, Category, Receipt, Transaction, Transfer, UserSettings
-from app.repositories.ownership import ResourceNotFound, owned
+from app.repositories.ownership import owned
 
 
 class FinanceError(ValueError):
@@ -105,9 +105,7 @@ def transaction_query(user_id: UUID) -> Select:
     )
 
 
-def receipt_for(
-    session: Session, user_id: UUID, transaction_id: UUID, receipt_id: UUID
-) -> Receipt:
+def receipt_for(session: Session, user_id: UUID, transaction_id: UUID, receipt_id: UUID) -> Receipt:
     result = session.scalar(
         owned(Receipt, user_id).where(
             Receipt.id == receipt_id, Receipt.transaction_id == transaction_id
