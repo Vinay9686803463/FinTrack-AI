@@ -46,6 +46,7 @@ def main() -> None:
             backend_url=api,
             cors_origins=[web],
             receipt_storage_dir=Path(receipts),
+            register_ip_limit=20,
         )
         logger.setLevel("WARNING")
         app.state.mail.capture = Path(inbox)

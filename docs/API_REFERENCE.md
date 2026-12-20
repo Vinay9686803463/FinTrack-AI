@@ -107,6 +107,36 @@ over all matching rows, excluding voids and transfers. Filters:
 - Request keys are unique per owner and resource type. Retry the same payload
   with the same key. The transfer prefix `reverse:` is reserved for the API.
 
+## Analytics and reports
+
+Read-only authenticated endpoints under `/api/v1/analytics` (verified owner,
+rate-limited). IDs are UUIDs; no client owner IDs are accepted. Money and
+percentages are decimal strings with two decimal places. Transfers are excluded
+from income/expense totals and included in balances/net worth effects. Voided
+transactions are excluded.
+
+Common filters (where supported): `period` (`today`, `yesterday`, `last_7_days`,
+`last_30_days`, `this_week`, `last_week`, `this_month`, `last_month`,
+`last_3_months`, `last_6_months`, `this_year`, `last_year`, `custom`),
+`start_date`/`end_date` (`YYYY-MM-DD`, required for custom), `interval`
+(`auto|daily|weekly|monthly|yearly`), `currency` (default INR), `timezone`
+(IANA, default profile timezone), `account_id`, `category_id`. Custom ranges are
+bounded (max 1096 days; daily interval max 366 days).
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/analytics/dashboard` | Dashboard payload: window, summary metrics, comparison, income-vs-expenses series, expense categories, monthly summary, recent transactions, account distribution, observations. |
+| GET | `/analytics/overview` | Full report: window, comparison, cash-flow series, net worth, category breakdown, accounts, heatmap, observations. |
+| GET | `/analytics/income-expenses` | Income/expense/net series for selected range/interval. |
+| GET | `/analytics/spending-trends` | Spending trend series (income/expenses/net/cumulative savings). |
+| GET | `/analytics/savings` | Savings summary and trend series. |
+| GET | `/analytics/expense-categories` | Expense category totals, share, counts, previous comparison. |
+| GET | `/analytics/net-worth` | Historical assets/liabilities/net worth points (`available=false` when opening history cannot be reconstructed). |
+| GET | `/analytics/accounts` | Per-account balance, income, expenses, net cash flow, transaction count. |
+| GET | `/analytics/heatmap` | Daily expense totals/counts for calendar heatmap. |
+| GET | `/analytics/comparison` | Current vs previous equivalent-period metric comparison. |
+| GET | `/analytics/top-expenses` | Largest expense rows (`limit` 1-20, default 8). |
+
 ## Status codes
 
 | Code | Meaning |

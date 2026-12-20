@@ -1,4 +1,4 @@
-import { BarChart3, ArrowLeftRight, CircleDollarSign, LayoutDashboard, LogOut, Menu, Moon, Sun, Tags, Wallet, X } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
@@ -12,6 +12,7 @@ import '../../styles/workspace.css'
 
 const links = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/analytics', label: 'Analytics', icon: LineChart },
   { to: '/accounts', label: 'Accounts', icon: Wallet },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { to: '/income', label: 'Income', icon: CircleDollarSign },
@@ -25,6 +26,7 @@ export default function WorkspaceLayout() {
   const main = useRef(null)
   const { pathname } = useLocation()
   const [leaving, setLeaving] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ft.sidebar') === 'collapsed')
   const { user } = useAuth()
   const navigate = useNavigate()
   const settings = useFinanceQuery(['settings'], finance.settings)
@@ -41,6 +43,14 @@ export default function WorkspaceLayout() {
     main.current.focus({ preventScroll: true })
     window.scrollTo({ top: 0, behavior: 'instant' })
   }, [pathname])
+
+  function toggleSidebar() {
+    setCollapsed((value) => {
+      const next = !value
+      localStorage.setItem('ft.sidebar', next ? 'collapsed' : 'open')
+      return next
+    })
+  }
 
   async function logout() {
     setLeaving(true)
@@ -66,26 +76,30 @@ export default function WorkspaceLayout() {
   )
 
   const sidebar = (
-      <>
-        <div className="workspace-sidebar-top">
-          <Brand />
-          <button className="icon-button mobile-only" type="button" aria-label="Close menu" onClick={() => menu.current.close()}><X size={20} /></button>
-        </div>
-        {nav}
-        <div className="workspace-sidebar-bottom">
-          <button className="workspace-link" type="button" disabled={!theme || toggleTheme.busy} onClick={() => toggleTheme.submit()}>
-            {light ? <Moon size={18} /> : <Sun size={18} />}
-            <span>{light ? 'Dark mode' : 'Light mode'}</span>
-          </button>
-          <button className="workspace-link" type="button" disabled={leaving} onClick={logout}>
-            <LogOut size={18} aria-hidden="true" />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </>
+    <>
+      <div className="workspace-sidebar-top">
+        <Brand />
+        <button className="icon-button mobile-only" type="button" aria-label="Close menu" onClick={() => menu.current.close()}><X size={20} /></button>
+      </div>
+      {nav}
+      <div className="workspace-sidebar-bottom">
+        <button className="workspace-link sidebar-collapse" type="button" onClick={toggleSidebar} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}>
+          {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
+          <span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
+        </button>
+        <button className="workspace-link" type="button" disabled={!theme || toggleTheme.busy} onClick={() => toggleTheme.submit()}>
+          {light ? <Moon size={18} /> : <Sun size={18} />}
+          <span>{light ? 'Dark mode' : 'Light mode'}</span>
+        </button>
+        <button className="workspace-link" type="button" disabled={leaving} onClick={logout}>
+          <LogOut size={18} aria-hidden="true" />
+          <span>Sign out</span>
+        </button>
+      </div>
+    </>
   )
   return (
-    <div className={`workspace ${light ? 'theme-light' : 'theme-dark'}`}>
+    <div className={`workspace ${light ? 'theme-light' : 'theme-dark'}${collapsed ? ' sidebar-collapsed' : ''}`}>
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="workspace-sidebar">{sidebar}</aside>
       <dialog ref={menu} aria-label="Workspace menu" className="workspace-menu"

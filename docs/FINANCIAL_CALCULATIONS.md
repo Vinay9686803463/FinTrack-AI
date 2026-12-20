@@ -50,6 +50,21 @@ Dashboard monthly values use the latest bucket; `/finance/summary` covers all da
   already-spent income and lowering a credit limit cannot overdraw the account.
 - Cross-currency aggregation is not performed; summaries accept a currency filter (default INR).
 
+## Analytics comparisons and trends
+
+- Comparisons use the previous equivalent period (same day span for custom/range
+  selections; calendar previous period for month/year presets where applicable).
+- Percent change = `(current - previous) / abs(previous) * 100`; when previous is
+  zero/negative where a percentage would mislead, the API returns no percentage.
+- Savings rate = `net_savings / total_income * 100` (NULL when income is zero).
+- Spending trend and cash-flow series are SQL-aggregated by selected interval
+  (daily/weekly/monthly/yearly) and exclude voided transactions.
+- Transfers are excluded from income/expense totals but included in
+  account-balance and net-worth effects.
+- Net worth history is returned only when opening-balance history is
+  reconstructable for the selected scope; otherwise points are marked
+  unavailable (`null`) rather than fabricated.
+
 ## Reconciliation example (INR)
 
 | Event | Savings account | Wallet | Total | Income | Expenses | Net savings |

@@ -8,7 +8,8 @@ Step 4 adds authenticated personal financial management: accounts, categories, i
 
 | Route | Actions |
 | --- | --- |
-| `/dashboard` | Empty onboarding, per-currency net balance, assets and liabilities, current month and all-time figures, six monthly summaries, recent activity and spending by account or category. |
+| `/dashboard` | Live dashboard: balance, monthly income/expenses, net savings/rate, comparisons, charts, recent transactions, account balances, monthly summary and quick actions. |
+| `/analytics` | Filtered analytics: overview metrics, income-vs-expenses, category breakdown, trends, savings growth, net worth, account distribution, daily expense heatmap and drill-down links. |
 | `/accounts`, `/accounts/:id` | List, create, inspect, edit, archive, restore and open filtered account history. |
 | `/transactions`, `/transactions/:id` | Combined activity, new transaction, detail, edit, void and private receipts. |
 | `/income`, `/expenses` | Type-specific histories and entry forms. |

@@ -18,6 +18,7 @@ FastAPI: http://localhost:8001
   /auth/* → Argon2id, JWT, rotating cookies, SMTP/Google/Upstash adapters
   /users/me → verified owner → lazy SQLAlchemy → Psycopg 3 → PostgreSQL
   /accounts, /categories, /transactions, /transfers, /finance → owner-scoped ledger
+  /analytics/* → owner-scoped aggregates (Decimal SQL, comparisons, trends)
   /transactions/{id}/receipts, /receipts/* → owner checks → private storage
   Alembic CLI → direct connection → versioned DDL
 ```
@@ -26,7 +27,7 @@ Liveness is independent of database readiness. The local launcher starts a
 private PostgreSQL cluster and migrates it on first initialization. Google
 is disabled without credentials; development mail is captured privately;
 Upstash uses a memory fallback only in development and test. The protected
-dashboard uses live ledger summaries. The public welcome illustration uses static whole-rupee strings
+dashboard and analytics use live owner-scoped aggregates. The public welcome illustration uses static whole-rupee strings
 and normalized SVG coordinates; changing a time range selects artwork.
 
 ## Browser client
@@ -36,7 +37,7 @@ and normalized SVG coordinates; changing a time range selects artwork.
 | `src/main.jsx`, `App.jsx`, `routes/` | Browser history, query provider, error boundary, notifications, page titles, route fallbacks and focus management. |
 | `components/layout`, `components/common` | Navigation, branded footer, connection state, native modal tour and shared fallbacks. |
 | `components/dashboard` | Recharts curves and original SVG artwork for the public preview. |
-| `pages/dashboard`, `accounts`, `transactions`, `categories`, `transfers` | Authenticated pages, query states, server-side history controls and private receipt actions. |
+| `pages/dashboard`, `analytics`, `accounts`, `transactions`, `categories`, `transfers` | Authenticated pages, URL-backed analytics filters, query states, server-side history controls and private receipt actions. |
 | `pages/`, `hooks/`, `services/`, `store/` | Page composition, query lifecycle, HTTP transport and shared UI state respectively. |
 | `styles/`, `utils/`, `public/` | Tailwind 4 theme tokens and component CSS, display formatting and original SVG mark. |
 

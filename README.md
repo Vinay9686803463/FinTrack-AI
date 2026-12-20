@@ -17,14 +17,19 @@ and private receipts. AI and machine learning features remain planned.
   rotating opaque refresh cookies, sessions, recovery, role checks, Google
   OAuth/OIDC, profile API, rate limiting, notifications and protected routes.
   External providers are not configured in this workspace.
-- **Step 4** — authenticated dashboard, accounts, income and expenses, unified
-  history, custom categories, transfers, receipt management and theme preferences.
+- **Step 4** — authenticated accounts, income and expenses, unified history,
+  custom categories, transfers, receipt management and theme preferences.
   Schema head: `0003_finance_management` (22 models, 30 global categories).
+- **Step 5** — authenticated dashboard and `/analytics` with real backend
+  aggregates: summary cards, comparisons, income-vs-expenses, category
+  breakdown, trends, savings growth, net worth, account distribution, daily
+  expense heatmap, URL-backed filters, and responsive/light-dark reporting.
 
 The welcome page is a public preview. After `/register`, verify via the
 local mailbox and sign in at `/login`. `/dashboard` starts empty and shows
 owner-scoped balances per currency. `/admin` requires an administrator role.
-See the [workspace routes](docs/FINANCIAL_MANAGEMENT.md).
+See the [workspace routes](docs/FINANCIAL_MANAGEMENT.md) and
+[Step 5 report](docs/STEP_5_REPORT.md).
 
 ## Run locally
 
@@ -105,7 +110,7 @@ npm run test:e2e
 Tests provision disposable PostgreSQL clusters; they never use SQLite or the
 persistent development database. Browser tests use an independent cluster,
 temporary mailbox, private receipt directory, loopback API and web port 5184.
-See the [Step 4 report](docs/STEP_4_REPORT.md) for actual results.
+See the [Step 4 report](docs/STEP_4_REPORT.md) and [Step 5 report](docs/STEP_5_REPORT.md) for actual results.
 
 ## Project guide
 

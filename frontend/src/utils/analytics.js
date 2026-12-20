@@ -23,7 +23,10 @@ export function civil(day, format = 'full') {
 
 export function range(first, last) {
   if (first === last) return civil(first)
-  return `${civil(first, first.slice(0, 4) === last.slice(0, 4) ? 'short' : 'full')} – ${civil(last)}`
+  const sameYear = first.slice(0, 4) === last.slice(0, 4)
+  const sameMonth = sameYear && first.slice(5, 7) === last.slice(5, 7)
+  if (sameMonth) return `${Number(first.slice(8))}–${civil(last)}`
+  return `${civil(first, sameYear ? 'short' : 'full')} – ${civil(last)}`
 }
 
 export function expenseLink(window, category = window.category_id, day) {

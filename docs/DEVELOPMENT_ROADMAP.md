@@ -44,11 +44,17 @@ theme. `0003_finance_management` extends existing tables. See
 [financial management](FINANCIAL_MANAGEMENT.md) and the [local checks](STEP_4_REPORT.md).
 Profile read/update APIs exist; a dedicated profile editor (32) remains future work.
 
-### Steps 5 and 6 — Future scope
+### Step 5 — Dashboard and analytics — complete locally
 
-The original accounts/transfers and transaction ledger deliverables were
-included in Step 4. Later milestones have not started; confirm their scope
-before proceeding.
+Implemented authenticated dashboard and `/analytics` with real backend
+aggregates: summary metrics/comparisons, income-vs-expenses, category
+breakdown, spending/savings/net-worth trends, account distribution, daily
+expense heatmap, URL-backed filters, responsive/light-dark reporting, and
+owner-scoped security. See [Step 5 report](STEP_5_REPORT.md).
+
+### Step 6 — Future scope
+
+Step 6 has not started. Do not begin Step 6 work until requested.
 
 ### Step 7 — Budgets and goals (14–16)
 
@@ -61,11 +67,12 @@ Add recurring transactions, bill reminders and notifications. Verify
 time-zone handling, pause/resume, retry safety, uniqueness per scheduled
 occurrence and private read/unread state.
 
-### Step 9 — Financial analytics (19–20)
+### Step 9 — Financial analytics (19–20) — delivered in Step 5
 
-Build financial analytics and interactive charts for trends, categories and
-cash flow. Provide keyboard-accessible data equivalents. Check that every
-range agrees with the owner-scoped ledger, including periods with no data.
+Core financial analytics and interactive charts were delivered locally in Step 5
+(trends, categories, cash flow, comparisons, net worth, heatmap, filters,
+accessible data tables). Any future Step 9 expansion should build on the same
+owner-scoped ledger and verified calculations.
 
 ### Step 10 — Reports and data portability (21–23)
 
