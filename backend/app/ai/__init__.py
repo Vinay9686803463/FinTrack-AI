@@ -1,0 +1,1 @@
+"""Consent-aware AI integrations."""
