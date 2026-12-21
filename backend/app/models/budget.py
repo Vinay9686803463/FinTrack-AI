@@ -43,8 +43,9 @@ class Budget(Owned, Timestamps, Base):
             "rollover_amount >= 0 AND rollover_amount <> 'NaN'::numeric",
             name="budget_rollover_amount",
         ),
-        CheckConstraint("month IS NULL OR month BETWEEN 1 AND 12", name="month"),
-        CheckConstraint("year IS NULL OR year BETWEEN 1 AND 9999", name="year"),
+        CheckConstraint("month BETWEEN 1 AND 12", name="month"),
+        CheckConstraint("year BETWEEN 1 AND 9999", name="year"),
+        CheckConstraint("alert_threshold BETWEEN 1 AND 100", name="threshold"),
         UniqueConstraint("user_id", "id"),
         Index("ix_budgets_user_id_archived_start", "user_id", "is_archived", "start_date"),
         Index(

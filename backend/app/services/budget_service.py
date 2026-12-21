@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
@@ -80,7 +81,7 @@ def _category_for_budget(db, user_id: UUID, category_id: UUID | None):
     return cat
 
 
-def _expenses(user_id, budget):
+def _expenses(user_id, budget, *, start=None, end=None):
     query = (
         select(Transaction)
         .join(Account, Transaction.account_id == Account.id)
@@ -90,7 +91,9 @@ def _expenses(user_id, budget):
             Account.currency == budget.currency,
             Transaction.transaction_type == "EXPENSE",
             Transaction.is_void.is_(False),
-            Transaction.transaction_date.between(budget.start_date, budget.end_date),
+            Transaction.transaction_date.between(
+                start or budget.start_date, end or budget.end_date
+            ),
         )
     )
     if budget.category_id is not None:
@@ -99,7 +102,10 @@ def _expenses(user_id, budget):
 
 
 def _budget_spent(db, user_id, budget):
-    return db.scalar(_expenses(user_id, budget).with_only_columns(func.sum(Transaction.amount))) or ZERO
+    return (
+        db.scalar(_expenses(user_id, budget).with_only_columns(func.sum(Transaction.amount)))
+        or ZERO
+    )
 
 
 def _effective_amount(budget: Budget) -> Decimal:
@@ -128,7 +134,8 @@ def _payload(budget: Budget, spent: Decimal) -> dict:
         "rollover_amount": budget.rollover_amount or ZERO,
         "rollover_cap": budget.rollover_cap,
         "unallocated_amount": budget.amount - sum((a.amount for a in budget.allocations), ZERO)
-        if budget.category_id is None else ZERO,
+        if budget.category_id is None
+        else ZERO,
         "is_archived": budget.is_archived,
         "archived_at": budget.archived_at,
         "alert_thresholds": thresholds,
@@ -170,32 +177,52 @@ def _ensure_no_overlap(
 
 def _page(db, user_id, stmt):
     """One grouped spend query per page; don't multiply ledger rows by allocation joins."""
-    budgets = db.scalars(stmt.options(
-        joinedload(Budget.category), selectinload(Budget.thresholds), selectinload(Budget.allocations)
-    )).all()
+    budgets = db.scalars(
+        stmt.options(
+            joinedload(Budget.category),
+            selectinload(Budget.thresholds),
+            selectinload(Budget.allocations),
+        )
+    ).all()
     if not budgets:
         return []
-    spent = dict(db.execute(
-        select(Budget.id, func.sum(Transaction.amount))
-        .select_from(Budget)
-        .join(Transaction, and_(
-            Transaction.user_id == Budget.user_id,
-            Transaction.transaction_date.between(Budget.start_date, Budget.end_date),
-            or_(Budget.category_id.is_(None), Transaction.category_id == Budget.category_id),
-        ))
-        .join(Account, Transaction.account_id == Account.id)
-        .where(
-            Budget.user_id == user_id, Budget.id.in_([b.id for b in budgets]),
-            Account.user_id == user_id, Account.currency == Budget.currency,
-            Transaction.transaction_type == "EXPENSE", ~Transaction.is_void,
-        ).group_by(Budget.id)
-    ).all())
+    spent = dict(
+        db.execute(
+            select(Budget.id, func.sum(Transaction.amount))
+            .select_from(Budget)
+            .join(
+                Transaction,
+                and_(
+                    Transaction.user_id == Budget.user_id,
+                    Transaction.transaction_date.between(Budget.start_date, Budget.end_date),
+                    or_(
+                        Budget.category_id.is_(None), Transaction.category_id == Budget.category_id
+                    ),
+                ),
+            )
+            .join(Account, Transaction.account_id == Account.id)
+            .where(
+                Budget.user_id == user_id,
+                Budget.id.in_([b.id for b in budgets]),
+                Account.user_id == user_id,
+                Account.currency == Budget.currency,
+                Transaction.transaction_type == "EXPENSE",
+                ~Transaction.is_void,
+            )
+            .group_by(Budget.id)
+        ).all()
+    )
     return [_payload(b, spent.get(b.id, ZERO)) for b in budgets]
 
 
 def list_budgets(
-    db, user_id: UUID, *, include_archived: bool = False, currency: str | None = None,
-    page=1, page_size=50
+    db,
+    user_id: UUID,
+    *,
+    include_archived: bool = False,
+    currency: str | None = None,
+    page=1,
+    page_size=50,
 ) -> list[dict]:
     stmt = owned(Budget, user_id)
     if not include_archived:
@@ -287,8 +314,15 @@ def archive_budget(db, actor, budget_id: UUID, *, archived: bool) -> dict:
     if budget.is_archived == archived:
         return get_budget(db, actor.id, budget_id)
     if not archived:
-        _ensure_no_overlap(db, actor.id, category_id=budget.category_id, currency=budget.currency,
-                           start=budget.start_date, end=budget.end_date, exclude_id=budget.id)
+        _ensure_no_overlap(
+            db,
+            actor.id,
+            category_id=budget.category_id,
+            currency=budget.currency,
+            start=budget.start_date,
+            end=budget.end_date,
+            exclude_id=budget.id,
+        )
     budget.is_archived = archived
     budget.archived_at = datetime.now(UTC) if archived else None
     _audit(db, actor, "ARCHIVE" if archived else "UPDATE", "BUDGET", budget.id)
@@ -298,6 +332,8 @@ def archive_budget(db, actor, budget_id: UUID, *, archived: bool) -> dict:
 
 def _record_period(db, budget: Budget) -> BudgetPeriodRecord:
     spent = _budget_spent(db, budget.user_id, budget)
+    if spent >= 10**17:
+        raise repo.FinanceError("Spending exceeds the period snapshot limit")
     effective = _effective_amount(budget)
     stmt = (
         select(BudgetPeriodRecord)
@@ -335,14 +371,21 @@ def _record_period(db, budget: Budget) -> BudgetPeriodRecord:
     return rec
 
 
-def list_periods(db, user_id: UUID, budget_id: UUID, *, page=1, size=24) -> list[dict]:
+def list_periods(db, user_id: UUID, budget_id: UUID, *, page=1) -> list[dict]:
     budget = repo.record(db, Budget, user_id, budget_id)
+    return _periods(db, budget, page=page, size=24)
+
+
+def _periods(db, budget, *, page, size):
+    user_id = budget.user_id
     # The successor's carry-in is the actual historical carry-out, even if the cap changes.
     r = BudgetPeriodRecord
     rows = db.execute(
         select(r, func.lead(r.rollover_in).over(order_by=r.start_date))
         .where(r.user_id == user_id, r.budget_id == budget.id)
-        .order_by(r.start_date.desc()).offset((page-1)*size).limit(size)
+        .order_by(r.start_date.desc())
+        .offset((page - 1) * size)
+        .limit(size)
     ).all()
     out = []
     for r, carry_out in rows:
@@ -372,16 +415,42 @@ def list_periods(db, user_id: UUID, budget_id: UUID, *, page=1, size=24) -> list
 
 def comparison(db, user_id, budget_id):
     budget = repo.record(db, Budget, user_id, budget_id)
-    periods = list_periods(db, user_id, budget_id, size=12)
+    periods = _periods(db, budget, page=1, size=12)
     day = Transaction.transaction_date
-    daily = _expenses(user_id, budget).with_only_columns(
-        day.label("day"), func.sum(Transaction.amount).label("spent_amount")
-    ).group_by(day).order_by(day)
+    daily = (
+        _expenses(user_id, budget)
+        .with_only_columns(day.label("day"), func.sum(Transaction.amount).label("spent_amount"))
+        .group_by(day)
+        .order_by(day)
+    )
+    start = end = previous = None
+    if len(periods) >= 2:
+        start, end, previous = (periods[1][k] for k in ("start_date", "end_date", "spent_amount"))
+    elif budget.start_date > date.min:
+        end = budget.start_date - timedelta(days=1)
+        months = {"MONTHLY": 1, "QUARTERLY": 3, "ANNUAL": 12}.get(budget.period_type)
+        if months:
+            start = end.replace(month=end.month - months + 1, day=1)
+        elif end - date.min >= budget.end_date - budget.start_date:
+            start = end - (budget.end_date - budget.start_date)
+        if start:
+            previous = (
+                db.scalar(
+                    _expenses(user_id, budget, start=start, end=end).with_only_columns(
+                        func.sum(Transaction.amount)
+                    )
+                )
+                or ZERO
+            )
     return {
         "currency": budget.currency,
         "periods": periods,
-        "spending_change": periods[0]["spent_amount"] - periods[1]["spent_amount"]
-        if len(periods) >= 2 else None,
+        "previous_start": start,
+        "previous_end": end if start else None,
+        "previous_spent": previous,
+        "spending_change": periods[0]["spent_amount"] - previous
+        if periods and previous is not None
+        else None,
         "trend": db.execute(daily).mappings().all(),
     }
 
@@ -393,11 +462,16 @@ def set_allocations(db, actor, budget_id: UUID, allocations: list[dict]) -> list
     if budget.category_id is not None:
         raise repo.FinanceError("Category allocations apply to overall budgets only")
     previous = {a.category_id: a.amount for a in budget.allocations}
-    categories = {c.id: c for c in db.scalars(select(Category).where(
-        Category.id.in_([a["category_id"] for a in allocations]),
-        Category.category_type == "EXPENSE",
-        or_(Category.user_id == actor.id, Category.is_default),
-    ))}
+    categories = {
+        c.id: c
+        for c in db.scalars(
+            select(Category).where(
+                Category.id.in_([a["category_id"] for a in allocations]),
+                Category.category_type == "EXPENSE",
+                or_(Category.user_id == actor.id, Category.is_default),
+            )
+        )
+    }
     total = ZERO
     seen = set()
     rows = []
@@ -410,7 +484,7 @@ def set_allocations(db, actor, budget_id: UUID, allocations: list[dict]) -> list
         if not cat:
             raise repo.NotFound("Category not found")
         amt = money(item["amount"])
-        if not cat.is_active and previous.get(cid) != amt:
+        if not cat.is_active and previous.get(cid, ZERO) < amt:
             raise repo.FinanceError("Cannot add or increase an archived allocation")
         if amt <= 0:
             raise repo.FinanceError("Allocation amount must be positive")
@@ -437,16 +511,21 @@ def set_allocations(db, actor, budget_id: UUID, allocations: list[dict]) -> list
 
 def list_allocations(db, user_id: UUID, budget_id: UUID) -> list[dict]:
     budget = repo.record(db, Budget, user_id, budget_id)
-    amounts = dict(db.execute(
-        _expenses(user_id, budget).with_only_columns(
-            Transaction.category_id, func.sum(Transaction.amount)
-        ).group_by(Transaction.category_id)
-    ).all())
+    amounts = dict(
+        db.execute(
+            _expenses(user_id, budget)
+            .with_only_columns(Transaction.category_id, func.sum(Transaction.amount))
+            .group_by(Transaction.category_id)
+        ).all()
+    )
     rows = db.execute(
         select(BudgetAllocation, Category)
         .join(Category, Category.id == BudgetAllocation.category_id)
-        .where(BudgetAllocation.user_id == user_id, BudgetAllocation.budget_id == budget.id,
-               or_(Category.user_id == user_id, Category.is_default))
+        .where(
+            BudgetAllocation.user_id == user_id,
+            BudgetAllocation.budget_id == budget.id,
+            or_(Category.user_id == user_id, Category.is_default),
+        )
         .order_by(Category.name, Category.id)
     ).all()
     out = []
@@ -482,8 +561,12 @@ def _batches(db, uid, stmt):
 
 def summary(db, user_id: UUID, *, currency: str = "INR") -> dict:
     day = schedules.today(db, user_id)
-    query = owned(Budget, user_id).where(~Budget.is_archived, Budget.currency == currency,
-                                        Budget.start_date <= day, Budget.end_date >= day)
+    query = owned(Budget, user_id).where(
+        ~Budget.is_archived,
+        Budget.currency == currency,
+        Budget.start_date <= day,
+        Budget.end_date >= day,
+    )
     total_allocated = total_spent = ZERO
     overall = None
     count = overspent = 0
@@ -512,7 +595,9 @@ def summary(db, user_id: UUID, *, currency: str = "INR") -> dict:
         "total_remaining": total_allocated - total_spent,
         "overspent_count": overspent,
         "items": items,
-        "utilization_percent": _percentage(total_spent, total_allocated) if total_allocated else None,
+        "utilization_percent": _percentage(total_spent, total_allocated)
+        if total_allocated
+        else None,
     }
 
 
@@ -522,7 +607,9 @@ def generate_budget_alerts(db, user_id: UUID, *, budget_id=None) -> int:
     pref = preferences(db, user_id)
     if not (pref.in_app_enabled and pref.budget_alerts_enabled):
         return 0
-    query = owned(Budget, user_id).where(~Budget.is_archived, Budget.start_date <= schedules.today(db, user_id))
+    query = owned(Budget, user_id).where(
+        ~Budget.is_archived, Budget.start_date <= schedules.today(db, user_id)
+    )
     if budget_id:
         query = query.where(Budget.id == budget_id)
     created = 0
@@ -531,21 +618,36 @@ def generate_budget_alerts(db, user_id: UUID, *, budget_id=None) -> int:
         for b in batch:
             spent, effective = b["spent_amount"], b["effective_amount"]
             key = f"budget:{b['id']}:{b['start_date']}_{b['end_date']}"
-            reached = {str(t): f"Budget reached {t}%" for t in b["alert_thresholds"]
-                       if spent * 100 >= effective * t}
+            reached = {
+                str(t): f"Budget reached {t}%"
+                for t in b["alert_thresholds"]
+                if spent * 100 >= effective * t
+            }
             if spent > effective:
                 reached["over"] = "Budget overspent"
             for suffix, title in reached.items():
-                rows.append(dict(
-                    user_id=user_id, title=title,
-                    message=f"{b['name']}: {spent:.2f} of {effective:.2f} {b['currency']} spent.",
-                    notification_type="BUDGET_ALERT", entity_type="budget", entity_id=b["id"],
-                    action_url=f"/budgets?id={b['id']}", dedupe_key=f"{key}:{suffix}",
-                ))
+                rows.append(
+                    dict(
+                        user_id=user_id,
+                        title=title,
+                        message=f"{b['name']}: {spent:.2f} of {effective:.2f} {b['currency']}.",
+                        notification_type="BUDGET_ALERT",
+                        entity_type="budget",
+                        entity_id=b["id"],
+                        action_url=f"/budgets?id={b['id']}",
+                        dedupe_key=f"{key}:{suffix}",
+                    )
+                )
         if rows:
-            stmt = insert(Notification).values(rows).on_conflict_do_nothing(
-                index_elements=["user_id", "dedupe_key"], index_where=Notification.dedupe_key.is_not(None)
-            ).returning(Notification.id)
+            stmt = (
+                insert(Notification)
+                .values(rows)
+                .on_conflict_do_nothing(
+                    index_elements=["user_id", "dedupe_key"],
+                    index_where=Notification.dedupe_key.is_not(None),
+                )
+                .returning(Notification.id)
+            )
             created += len(db.scalars(stmt).all())
     return created
 
@@ -554,9 +656,13 @@ def apply_rollover(db, actor, budget_id: UUID, period_end: date) -> dict:
     """Close current period and roll unused amount into next period (idempotent)."""
     budget = repo.record(db, Budget, actor.id, budget_id, lock=True)
     if period_end != budget.end_date:
-        closed = db.scalar(owned(BudgetPeriodRecord, actor.id).where(
-            BudgetPeriodRecord.budget_id == budget_id, BudgetPeriodRecord.is_closed,
-            BudgetPeriodRecord.end_date == period_end))
+        closed = db.scalar(
+            owned(BudgetPeriodRecord, actor.id).where(
+                BudgetPeriodRecord.budget_id == budget_id,
+                BudgetPeriodRecord.is_closed,
+                BudgetPeriodRecord.end_date == period_end,
+            )
+        )
         if closed:
             return get_budget(db, actor.id, budget_id)
         raise repo.Conflict("Refresh the budget before rolling over")
@@ -579,7 +685,7 @@ def apply_rollover(db, actor, budget_id: UUID, period_end: date) -> dict:
     # compute next period
     start = budget.end_date + timedelta(days=1)
     if budget.period_type == "MONTHLY":
-        end = date(start.year + (start.month // 12), (start.month % 12) + 1, 1) - timedelta(days=1)
+        end = start.replace(day=monthrange(start.year, start.month)[1])
     elif budget.period_type == "WEEKLY":
         end = start + timedelta(days=6)
     elif budget.period_type == "QUARTERLY":
@@ -591,8 +697,15 @@ def apply_rollover(db, actor, budget_id: UUID, period_end: date) -> dict:
         # custom: repeat same duration
         duration = (budget.end_date - budget.start_date).days
         end = start + timedelta(days=duration)
-    _ensure_no_overlap(db, actor.id, category_id=budget.category_id, currency=budget.currency,
-                       start=start, end=end, exclude_id=budget_id)
+    _ensure_no_overlap(
+        db,
+        actor.id,
+        category_id=budget.category_id,
+        currency=budget.currency,
+        start=start,
+        end=end,
+        exclude_id=budget_id,
+    )
     generate_budget_alerts(db, actor.id, budget_id=budget_id)
     budget.start_date = start
     budget.end_date = end

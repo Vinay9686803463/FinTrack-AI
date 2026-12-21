@@ -17,7 +17,9 @@ from app.schemas.budgets import (
 )
 from app.services import budget_service as budgets
 
-router = APIRouter(prefix="/budgets", tags=["Budgets"], dependencies=[Depends(csrf), Depends(workflow_limit)])
+router = APIRouter(
+    prefix="/budgets", tags=["Budgets"], dependencies=[Depends(csrf), Depends(workflow_limit)]
+)
 
 
 @router.get("", response_model=list[BudgetResponse])
@@ -29,13 +31,18 @@ def list_budgets(
     page: int = Query(1, ge=1, le=1000),
     page_size: int = Query(50, ge=1, le=100),
 ):
-    return budgets.list_budgets(db, user.id, include_archived=include_archived, currency=currency, page=page, page_size=page_size)
+    return budgets.list_budgets(
+        db,
+        user.id,
+        include_archived=include_archived,
+        currency=currency,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/summary", response_model=BudgetSummary)
-def budget_summary(
-    user: Verified, db: DB, currency: str = Query("INR", pattern="^[A-Z]{3}$")
-):
+def budget_summary(user: Verified, db: DB, currency: str = Query("INR", pattern="^[A-Z]{3}$")):
     return budgets.summary(db, user.id, currency=currency.upper())
 
 
@@ -73,7 +80,9 @@ def restore_budget(budget_id: UUID, user: Verified, db: DB):
 
 
 @router.get("/{budget_id}/periods", response_model=list[BudgetPeriodRecordResponse])
-def list_budget_periods(budget_id: UUID, user: Verified, db: DB, page: int = Query(1, ge=1, le=1000)):
+def list_budget_periods(
+    budget_id: UUID, user: Verified, db: DB, page: int = Query(1, ge=1, le=1000)
+):
     return budgets.list_periods(db, user.id, budget_id, page=page)
 
 

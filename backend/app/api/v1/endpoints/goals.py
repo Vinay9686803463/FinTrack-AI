@@ -14,13 +14,22 @@ from app.schemas.goals import (
 )
 from app.services import goal_service as goals
 
-router = APIRouter(prefix="/goals", tags=["Goals"], dependencies=[Depends(csrf), Depends(workflow_limit)])
+router = APIRouter(
+    prefix="/goals", tags=["Goals"], dependencies=[Depends(csrf), Depends(workflow_limit)]
+)
 
 
 @router.get("", response_model=list[GoalResponse])
-def list_goals(user: Verified, db: DB, include_archived: bool = False,
-               page: int = Query(1, ge=1, le=1000), page_size: int = Query(50, ge=1, le=100)):
-    return goals.list_goals(db, user.id, include_archived=include_archived, page=page, page_size=page_size)
+def list_goals(
+    user: Verified,
+    db: DB,
+    include_archived: bool = False,
+    page: int = Query(1, ge=1, le=1000),
+    page_size: int = Query(50, ge=1, le=100),
+):
+    return goals.list_goals(
+        db, user.id, include_archived=include_archived, page=page, page_size=page_size
+    )
 
 
 @router.get("/summary", response_model=GoalSummary)

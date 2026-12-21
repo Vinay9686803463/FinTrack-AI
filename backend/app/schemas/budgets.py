@@ -32,7 +32,9 @@ class BudgetCreate(Input):
     end_date: date
     rollover_enabled: bool = False
     rollover_cap: PositiveMoney | None = None
-    alert_thresholds: list[StrictInt] = Field(default_factory=lambda: [50, 75, 90, 100], min_length=1, max_length=20)
+    alert_thresholds: list[StrictInt] = Field(
+        default_factory=lambda: [50, 75, 90, 100], min_length=1, max_length=20
+    )
 
     @model_validator(mode="after")
     def validate_dates(self):
@@ -146,5 +148,8 @@ class SpendingPoint(Response):
 class Comparison(Response):
     currency: str
     periods: list[BudgetPeriodRecordResponse]
+    previous_start: date | None
+    previous_end: date | None
+    previous_spent: DecimalText | None
     spending_change: DecimalText | None
     trend: list[SpendingPoint]

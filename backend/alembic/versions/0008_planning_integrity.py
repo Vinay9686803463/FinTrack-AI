@@ -7,8 +7,13 @@ from alembic.util import CommandError
 revision = "0008_planning_integrity"
 down_revision = "0007_goal_contrib_key"
 
-OLD_TYPES = "'USER','CATEGORY','ANNOUNCEMENT','SYSTEM_SETTING','SESSION','ACCOUNT','TRANSACTION','TRANSFER','RECEIPT'"
-PLAN_TYPES = "'BUDGET','BUDGET_ALLOCATION','BUDGET_ALERT','BUDGET_PERIOD','GOAL','GOAL_CONTRIBUTION'"
+OLD_TYPES = (
+    "'USER','CATEGORY','ANNOUNCEMENT','SYSTEM_SETTING','SESSION',"
+    "'ACCOUNT','TRANSACTION','TRANSFER','RECEIPT'"
+)
+PLAN_TYPES = (
+    "'BUDGET','BUDGET_ALLOCATION','BUDGET_ALERT','BUDGET_PERIOD','GOAL','GOAL_CONTRIBUTION'"
+)
 
 
 def _audit(types):
@@ -78,10 +83,12 @@ def upgrade():
 
 
 def downgrade():
-    if context.is_offline_mode() or not op.get_bind().scalar(sa.text("""
+    if context.is_offline_mode() or not op.get_bind().scalar(
+        sa.text("""
         SELECT current_database() ~ '^fintrack_test_[0-9a-f]{32}$'
         AND (inet_server_addr() IS NULL OR inet_server_addr() IN ('127.0.0.1', '::1'))
-    """)):
+    """)
+    ):
         raise CommandError("Rollback requires a disposable local test database.")
     _allocation("'INR'")
     op.execute("DROP TRIGGER immutable_goal_currency ON savings_goals")
