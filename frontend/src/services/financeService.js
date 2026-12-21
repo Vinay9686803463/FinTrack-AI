@@ -68,4 +68,39 @@ export const finance = {
     private: true, responseType: 'blob',
   }).then((response) => response.data),
   deleteReceipt: (id) => api.delete(`/receipts/${id}`, { private: true }).then((r) => r.data),
+
+  budgets: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.include_archived) q.set('include_archived', 'true')
+    if (params.currency) q.set('currency', params.currency)
+    const s = q.toString()
+    return p(`/budgets${s ? `?${s}` : ''}`)
+  },
+  budgetSummary: (currency = 'INR') => p(`/budgets/summary?currency=${currency}`),
+  budget: (id) => p(`/budgets/${id}`),
+  createBudget: (data) => send('post', '/budgets', data),
+  updateBudget: (id, data) => send('patch', `/budgets/${id}`, data),
+  archiveBudget: (id) => send('post', `/budgets/${id}/archive`),
+  restoreBudget: (id) => send('post', `/budgets/${id}/restore`),
+  budgetPeriods: (id) => p(`/budgets/${id}/periods`),
+  budgetAllocations: (id) => p(`/budgets/${id}/allocations`),
+  setBudgetAllocations: (id, allocations) => send('put', `/budgets/${id}/allocations`, { allocations }),
+  rolloverBudget: (id) => send('post', `/budgets/${id}/rollover`),
+
+  goals: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.include_archived) q.set('include_archived', 'true')
+    const s = q.toString()
+    return p(`/goals${s ? `?${s}` : ''}`)
+  },
+  goal: (id) => p(`/goals/${id}`),
+  createGoal: (data) => send('post', '/goals', data),
+  updateGoal: (id, data) => send('patch', `/goals/${id}`, data),
+  archiveGoal: (id) => send('post', `/goals/${id}/archive`),
+  restoreGoal: (id) => send('post', `/goals/${id}/restore`),
+  pauseGoal: (id) => send('post', `/goals/${id}/pause`),
+  resumeGoal: (id) => send('post', `/goals/${id}/resume`),
+  completeGoal: (id) => send('post', `/goals/${id}/complete`),
+  goalContributions: (id) => p(`/goals/${id}/contributions`),
+  addGoalContribution: (id, data) => send('post', `/goals/${id}/contributions`, data),
 }
