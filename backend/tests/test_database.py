@@ -126,7 +126,9 @@ def test_round_trip_migration(pg_server):
         engine = create_engine(url, poolclass=NullPool)
         with engine.connect() as conn:
             config = alembic_config(conn)
-            assert ScriptDirectory.from_config(config).get_heads() == ["0006_budget_goals"]
+            assert ScriptDirectory.from_config(config).get_heads() == [
+                "0007_goal_contrib_key"
+            ]
             for attempt in range(2):
                 command.upgrade(config, "head")
                 command.check(config)
@@ -135,7 +137,7 @@ def test_round_trip_migration(pg_server):
                 }
                 assert (
                     conn.scalar(text("SELECT version_num FROM alembic_version"))
-                    == "0006_budget_goals"
+                    == "0007_goal_contrib_key"
                 )
                 conn.commit()
                 if not attempt:
@@ -188,7 +190,9 @@ def test_upgrade_preserves_existing_ledger(pg_server):
 def test_preflight_and_session_rollback(engine):
     settings = local_settings(database_url=engine.url.render_as_string(hide_password=False))
     version, tables, revision = inspect_database(engine.url, engine.url.database, settings)
-    assert int(version) >= 150000 and tables == 34 and revision == "0006_budget_goals"
+    assert (
+        int(version) >= 150000 and tables == 34 and revision == "0007_goal_contrib_key"
+    )
     database = Database(settings)
     with pytest.raises(RuntimeError), database.session() as session:
         session.add(User(email="rollback@example.test", full_name="Rollback"))

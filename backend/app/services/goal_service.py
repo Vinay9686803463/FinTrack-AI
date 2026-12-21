@@ -176,6 +176,7 @@ def record_contribution(
     contribution_type: str,
     contribution_date: date,
     notes: str | None = None,
+    idempotency_key: str | None = None,
 ) -> GoalContribution:
     """Earmark funds toward a goal without changing ledger balances."""
     amount = money(amount)
@@ -203,6 +204,7 @@ def record_contribution(
             contribution_type=contribution_type,
             contribution_date=contribution_date,
             notes=notes,
+            idempotency_key=idempotency_key,
         )
         session.add(contribution)
         session.flush()
@@ -216,6 +218,30 @@ def add_contribution(db: Session, actor, goal_id: UUID, data) -> dict:
     account_id = data.account_id
     if goal.linked_account_id and account_id != goal.linked_account_id:
         raise repo.FinanceError("Contributions must use the linked account for this goal")
+    if getattr(data, "idempotency_key", None):
+        existing = db.scalar(
+            select(GoalContribution).where(
+                GoalContribution.user_id == actor.id,
+                GoalContribution.idempotency_key == data.idempotency_key,
+            )
+        )
+        if existing is not None:
+            if existing.goal_id != goal.id:
+                raise repo.Conflict("Idempotency key already used for a different contribution")
+            return {
+                "contribution": {
+                    "id": existing.id,
+                    "goal_id": existing.goal_id,
+                    "account_id": existing.account_id,
+                    "account_name": existing.account.name if existing.account else None,
+                    "amount": existing.amount,
+                    "contribution_date": existing.contribution_date,
+                    "contribution_type": existing.contribution_type,
+                    "notes": existing.notes,
+                    "created_at": existing.created_at,
+                },
+                "goal": _goal_payload(db, goal),
+            }
     try:
         contribution = record_contribution(
             db,
@@ -226,6 +252,7 @@ def add_contribution(db: Session, actor, goal_id: UUID, data) -> dict:
             contribution_type=data.contribution_type,
             contribution_date=data.contribution_date,
             notes=data.notes,
+            idempotency_key=getattr(data, "idempotency_key", None),
         )
     except ValueError as e:
         raise repo.FinanceError(str(e)) from e

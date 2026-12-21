@@ -49,6 +49,7 @@ class GoalContributionCreate(Input):
     contribution_date: date
     contribution_type: str = "DEPOSIT"
     notes: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=128)
 
     @model_validator(mode="after")
     def validate_type(self):
