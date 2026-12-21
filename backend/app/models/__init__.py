@@ -6,7 +6,7 @@ from app.models.ai_message import AIMessage
 from app.models.announcement import Announcement
 from app.models.audit_log import AuditLog
 from app.models.bill_reminder import BillReminder
-from app.models.budget import Budget
+from app.models.budget import Budget, BudgetAllocation, BudgetPeriodRecord, BudgetThreshold
 from app.models.category import Category
 from app.models.email_verification_token import EmailVerificationToken
 from app.models.expense_prediction import ExpensePrediction
@@ -34,6 +34,9 @@ __all__ = [
     "AuditLog",
     "BillReminder",
     "Budget",
+    "BudgetAllocation",
+    "BudgetPeriodRecord",
+    "BudgetThreshold",
     "BulkRequest",
     "Category",
     "EmailVerificationToken",

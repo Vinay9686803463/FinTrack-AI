@@ -98,5 +98,6 @@ class NotificationPreference(AdvancedOwner, Timestamps, Base):
     bill_reminders_enabled: Mapped[bool] = mapped_column(server_default=true())
     subscription_reminders_enabled: Mapped[bool] = mapped_column(server_default=true())
     recurring_reminders_enabled: Mapped[bool] = mapped_column(server_default=true())
+    budget_alerts_enabled: Mapped[bool] = mapped_column(server_default=true())
     in_app_enabled: Mapped[bool] = mapped_column(server_default=true())
     user: Mapped["User"] = relationship(back_populates="notification_preference")

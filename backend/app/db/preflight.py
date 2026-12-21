@@ -32,6 +32,7 @@ def inspect_database(url: URL, expected_name: str, settings: Settings) -> tuple[
                     "0003_finance_management",
                     "0004_advanced_transactions",
                     "0005_ledger_workflows",
+                    "0006_budget_goals",
                 }
                 revision = (
                     heads[0] if len(heads) == 1 and heads[0] in known else "other or unversioned"

@@ -10,7 +10,7 @@ from app.models import Notification, NotificationPreference, RecurringOccurrence
 from app.models import RecurringTransaction as Schedule
 from app.repositories.ownership import owned
 from app.schemas.notifications import Preferences
-from app.services import schedules
+from app.services import budget_service, schedules
 
 
 def preferences(db, uid):
@@ -129,4 +129,6 @@ def generate(db, uid):
                     "Payment failed — review and retry",
                 )
     deliver()
+    if getattr(pref, "budget_alerts_enabled", True):
+        total += budget_service.generate_budget_alerts(db, uid)
     return total

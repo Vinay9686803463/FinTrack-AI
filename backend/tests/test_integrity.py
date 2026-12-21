@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -169,6 +169,10 @@ def test_budget_uniqueness_and_ranges(db, ledger, scope):
         user_id=ledger.user,
         month=12,
         year=2026,
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 31),
+        period_type="MONTHLY",
+        currency="INR",
         amount=100,
         category_id=ledger.expense if scope == "category" else None,
     )

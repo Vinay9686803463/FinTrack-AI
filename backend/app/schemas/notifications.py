@@ -30,6 +30,7 @@ class Preferences(Input):
     bill_reminders_enabled: bool = True
     subscription_reminders_enabled: bool = True
     recurring_reminders_enabled: bool = True
+    budget_alerts_enabled: bool = True
     in_app_enabled: bool = True
 
 
