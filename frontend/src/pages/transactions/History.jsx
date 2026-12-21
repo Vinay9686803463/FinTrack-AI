@@ -1,10 +1,15 @@
 import { Link, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { DownloadButton, Select } from '../../components/common/WorkflowControls'
+import { useWorkflow } from '../../hooks/useWorkflow'
+import { TagName } from './Tags'
+import BulkActions from './BulkActions'
 import { Field, MoneyInput, Pagination, QueryState, RecordTable } from '../../components/common/FinanceControls'
 import { useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 import { formatMoney } from '../../utils/money'
 
-function HistoryFilters({ filters, accounts, categories, kind, apply }) {
+function HistoryFilters({ filters, accounts, categories, tags, kind, apply }) {
   function submit(event) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
@@ -37,6 +42,11 @@ function HistoryFilters({ filters, accounts, categories, kind, apply }) {
     <Field label="To date"><input name="date_to" className="input" type="date" defaultValue={filters.date_to} /></Field>
     <Field label="Minimum amount"><MoneyInput name="min_amount" defaultValue={filters.min_amount} allowZero required={false} /></Field>
     <Field label="Maximum amount"><MoneyInput name="max_amount" defaultValue={filters.max_amount} allowZero required={false} /></Field>
+    <Select label="Currency filter" name="currency" empty="All currencies" defaultValue={filters.currency}
+      options={[...new Set(accounts.map(a => a.currency))]} />
+    <Select label="Tag filter" name="tag_id" empty="Any tag" defaultValue={filters.tag_id} options={tags} />
+    <Select label="Source" name="source" empty="All sources" defaultValue={filters.source}
+      options={['MANUAL', 'IMPORT', 'BILL', 'SUBSCRIPTION', 'RECURRING']} />
     <Field label="Sort by">
       <select name="sort" className="select" defaultValue={filters.sort}>
         <option value="date">Date</option><option value="amount">Amount</option>
@@ -54,6 +64,7 @@ function HistoryFilters({ filters, accounts, categories, kind, apply }) {
       </select>
     </Field>
     <label className="row"><input type="checkbox" name="include_void" value="true" defaultChecked={filters.include_void} />Include voided</label>
+    <label className="row"><input type="checkbox" name="void_only" value="true" defaultChecked={filters.void_only} />Voided only</label>
     <div className="row">
       <button className="btn btn-primary">Apply filters</button>
       <button className="btn btn-secondary" type="reset" onClick={() => apply({})}>Clear</button>
@@ -63,6 +74,12 @@ function HistoryFilters({ filters, accounts, categories, kind, apply }) {
 
 export default function History({ accounts, categories, kind }) {
   const [params, setParams] = useSearchParams()
+  const tagQuery = useWorkflow('/tags', { include_archived: true })
+  const tags = tagQuery.data || []
+  const [selection, setSelection] = useState({ page: '', ids: [] })
+  const key = params.toString()
+  const ids = selection.page === key ? selection.ids : []
+  const select = next => setSelection({ page: key, ids: next })
   const filters = {
     search: params.get('search') || '', kind: kind || params.get('kind') || '',
     account_id: params.get('account_id') || '', category_id: params.get('category_id') || '',
@@ -71,9 +88,13 @@ export default function History({ accounts, categories, kind }) {
     order: params.get('order') || 'desc', sort: params.get('sort') || 'date',
     page_size: params.get('page_size') || '15', page: params.get('page') || '1',
     include_void: params.get('include_void') === 'true', include_transfers: !kind,
+    source: params.get('source') || '', tag_id: params.get('tag_id') || '', currency: params.get('currency') || '',
+    void_only: params.get('void_only') === 'true',
   }
   const history = useFinanceQuery(['transactions', filters], () => finance.transactions(filters))
   const data = history.data
+  const chosen = data?.items.filter(t => ids.includes(t.id)) || []
+  const exportFilters = { ...filters, page: null, page_size: null }
   const groups = data && filters.sort === 'date'
     ? Object.groupBy(data.items, (item) => item.month)
     : { '': data?.items || [] }
@@ -83,20 +104,31 @@ export default function History({ accounts, categories, kind }) {
     setParams(next)
   }
   return <section className="panel stack">
-    <h2 className="panel-title">History</h2>
-    {accounts && categories && <HistoryFilters key={params.toString()} filters={filters}
-      accounts={accounts} categories={categories} kind={kind} apply={setParams} />}
+    <div className="page-head"><h2 className="panel-title">History</h2>
+      <div className="row">
+        <Link className="text-link" to="/tags">Manage tags</Link>
+        <DownloadButton path="/exports/transactions" filters={exportFilters}>Export matches</DownloadButton>
+      </div>
+    </div>
+    <QueryState query={tagQuery} label="tags" />
+    {accounts && categories && <HistoryFilters key={key + tags.length} filters={filters}
+      accounts={accounts} categories={categories} tags={tags} kind={kind} apply={setParams} />}
     <QueryState query={history} label="transactions" />
     {data?.totals.map((t) => <p key={t.currency} className="muted">
       Matching income: {formatMoney(t.income, t.currency)} · Expenses: {formatMoney(t.expenses, t.currency)}
     </p>)}
+    {chosen.length > 0 && <BulkActions entries={chosen} tags={tags} categories={categories || []} clear={() => select([])} />}
     {data?.items.length > 0 && Object.entries(groups).map(([month, rows]) =>
       <div key={month}>
         {month && <h3 className="panel-title">{month}</h3>}
         <RecordTable label={`Transaction history ${month}`} rows={rows}
           columns={['Date', 'Title', 'Type', 'Category', 'Account', 'Amount', 'Status']} cells={(t) => [
-            t.transaction_date,
-            <Link className="text-link" to={`/${t.transaction_type === 'TRANSFER' ? 'transfers' : 'transactions'}/${t.id}`}>{t.title}</Link>,
+            <div className="row">{t.transaction_type !== 'TRANSFER' && <input type="checkbox" aria-label={`Select ${t.title}`}
+              checked={ids.includes(t.id)} onChange={e => select(e.target.checked ? [...ids, t.id] : ids.filter(id => id !== t.id))} />}{t.transaction_date}</div>,
+            <div><Link className="text-link" to={`/${t.transaction_type === 'TRANSFER' ? 'transfers' : 'transactions'}/${t.id}`}>{t.title}</Link>
+              <p className="muted">{t.source}</p>
+              {tags.filter(tag => t.tag_ids?.includes(tag.id)).map(tag => <TagName key={tag.id} tag={tag} />)}
+            </div>,
             <span className={`pill ${t.transaction_type.toLowerCase()}`}>{t.transaction_type}</span>,
             t.category_name || '—', t.account_name,
             <span className={`amount-${t.transaction_type.toLowerCase()}`}>

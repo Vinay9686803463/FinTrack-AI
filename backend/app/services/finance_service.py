@@ -15,7 +15,18 @@ from sqlalchemy.orm import Session
 
 from app.core.logging import logger
 from app.db.base import money
-from app.models import Account, AuditLog, Category, Receipt, Transaction, Transfer, User
+from app.models import (
+    Account,
+    AuditLog,
+    BillReminder,
+    Category,
+    Receipt,
+    Transaction,
+    TransactionTag,
+    TransactionTagLink,
+    Transfer,
+    User,
+)
 from app.repositories import finance_repository as repo
 from app.repositories.ownership import owned
 from app.schemas.finance import TransferCreate
@@ -232,6 +243,7 @@ def transaction_payload(transaction: Transaction, account_name: str, category_na
         "category_name": category_name,
         "transaction_type": transaction.transaction_type,
         "title": transaction.title,
+        "source": transaction.source,
         "amount": transaction.amount,
         "transaction_date": transaction.transaction_date,
         "payment_method": transaction.payment_method,
@@ -243,6 +255,92 @@ def transaction_payload(transaction: Transaction, account_name: str, category_na
         "receipt_count": len(transaction.receipts),
         "created_at": transaction.created_at,
     }
+
+
+def _validate_entry(account, category, data, available):
+    if not account or not account.is_active:
+        raise repo.FinanceError("Cannot record an entry on an archived account")
+    if not category or category.category_type != data.transaction_type:
+        raise repo.NotFound("Category not found")
+    if not category.is_active:
+        raise repo.FinanceError("Cannot use an archived category")
+    amount = money(data.amount)
+    if data.transaction_type == "EXPENSE":
+        if available < amount:
+            raise repo.FinanceError("Insufficient available funds")
+        return -amount
+    return amount
+
+
+def import_transactions(session, actor, rows):
+    """Use a locked starting balance per account, then apply deltas in file order."""
+    if not rows:
+        return {}
+    account_ids = {d.account_id for _, d in rows}
+    category_ids = {d.category_id for _, d in rows}
+    accounts = {
+        a.id: a
+        for a in session.scalars(
+            owned(Account, actor.id)
+            .where(Account.id.in_(account_ids))
+            .order_by(Account.id)
+            .with_for_update()
+        )
+    }
+    categories = {
+        c.id: c
+        for c in session.scalars(
+            select(Category)
+            .where(
+                Category.id.in_(category_ids),
+                or_(Category.user_id == actor.id, Category.user_id.is_(None)),
+            )
+            .order_by(Category.id)
+            .with_for_update(read=True)
+        )
+    }
+    funds = {
+        a.id: calc.available_balance(value, a)
+        for value, a in calc.accounts_with_balances(session, actor.id)
+        if a.id in accounts
+    }
+    posted = {}
+    entries = []
+    audit = []
+    for row, draft in rows:
+        n = row["number"]
+        account = accounts.get(draft.account_id)
+        if not account or account.currency != row["currency"]:
+            raise repo.FinanceError(f"Row {n}: account changed. Preview again.")
+        try:
+            delta = _validate_entry(
+                account, categories.get(draft.category_id), draft, funds[account.id]
+            )
+        except repo.FinanceError as exc:
+            raise repo.FinanceError(f"Row {n}: {exc}. No rows imported.") from exc
+        funds[account.id] += delta
+        posted[n] = uuid4()
+        entries.append(
+            dict(
+                id=posted[n],
+                user_id=actor.id,
+                source="IMPORT",
+                **(draft.model_dump() | {"idempotency_key": f"auto-{uuid4().hex}"}),
+            )
+        )
+        audit.append(
+            dict(
+                actor_user_id=actor.id,
+                action="CREATE",
+                entity_type="TRANSACTION",
+                entity_id=posted[n],
+                metadata_json={"outcome": "SUCCESS"},
+            )
+        )
+    # IDs are known. Avoid a RETURNING round trip for each object's server defaults.
+    session.execute(Transaction.__table__.insert(), entries)
+    session.execute(AuditLog.__table__.insert(), audit)
+    return posted
 
 
 def create_transaction(session: Session, actor: User, data) -> Transaction:
@@ -258,16 +356,13 @@ def create_transaction(session: Session, actor: User, data) -> Transaction:
             return prior
     else:
         values["idempotency_key"] = f"auto-{uuid4().hex}"
-    if not account.is_active:
-        raise repo.FinanceError("Cannot record an entry on an archived account")
     category = repo.category(
         session, actor.id, data.category_id, kind=data.transaction_type, lock=True
     )
-    if not category.is_active:
-        raise repo.FinanceError("Cannot use an archived category")
-    amount = money(data.amount)
-    if data.transaction_type == "EXPENSE" and calc.available_funds(session, account) < amount:
-        raise repo.FinanceError("Insufficient available funds")
+    available = (
+        calc.available_funds(session, account) if data.transaction_type == "EXPENSE" else ZERO
+    )
+    _validate_entry(account, category, data, available)
     # Authenticated writes already hold the user lock, including across different accounts.
     result = Transaction(user_id=actor.id, **values)
     session.add(result)
@@ -276,11 +371,20 @@ def create_transaction(session: Session, actor: User, data) -> Transaction:
     return result
 
 
+def audit_transaction_update(session, actor, key):
+    _audit(session, actor, "UPDATE", "TRANSACTION", key)
+
+
 def update_transaction(session: Session, actor: User, transaction_id: UUID, data) -> Transaction:
     entry = repo.record(session, Transaction, actor.id, transaction_id, lock=True)
     if entry.is_void:
         raise repo.Conflict("Voided transactions cannot be edited")
     changes = data.model_dump(exclude_unset=True)
+    if entry.source == "BILL" and any(
+        k in changes and changes[k] != getattr(entry, k)
+        for k in ("amount", "transaction_type", "account_id", "transaction_date")
+    ):
+        raise repo.Conflict("A paid bill's payment details are fixed.")
     account_id = changes.get("account_id", entry.account_id)
     category_id = changes.get("category_id", entry.category_id)
     kind = changes.get("transaction_type", entry.transaction_type)
@@ -311,7 +415,7 @@ def update_transaction(session: Session, actor: User, transaction_id: UUID, data
             value = money(value)
         setattr(entry, field, value)
     session.flush()
-    _audit(session, actor, "UPDATE", "TRANSACTION", entry.id)
+    audit_transaction_update(session, actor, entry.id)
     return entry
 
 
@@ -319,6 +423,8 @@ def void_transaction(session: Session, actor: User, transaction_id: UUID) -> Tra
     entry = repo.record(session, Transaction, actor.id, transaction_id, lock=True)
     if entry.is_void:
         return entry
+    if entry.source == "BILL":
+        raise repo.Conflict("A paid bill cannot be voided as an ordinary transaction.")
     account = repo.record(session, Account, actor.id, entry.account_id, lock=True)
     if entry.transaction_type == "INCOME" and calc.available_funds(session, account) < entry.amount:
         raise repo.FinanceError("Voiding this income would overdraw the account")
@@ -343,6 +449,10 @@ def list_transactions(
     max_amount: Decimal | None = None,
     include_void: bool = False,
     include_transfers: bool = False,
+    tag_id: UUID | None = None,
+    source: str | None = None,
+    void_only: bool = False,
+    selected: list[UUID] | None = None,
     currency: str | None = None,
     sort: str = "date",
     order: str = "desc",
@@ -356,7 +466,23 @@ def list_transactions(
     rows = repo.activity(user_id, kind == "TRANSFER" or (include_transfers and not kind))
     c = rows.c
     query = select(rows)
-    if not include_void:
+    if tag_id:
+        repo.record(session, TransactionTag, user_id, tag_id)
+        query = query.where(
+            c.transaction_type != "TRANSFER",
+            c.id.in_(
+                select(TransactionTagLink.transaction_id).where(
+                    TransactionTagLink.user_id == user_id, TransactionTagLink.tag_id == tag_id
+                )
+            ),
+        )
+    if source:
+        query = query.where(c.source == source)
+    if selected:
+        query = query.where(c.transaction_type != "TRANSFER", c.id.in_(selected))
+    if void_only:
+        query = query.where(c.is_void)
+    elif not include_void:
         query = query.where(c.is_void.is_(False))
     if currency:
         query = query.where(c.currency == currency)
@@ -372,6 +498,7 @@ def list_transactions(
                         c.reference_number,
                         c.category_name,
                         c.account_name,
+                        c.destination_account_name,
                     )
                 ),
             )
@@ -416,6 +543,8 @@ def list_transactions(
         .all()
     )
     total = sum(item["count"] for item in totals)
+    if selected and total != len(set(selected)):
+        raise repo.NotFound("Selection unavailable.")
     column = {
         "date": c.transaction_date,
         "created": c.created_at,
@@ -447,9 +576,11 @@ def list_transactions(
 
 
 def create_transfer(
-    session: Session, actor: User, data: TransferCreate, *, reversal=False
+    session: Session, actor: User, data: TransferCreate, *, reversal=False, bill_payment=False
 ) -> Transfer:
-    if not reversal and data.idempotency_key.startswith("reverse:"):
+    if (not reversal and data.idempotency_key.startswith("reverse:")) or (
+        not bill_payment and data.idempotency_key.startswith("bill:")
+    ):
         raise repo.FinanceError("Reserved request key")
     prior = session.scalar(
         owned(Transfer, actor.id).where(Transfer.idempotency_key == data.idempotency_key)
@@ -468,6 +599,10 @@ def create_transfer(
 
 def reverse_transfer(session: Session, actor: User, transfer_id: UUID) -> Transfer:
     original = repo.transfer_for(session, actor.id, transfer_id)
+    if session.scalar(
+        owned(BillReminder, actor.id).where(BillReminder.payment_transfer_id == transfer_id)
+    ):
+        raise repo.Conflict("Paid bill transfers cannot be reversed independently.")
     if original.idempotency_key.startswith("reverse:"):
         raise repo.Conflict("A reversal cannot be reversed")
     data = TransferCreate(

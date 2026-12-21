@@ -1,11 +1,12 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 
-from app.api.dependencies import DB, Verified, csrf
-from app.models import Category, Transaction
+from app.api.dependencies import DB, Verified, csrf, workflow_limit
+from app.models import Account, Category, Transaction, TransactionTagLink
 from app.repositories import finance_repository as repo
 from app.schemas.finance import (
     History,
@@ -14,6 +15,8 @@ from app.schemas.finance import (
     TransactionResponse,
     TransactionUpdate,
 )
+from app.schemas.tags import Bulk, BulkResult
+from app.services import duplicates, tag_service
 from app.services import finance_service as finance
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"], dependencies=[Depends(csrf)])
@@ -46,12 +49,15 @@ def list_transactions(
     max_amount: Annotated[Money | None, Query(ge=0)] = None,
     include_void: bool = False,
     include_transfers: bool = False,
+    tag_id: UUID | None = None,
+    source: Literal["IMPORT", "MANUAL", "RECURRING", "SUBSCRIPTION", "BILL"] | None = None,
+    void_only: bool = False,
     sort: Annotated[str, Query(pattern="^(date|amount|title|created)$")] = "date",
     order: Annotated[str, Query(pattern="^(asc|desc)$")] = "desc",
     page: Annotated[int, Query(ge=1, le=1000000)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ):
-    return finance.list_transactions(
+    result = finance.list_transactions(
         db,
         user.id,
         search=search,
@@ -64,16 +70,44 @@ def list_transactions(
         max_amount=max_amount,
         include_void=include_void,
         include_transfers=include_transfers,
+        tag_id=tag_id,
+        source=source,
+        void_only=void_only,
         currency=currency,
         sort=sort,
         order=order,
         page=page,
         page_size=page_size,
     )
+    items = {row.id: dict(row, tag_ids=[]) for row in result["items"]}
+    if items:
+        for tx, tag in db.execute(
+            select(TransactionTagLink.transaction_id, TransactionTagLink.tag_id)
+            .where(
+                TransactionTagLink.user_id == user.id, TransactionTagLink.transaction_id.in_(items)
+            )
+            .order_by(TransactionTagLink.tag_id)
+        ):
+            items[tx]["tag_ids"].append(tag)
+    result["items"] = list(items.values())
+    return result
 
 
-@router.post("", response_model=TransactionResponse, status_code=201)
-def create_transaction(data: TransactionCreate, user: Verified, db: DB):
+@router.post("/bulk", response_model=BulkResult, dependencies=[Depends(workflow_limit)])
+def bulk(data: Bulk, user: Verified, db: DB):
+    result = tag_service.bulk(db, user, data)
+    db.commit()
+    return result
+
+
+@router.post(
+    "", response_model=TransactionResponse, status_code=201, dependencies=[Depends(workflow_limit)]
+)
+def create_transaction(
+    data: TransactionCreate, user: Verified, db: DB, confirm_duplicate: bool = False
+):
+    account = repo.record(db, Account, user.id, data.account_id)
+    duplicates.check_manual(db, user.id, data, account.currency, confirm_duplicate)
     entry = finance.create_transaction(db, user, data)
     db.commit()
     db.refresh(entry)
@@ -92,8 +126,22 @@ def get_transaction(transaction_id: UUID, user: Verified, db: DB):
     return finance.transaction_payload(row[0], row[1], row[2])
 
 
-@router.patch("/{transaction_id}", response_model=TransactionResponse)
-def update_transaction(transaction_id: UUID, data: TransactionUpdate, user: Verified, db: DB):
+@router.patch(
+    "/{transaction_id}", response_model=TransactionResponse, dependencies=[Depends(workflow_limit)]
+)
+def update_transaction(
+    transaction_id: UUID,
+    data: TransactionUpdate,
+    user: Verified,
+    db: DB,
+    confirm_duplicate: bool = False,
+):
+    original = repo.record(db, Transaction, user.id, transaction_id, lock=True)
+    draft = TransactionCreate.model_validate(original, from_attributes=True).model_copy(
+        update=data.model_dump(exclude_unset=True)
+    )
+    account = repo.record(db, Account, user.id, draft.account_id)
+    duplicates.check_manual(db, user.id, draft, account.currency, confirm_duplicate, original)
     entry = finance.update_transaction(db, user, transaction_id, data)
     db.commit()
     db.refresh(entry)

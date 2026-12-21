@@ -1,0 +1,76 @@
+import { Link, useSearchParams } from 'react-router-dom'
+import { Pagination, QueryState } from '../../components/common/FinanceControls'
+import { PageHead, Select } from '../../components/common/WorkflowControls'
+import { useFinanceMutation } from '../../hooks/useFinance'
+import { useWorkflow } from '../../hooks/useWorkflow'
+import { write } from '../../services/workflows'
+import { noticePath } from '../../utils/notices'
+
+const switches = {
+  in_app_enabled: 'In-app notifications', bill_reminders_enabled: 'Bills',
+  recurring_reminders_enabled: 'Recurring transactions', subscription_reminders_enabled: 'Subscriptions',
+}
+const types = ['BILL_REMINDER', 'SUBSCRIPTION_RENEWAL', 'RECURRING_TRANSACTION', 'RECURRING_FAILED']
+
+function Preferences() {
+  const prefs = useWorkflow('/notifications/preferences')
+  const save = useFinanceMutation(data => write('/notifications/preferences', data, 'put'), 'Preferences saved.')
+  function submit(e) {
+    e.preventDefault()
+    const values = new FormData(e.currentTarget)
+    save.submit(Object.fromEntries(Object.keys(switches).map(key => [key, values.has(key)])))
+  }
+  return <details className="panel">
+    <summary className="panel-title">Reminder preferences</summary>
+    <QueryState query={prefs} label="reminder preferences" />
+    {prefs.data && <form className="stack preference-list" onSubmit={submit}>
+      <p className="muted">Choose which new reminders appear in your inbox.</p>
+      {Object.entries(switches).map(([key, label]) => <label className="row" key={key}>
+        <input name={key} type="checkbox" defaultChecked={prefs.data[key]} />{label}
+      </label>)}
+      <div><button className="btn btn-primary" disabled={save.busy}>Save preferences</button></div>
+    </form>}
+  </details>
+}
+
+export default function Notifications() {
+  const [params, setParams] = useSearchParams()
+  const filters = Object.fromEntries(params)
+  const inbox = useWorkflow('/notifications', filters)
+  const update = useFinanceMutation(({ path, method }) => write(`/notifications/${path}`, null, method), 'Inbox updated.')
+  return <div className="stack">
+    <PageHead title="Notifications" description={`${inbox.data?.unread_count ?? '—'} unread`}>
+      <div className="row">
+        <button className="btn btn-secondary" disabled={update.busy || !inbox.data?.unread_count} onClick={() => update.submit({ path: 'read-all' })}>Mark all read</button>
+        <button className="btn btn-primary" disabled={update.busy} onClick={() => update.submit({ path: 'generate' })}>Check reminders</button>
+      </div>
+    </PageHead>
+    <Preferences />
+    <section className="panel stack">
+      <div className="row">
+        <Select label="Notification type" options={types} empty="All types" value={filters.kind || ''}
+          onChange={e => setParams({ ...filters, kind: e.target.value, page: 1 })} />
+        <label className="row"><input type="checkbox" checked={filters.unread_only === 'true'}
+          onChange={e => setParams({ ...filters, unread_only: e.target.checked, page: 1 })} />Unread only</label>
+      </div>
+      <QueryState query={inbox} label="notifications" />
+      {inbox.data?.items.length === 0 && <p className="empty">No notifications here. Check reminders to look for upcoming payments.</p>}
+      {inbox.data?.items.map(item => <article className="plan-row stack" key={item.id}>
+        <div className="row">
+          {!item.is_read && <span className="pill income">Unread</span>}
+          <h2 className="panel-title">{item.title}</h2>
+          <time className="muted" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+        </div>
+        <p>{item.message}</p>
+        <div className="row">
+          {noticePath(item) !== '/notifications' && <Link className="text-link" to={noticePath(item)}>View details</Link>}
+          <button className="btn btn-secondary" disabled={update.busy} onClick={() => update.submit({ path: `${item.id}/read?read=${!item.is_read}` })}>
+            Mark {item.is_read ? 'unread' : 'read'}
+          </button>
+          <button className="btn btn-secondary" disabled={update.busy} onClick={() => update.submit({ path: item.id, method: 'delete' })}>Dismiss</button>
+        </div>
+      </article>)}
+      {inbox.data && <Pagination data={inbox.data} go={page => setParams({ ...filters, page })} />}
+    </section>
+  </div>
+}

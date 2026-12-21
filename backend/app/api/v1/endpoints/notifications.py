@@ -2,14 +2,25 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
-from app.api.dependencies import DB, Verified, csrf
-from app.models import Notification
-from app.repositories.ownership import ResourceNotFound
-from app.schemas.notifications import NotificationList, NotificationResponse
+from app.api.dependencies import DB, Verified, csrf, workflow_limit
+from app.models import Notification, NotificationPreference
+from app.repositories import finance_repository as repo
+from app.repositories.ownership import owned
+from app.schemas.notifications import (
+    NotificationList,
+    NotificationResponse,
+    NotificationResult,
+    Preferences,
+)
+from app.services import reminders
 
-router = APIRouter(prefix="/notifications", tags=["Notifications"], dependencies=[Depends(csrf)])
+router = APIRouter(
+    prefix="/notifications",
+    tags=["Notifications"],
+    dependencies=[Depends(csrf), Depends(workflow_limit)],
+)
 
 
 @router.get("", response_model=NotificationList)
@@ -19,21 +30,23 @@ def list_notifications(
     page: int = Query(1, ge=1, le=1000),
     page_size: int = Query(20, ge=1, le=100),
     unread_only: bool = False,
+    kind: str | None = Query(None, max_length=32),
 ):
-    stmt = select(Notification).where(Notification.user_id == user.id)
+    stmt = owned(Notification, user.id).where(Notification.dismissed_at.is_(None))
+    if kind:
+        stmt = stmt.where(Notification.notification_type == kind)
     if unread_only:
         stmt = stmt.where(Notification.is_read.is_(False))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     unread = (
-        db.scalar(
-            select(func.count())
-            .select_from(Notification)
-            .where(Notification.user_id == user.id, Notification.is_read.is_(False))
+        total
+        if unread_only
+        else db.scalar(
+            select(func.count()).select_from(stmt.where(Notification.is_read.is_(False)).subquery())
         )
-        or 0
     )
     items = db.scalars(
-        stmt.order_by(Notification.created_at.desc())
+        stmt.order_by(Notification.created_at.desc(), Notification.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
@@ -43,34 +56,62 @@ def list_notifications(
         "total": int(total),
         "page": page,
         "page_size": page_size,
+        "pages": (total + page_size - 1) // page_size,
     }
 
 
 @router.post("/{notification_id}/read", response_model=NotificationResponse)
-def mark_read(notification_id: UUID, user: Verified, db: DB):
-    item = db.scalar(
-        select(Notification).where(
-            Notification.id == notification_id, Notification.user_id == user.id
-        )
-    )
-    if not item:
-        raise ResourceNotFound("Notification not found.")
-    if not item.is_read:
-        item.is_read = True
-        item.read_at = datetime.now(UTC)
-        db.commit()
-        db.refresh(item)
+def mark_read(notification_id: UUID, user: Verified, db: DB, read: bool = True):
+    item = repo.record(db, Notification, user.id, notification_id, lock=True)
+    if item.is_read != read:
+        item.is_read = read
+        item.read_at = datetime.now(UTC) if read else None
+    db.commit()
     return item
 
 
-@router.post("/read-all")
+@router.post("/read-all", response_model=NotificationResult)
 def mark_all_read(user: Verified, db: DB):
-    now = datetime.now(UTC)
-    items = db.scalars(
-        select(Notification).where(Notification.user_id == user.id, Notification.is_read.is_(False))
-    ).all()
-    for item in items:
-        item.is_read = True
-        item.read_at = now
+    result = db.execute(
+        update(Notification)
+        .where(
+            Notification.user_id == user.id,
+            ~Notification.is_read,
+            Notification.dismissed_at.is_(None),
+        )
+        .values(is_read=True, read_at=datetime.now(UTC))
+    )
     db.commit()
-    return {"updated": len(items)}
+    return {"updated": result.rowcount}
+
+
+@router.delete("/{notification_id}", status_code=204)
+def dismiss(notification_id: UUID, user: Verified, db: DB):
+    repo.record(db, Notification, user.id, notification_id, lock=True).dismissed_at = datetime.now(
+        UTC
+    )
+    db.commit()
+
+
+@router.get("/preferences", response_model=Preferences)
+def preferences(user: Verified, db: DB):
+    return reminders.preferences(db, user.id)
+
+
+@router.put("/preferences", response_model=Preferences)
+def save(user: Verified, db: DB, data: Preferences):
+    row = db.scalar(owned(NotificationPreference, user.id)) or NotificationPreference(
+        user_id=user.id
+    )
+    for key, value in data.model_dump().items():
+        setattr(row, key, value)
+    db.add(row)
+    db.commit()
+    return data
+
+
+@router.post("/generate", response_model=NotificationResult)
+def generate(user: Verified, db: DB):
+    count = reminders.generate(db, user.id)
+    db.commit()
+    return {"updated": count}

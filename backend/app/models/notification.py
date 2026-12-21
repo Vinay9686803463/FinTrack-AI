@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, Index, String, false
+from sqlalchemy import CheckConstraint, Index, String, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Created, Owned
@@ -32,6 +32,13 @@ class Notification(Owned, Created, Base):
         ),
         CheckConstraint("is_read = (read_at IS NOT NULL)", name="read_state"),
         Index(None, "user_id", "is_read", "created_at"),
+        Index(
+            "ix_notifications_user_dedupe",
+            "user_id",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("dedupe_key IS NOT NULL"),
+        ),
     )
 
     title: Mapped[str] = mapped_column(String(200))

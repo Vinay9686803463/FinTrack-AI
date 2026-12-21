@@ -77,3 +77,38 @@ Dashboard monthly values use the latest bucket; `/finance/summary` covers all da
 | Reverse transfer | 28,000 | 0 | 28,000 | 25,000 | 7,000 | 18,000 |
 
 At the first transfer, the savings rate is `17,000 / 25,000 × 100 = 68.00%`.
+
+## Scheduled and imported entries
+
+Plans, previews, trials, reminders, skipped dates and failed payments add
+nothing to actual totals. Successful occurrences post once against their
+scheduled civil date. Bill expenses post on the local payment date. A card
+repayment reduces cash and card debt together; it contributes no new expense.
+An import starts with locked accounts' available funds and applies each
+signed delta in file order. If any selected entry fails validation, the
+entire batch rolls back. Monetary arithmetic uses Decimal throughout.
+
+Daily, weekly and biweekly dates advance by 1, 7 and 14 civil days. Monthly,
+quarterly, half-yearly and yearly dates advance by 1, 3, 6 and 12 months.
+Multiply by the custom interval, retaining the original day when possible.
+For example, 31 Jan 2024 → 29 Feb → 31 Mar. A yearly 29 Feb anchor returns
+to 29 Feb in the next leap year. Today's date uses the owner's IANA timezone.
+
+For **active** subscriptions, annualized cost is `price × 365 / days` or
+`price × 12 / months`. Sum before rounding; monthly cost is the unrounded
+annual amount divided by 12. Round currency totals to two places, half up.
+Trials before expiry, paused and cancelled plans are excluded. Payments
+to date group non-void SUBSCRIPTION expenses by account currency and category,
+independently of the current subscription status. No exchange rates are applied.
+
+Starting again at the **first transfer** above, before any edits or reversals:
+
+| Step 6 fixture | Savings account | Wallet | Balance | Income | Expenses | Net savings | Rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Plans only | 22,000 | 5,000 | 27,000 | 25,000 | 8,000 | 17,000 | 68.00% |
+| Post salary 5,000, subscription 500 and bill 1,000 | 25,500 | 5,000 | 30,500 | 30,000 | 9,500 | 20,500 | 68.33% |
+| Replay all three requests | 25,500 | 5,000 | 30,500 | 30,000 | 9,500 | 20,500 | 68.33% |
+
+Step 5 analytics and PDFs show unavailable opening or closing balances when
+history cannot establish them. Category filters narrow flows, not the funds
+held in an account. CSV exports preserve amounts to two decimal places.

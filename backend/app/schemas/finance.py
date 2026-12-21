@@ -53,6 +53,12 @@ Theme = Literal["DARK", "LIGHT", "SYSTEM"]
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    @model_validator(mode="after")
+    def valid_text(self):
+        if any(isinstance(value, str) and "\x00" in value for value in self.__dict__.values()):
+            raise ValueError("Unsupported control character")
+        return self
+
     def validate_patch(self, *required):
         if not self.model_fields_set or any(
             getattr(self, name) is None for name in self.model_fields_set.intersection(required)
@@ -148,7 +154,9 @@ class TransactionCreate(Input):
     payment_method: PaymentMethod = "OTHER"
     description: Description | None = None
     merchant_name: Annotated[str, StringConstraints(max_length=200)] | None = None
-    reference_number: Annotated[str, StringConstraints(max_length=128)] | None = None
+    reference_number: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None
+    ) = None
     idempotency_key: RequestKey | None = None
 
 
@@ -162,7 +170,9 @@ class TransactionUpdate(Input):
     payment_method: PaymentMethod | None = None
     description: Description | None = None
     merchant_name: Annotated[str, StringConstraints(max_length=200)] | None = None
-    reference_number: Annotated[str, StringConstraints(max_length=128)] | None = None
+    reference_number: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None
+    ) = None
 
     @model_validator(mode="after")
     def has_change(self):
@@ -179,6 +189,7 @@ class TransactionUpdate(Input):
 
 class TransactionResponse(Response):
     id: UUID
+    source: str
     account_id: UUID
     account_name: str
     currency: str
@@ -242,6 +253,7 @@ class Activity(TransactionResponse):
     destination_account_id: UUID | None
     destination_account_name: str | None
     month: str
+    tag_ids: list[UUID] = Field(default_factory=list)
 
 
 class CurrencyTotals(Response):

@@ -1,6 +1,6 @@
 # Development roadmap
 
-**Current local milestone: Step 4, core financial management.** Neon and live
+**Current local milestone: Step 6, advanced transaction management.** Neon and live
 external provider verification are pending. Numbers in parentheses
 refer to the [feature checklist](FEATURE_CHECKLIST.md). The
 [architecture decisions](ARCHITECTURE.md#financial-data-decisions)
@@ -52,25 +52,24 @@ breakdown, spending/savings/net-worth trends, account distribution, daily
 expense heatmap, URL-backed filters, responsive/light-dark reporting, and
 owner-scoped security. See [Step 5 report](STEP_5_REPORT.md).
 
-### Step 6 — Advanced Transaction Management (approved 6A–6F) — in progress
+### Step 6 — Advanced transaction management (6A–6F)
 
-Approved scope (owner-approved): recurring transactions/subscriptions (6A),
-bills/reminders/notifications (6B), CSV import/export and PDF reports (6C),
-transaction tags/bulk operations/advanced filters (6D), DB+API+frontend
-integration (6E), and full verification/testing/docs (6F). Implementation must
-reuse existing finance ledger/validation/auth patterns, remain owner-scoped,
-idempotent where required, and preserve Steps 1–5 behavior.
+Implemented recurring income and expenses, subscriptions and trials (6A);
+bill payments, calendar, reminders and in-app notifications (6B); reviewed
+CSV imports, duplicate checks and CSV/PDF downloads (6C); tags, atomic bulk
+actions and advanced history (6D). Protected routes and dashboard projections
+use the existing ledger, authentication and analytics services (6E).
+See [verification and migration evidence](STEP_6_REPORT.md) for 6F.
 
 ### Step 7 — Budgets and goals (14–16)
 
 Add monthly budgets, budget alerts and savings goals. Verify period
 boundaries, alert deduplication, progress calculations and category changes.
 
-### Step 8 — Scheduled money and reminders (17–18, 31)
+### Step 8 — Scheduled money and reminders (17–18, 31) — delivered in Step 6
 
-Add recurring transactions, bill reminders and notifications. Verify
-time-zone handling, pause/resume, retry safety, uniqueness per scheduled
-occurrence and private read/unread state.
+Local scheduling, reminders and notifications are covered by Step 6.
+Running the worker on a production schedule is an operational task.
 
 ### Step 9 — Financial analytics (19–20) — delivered in Step 5
 
@@ -81,9 +80,8 @@ owner-scoped ledger and verified calculations.
 
 ### Step 10 — Reports and data portability (21–23)
 
-Provide PDF reports, Excel reports, and CSV import and export. Validate
-private download access, safe spreadsheet cells, row-level import feedback,
-duplicate handling and lossless decimal/date round trips.
+PDF reports and CSV import/export were delivered in Step 6. Excel reporting
+remains future scope and should follow the same owner and download rules.
 
 ### Step 11 — Consent-based AI and receipt processing (24–26, 29–30)
 

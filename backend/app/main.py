@@ -48,9 +48,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE", "PATCH"],
+        allow_methods=["GET", "POST", "DELETE", "PATCH", "PUT"],
         allow_headers=["Content-Type", "Authorization", "X-FinTrack-CSRF"],
-        expose_headers=["X-Request-ID", "Retry-After"],
+        expose_headers=["X-Request-ID", "Retry-After", "Content-Disposition"],
     )
     register_exception_handlers(app)
     app.add_api_route("/", health, methods=["GET"], name="root", tags=["Health"])

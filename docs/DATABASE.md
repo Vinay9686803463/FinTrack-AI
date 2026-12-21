@@ -5,12 +5,15 @@ FinTrack AI targets **PostgreSQL 15 or newer**. PostgreSQL 15 introduced
 overall monthly limits and predictions. Local verification uses PostgreSQL
 18.7. `0002_auth_sessions` backfills the existing `refresh_tokens` table.
 `0003_finance_management` adds account descriptions and limits, void state,
-receipt size and finance audit types. There are 22 application tables. Neon
+receipt size and finance audit types. `0004_advanced_transactions` expands
+recurring, bill and notification state and adds seven tables. `0005_ledger_workflows`
+adds durable bulk replay, bill series, account destinations, import previews
+and ledger sources. There are 30 application tables. Neon
 connection, migration and seeding are pending.
 
 [Setup](DATABASE_SETUP.md) · [Schema](DATABASE_SCHEMA.md) ·
 [ER diagram](ER_DIAGRAM.md) · [Migrations and recovery](MIGRATIONS.md) ·
-[Authentication](AUTHENTICATION.md) · [Step 4 report](STEP_4_REPORT.md)
+[Authentication](AUTHENTICATION.md) · [Step 6 report](STEP_6_REPORT.md)
 
 ## Connection lifecycle
 

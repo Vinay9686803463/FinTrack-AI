@@ -2,10 +2,10 @@
 
 from uuid import UUID
 
-from sqlalchemy import Select, Uuid, cast, func, literal, null, or_, select
+from sqlalchemy import Select, Uuid, case, cast, func, literal, null, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from app.models import Account, Category, Receipt, Transaction, Transfer, UserSettings
+from app.models import Account, BillReminder, Category, Receipt, Transaction, Transfer, UserSettings
 from app.repositories.ownership import owned
 
 
@@ -136,6 +136,7 @@ def activity(user_id: UUID, include_transfers: bool):
         # text, which cannot be compared with the account UUID filter.
         cast(null(), Uuid).label("destination_account_id"),
         null().label("destination_account_name"),
+        Transaction.source,
     )
     if not include_transfers:
         return entries.subquery()
@@ -162,6 +163,18 @@ def activity(user_id: UUID, include_transfers: bool):
             Transfer.created_at,
             Transfer.destination_account_id,
             destination.name,
+            case(
+                (
+                    select(BillReminder.id)
+                    .where(
+                        BillReminder.user_id == user_id,
+                        BillReminder.payment_transfer_id == Transfer.id,
+                    )
+                    .exists(),
+                    "BILL",
+                ),
+                else_="MANUAL",
+            ),
         )
         .select_from(Transfer)
         .join(Account, Transfer.source_account_id == Account.id)

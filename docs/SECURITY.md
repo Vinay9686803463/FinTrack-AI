@@ -1,6 +1,6 @@
 # Security controls
 
-This document describes controls implemented through Step 4, how they were
+This document describes controls implemented through Step 6, how they were
 verified locally, and which settings are required before a deployment. It is
 not a claim that external providers have been configured.
 
@@ -8,7 +8,7 @@ not a claim that external providers have been configured.
 
 | Control | Implementation |
 | --- | --- |
-| Transport/origin | Explicit `FRONTEND_URL`/`CORS_ORIGINS`; no wildcard, path, userinfo or query in an origin. Credentialed CORS allows only GET, POST, PATCH and DELETE. |
+| Transport/origin | Explicit `FRONTEND_URL`/`CORS_ORIGINS`; no wildcard, path, userinfo or query in an origin. Credentialed CORS allows only GET, POST, PUT, PATCH and DELETE. |
 | CSRF | Every non-safe request must send exactly one allowed `Origin` and `X-FinTrack-CSRF: 1`. The non-simple header forces a successful preflight; CORS is not treated as authorization. |
 | Headers | `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, restrictive `Permissions-Policy`, `Cache-Control: no-store` and CSP on `/api/v1/` responses. HSTS in staging/production. |
 | Proxy trust | `X-Forwarded-For` is read only from an exact configured `TRUSTED_PROXIES` address; otherwise the immediate peer is used. |
@@ -112,6 +112,28 @@ migration preservation of existing token rows. Browser tests check protected
 routes, admin denial, two-tab logout, remote revocation, responsive widths,
 keyboard access, no horizontal overflow, no storage of sensitive tokens and no
 unexpected console errors.
+
+## Step 6 data handling
+
+- Verified user IDs come from the session. Owner-scoped predicates and the
+  user write lock cover schedules, tags, notifications, jobs, selections,
+  imports and exports. An invalid or foreign selection cannot partially apply.
+  The worker runs as a trusted application process, outside the browser.
+- New workflow operations share 240 requests/minute per user, including
+  transaction creation and editing. Import/report/export operations share
+  40/minute. No PDF, CSV or preview is public. Response filenames are selected
+  by the server. The browser revokes download URLs and discards late results.
+- Import requests require Content-Length within 600 KiB, a CSV name without
+  path components, recognized text/file MIME type and validated UTF-8 text.
+  The parser checks headers, controls, field and row limits, tag/account
+  ownership and Decimal precision. Confirmation accepts only decisions.
+  Preview contents are cleared at confirmation or by the expiry sweep.
+- CSV writer quoting handles separators, quotes and embedded newlines.
+  Potential spreadsheet expressions are prefixed with `'`, including leading
+  whitespace plus `=`, `+`, `-` or `@`. Typed decimals are formatted separately.
+  PDF uses text drawing with a local font and no user-supplied paths, markup
+  or network resources. Generated reports and private backups contain sensitive
+  financial information and belong outside source control.
 
 See [Step 4 verification](STEP_4_REPORT.md) for financial isolation tests
 and remaining live Google, SMTP, Upstash, Neon and private object storage work.

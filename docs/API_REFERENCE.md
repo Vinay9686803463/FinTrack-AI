@@ -14,7 +14,7 @@ schema at [/openapi.json](http://localhost:8001/openapi.json).
 - Protected endpoints require `Authorization: Bearer <15-minute access token>`
   and an active session. Profile and session endpoints additionally require a
   verified, active user; `/auth/admin-check` requires `role=ADMIN`.
-- Every POST/PATCH/DELETE requires `Origin: <exact allowed origin>` and
+- Every POST/PUT/PATCH/DELETE requires `Origin: <exact allowed origin>` and
   `X-FinTrack-CSRF: 1`. All requests use `withCredentials` in the client.
 - Success bodies use camelCase-free snake_case field names. Errors use
   `{"error":{"code":"...","message":"...","fields":[...]}}`; 422 `fields`
@@ -64,7 +64,7 @@ accepted from a payload.
 
 ## Financial workspace
 
-All **30 operations** below use `/api/v1`, an active verified owner and the
+The operations below use `/api/v1`, an active verified owner and the
 request conventions above. IDs are UUIDs. Never submit owner IDs or computed
 balances. Pass money as decimal strings, dates as `YYYY-MM-DD` and currencies
 as three uppercase letters. Money and percentage responses have two decimal
@@ -104,8 +104,71 @@ over all matching rows, excluding voids and transfers. Filters:
   requests combined activity; `kind=TRANSFER` also includes transfer rows.
 - `sort=date|amount|title|created` and `order=asc|desc` default to date
   descending with deterministic ties. Rows include `month` (`YYYY-MM`).
+- `tag_id`, `source=MANUAL|IMPORT|RECURRING|SUBSCRIPTION|BILL`, `void_only`
+  (takes precedence over `include_void`). Rows carry `source` and `tag_ids`.
+  Search includes title, description, merchant, reference, category and both
+  account names. All filters apply before totals and pagination.
 - Request keys are unique per owner and resource type. Retry the same payload
-  with the same key. The transfer prefix `reverse:` is reserved for the API.
+  with the same key. Transfer prefixes `reverse:` and `bill:` are reserved.
+- Creates and edits check owner-scoped references and normalized fingerprints.
+  An existing external reference conflicts even with confirmation. For a
+  `409 possible_duplicate`, review before submitting the same request with
+  `?confirm_duplicate=true`. The edited entry is excluded from its own check.
+
+## Schedules, subscriptions and bills
+
+These and the following workflow routes use the verified session and the same
+CSRF rules. Workflow operations share 240 requests per minute per owner;
+imports, exports and PDFs share a separate 40/minute limit. Plan lists accept
+`id`, `account_id`, `category_id`, `currency`, `search`, `status`, inclusive
+`date_from` / `date_to`, `sort=date|title|amount`, `order=asc|desc`, `page`
+and `page_size` (1–100). `PUT` replaces editable fields. Frequencies are
+`DAILY`, `WEEKLY`, `BIWEEKLY`, `MONTHLY`, `QUARTERLY`, `HALF_YEARLY`, `YEARLY`.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET, POST | `/recurring` | List standalone schedules or create with `title`, `transaction_type`, `amount`, `currency`, `account_id`, `category_id`, `frequency`, `start_date`; optional `end_date`, `description`, `interval_count` (1–365), `mode` (MANUAL default, AUTOMATIC), `reminder_days_before` (0–365). |
+| GET, PUT | `/recurring/{id}` | Read or replace an open schedule. A processed anchor cannot be moved. |
+| POST | `/recurring/{id}/{action}` | `pause`, `resume` or `cancel`; a linked subscription follows this transition. |
+| GET | `/recurring/{id}/preview` | `count=6` (1–24); dates only, no posting. |
+| GET, POST | `/recurring/{id}/occurrences` | History (`page`, 20 per page) or process `{"scheduled_date":"2026-01-31","skip":false}`. Returns `PROCESSED`, `SKIPPED` or `FAILED`. Check `error_message` on failure; retry the same date after correction. |
+| GET, POST | `/subscriptions` | List or create with `name`, `start_date`, `next_renewal_date`, `billing_cycle`, `amount`, `currency`, `account_id`, `category_id`; optional `trial_end_date`, `mode`, `provider`, `notes`, `reminder_days_before`. |
+| PUT | `/subscriptions/{id}` | Edit subscription and linked schedule together. Use `linked_recurring_transaction_id` on the recurring action, preview and occurrence routes for lifecycle and payments. |
+| GET | `/subscriptions/summary` | Per currency: active count, monthly/annual equivalents, annual projections by category and actual payments by category (`paid`). |
+| GET, POST | `/bills` | List or create with `title`, `amount`, `currency`, `account_id`, `due_date`, expense `category_id` or repayment `destination_account_id`; optional `provider`, `notes`, `bill_type`, `frequency`, `reminder_days` (up to ten offsets, 0–365). |
+| PUT, DELETE | `/bills/{id}` | Edit unpaid bill or cancel and retain history. |
+| POST | `/bills/{id}/pay` | Returns a paid bill with `payment_transaction_id` or `payment_transfer_id`; retries return the original settlement. |
+| GET | `/bills/calendar` | `month=YYYY-MM-DD`; counts by due date for the containing month, excluding cancelled rows. |
+| GET | `/upcoming` | `currency` (default INR); overdue count and next four open items per group. |
+
+## Notifications, tags and selections
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/notifications` | `kind`, `unread_only`, `page` (1–1,000), `page_size` (1–100); visible items, total and unread count in scope. |
+| POST | `/notifications/generate` | Check this owner's reminders only; returns `updated`. |
+| POST | `/notifications/{id}/read`, `/notifications/read-all` | Single item uses `read=true` or `false`; read-all marks every visible item read. |
+| DELETE | `/notifications/{id}` | Dismiss, keeping the deduplication key. |
+| GET, PUT | `/notifications/preferences` | `in_app_enabled`, `bill_reminders_enabled`, `recurring_reminders_enabled`, `subscription_reminders_enabled` (default true). |
+| GET, POST | `/tags` | `include_archived` optional. Create with `name` and optional `color` (`#RRGGBB`). Includes `usage_count`. |
+| PATCH, DELETE | `/tags/{id}` | Update `name`, `color` or `is_archived`; delete only unused tags. |
+| GET, PUT | `/tags/transaction/{id}` | List or replace with `{"tag_ids":[...]}` (up to 20; `[]` clears). |
+| POST | `/transactions/bulk` | `transaction_ids` (1–100 distinct), UUID `request_key`, `confirm:true`, `action` (`category` plus `category_id`, `add`/`remove` plus `tag_ids`, or `void`). Atomic; returns `count` and `replay`. A different payload with a used key conflicts. |
+
+## CSV and PDF
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/imports/template` | UTF-8 CSV header: `date,type,amount,currency,description,account,category,reference,tags`. Last two optional; separate tag names with `\|`. |
+| POST | `/imports/preview` | Multipart `file` (.csv, UTF-8 with optional BOM, 512 KiB, 500 records) and optional `mapping` JSON string. `columns` maps canonical field to uploaded header; `accounts`/`categories` map uploaded values to authorized UUIDs. Returns `headers`, `missing`, `seen_file`, numbered `rows` and a private batch `id` when mapped. |
+| POST | `/imports/{id}/confirm` | Submit only row numbers: e.g. `{"skip":[3,6],"import_possible":[5]}`. All INVALID and EXACT rows must be skipped; each POSSIBLE row requires a decision. READY rows import unless skipped. Preview expires after 24 hours. A committed replay returns the same batch. |
+| GET | `/imports`, `/imports/{id}/errors` | History (`page`, ten per page) and CSV of row numbers, review status and errors. |
+| GET | `/exports/{kind}` | `transactions`, `income`, `expenses`, `subscriptions`, `bills` or `occurrences`. Inclusive dates, currency, account and category; ledger exports accept history filters except pagination, with transfers included by default for `transactions`. Repeat `selected=<uuid>` for up to 100 non-transfer entries. 10,000 records maximum. |
+| GET | `/reports/pdf` | `report=monthly` (default), `custom`, `statement`, `categories`, `accounts`, `transactions` or `commitments`. Optional `currency`, `account_id`, `category_id`, paired `start_date` and `end_date` (required for custom). Defaults to month through today. Up to 1,096 days and 1,000 detailed entries. |
+
+Downloads are private attachments with a server-generated `fintrack-` filename.
+Oversized reports return a range error rather than silently partial totals.
+See [financial workflows](FINANCIAL_MANAGEMENT.md) for retry semantics.
 
 ## Analytics and reports
 
@@ -148,6 +211,7 @@ bounded (max 1096 days; daily interval max 366 days).
 | 403 | CSRF/origin rejection, unverified account, non-admin role or protected default category. |
 | 404 | Missing or inaccessible session or financial resource. |
 | 409 | Conflicting request key, duplicate category, immutable void/reversal or concurrent refresh. |
+| 413 | Import multipart envelope too large or missing a valid Content-Length. |
 | 422 | Request validation failure without submitted values. |
 | 429 | Rate limit; see `Retry-After`. |
 | 503 | Provider unavailable: unconfigured Google, Redis or failed limiter, or disconnected database probe. |

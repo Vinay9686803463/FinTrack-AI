@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from app.schemas.finance import Response
+from app.schemas.finance import Input, Response
 
 
 class NotificationResponse(Response):
@@ -23,3 +23,15 @@ class NotificationList(Response):
     total: int
     page: int
     page_size: int
+    pages: int
+
+
+class Preferences(Input):
+    bill_reminders_enabled: bool = True
+    subscription_reminders_enabled: bool = True
+    recurring_reminders_enabled: bool = True
+    in_app_enabled: bool = True
+
+
+class NotificationResult(Response):
+    updated: int

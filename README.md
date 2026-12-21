@@ -5,7 +5,8 @@
 FinTrack AI is a personal finance project for tracking spending, budgeting and
 saving in Indian rupees. It pairs a React web client with a versioned FastAPI
 service. Verified users can manage accounts, transactions, transfers, categories
-and private receipts. AI and machine learning features remain planned.
+and private receipts, plan recurring payments, and import and report on their data.
+AI and machine learning features remain planned.
 
 ## Current status
 
@@ -19,11 +20,15 @@ and private receipts. AI and machine learning features remain planned.
   External providers are not configured in this workspace.
 - **Step 4** — authenticated accounts, income and expenses, unified history,
   custom categories, transfers, receipt management and theme preferences.
-  Schema head: `0003_finance_management` (22 models, 30 global categories).
+  Introduced `0003_finance_management`.
 - **Step 5** — authenticated dashboard and `/analytics` with real backend
   aggregates: summary cards, comparisons, income-vs-expenses, category
   breakdown, trends, savings growth, net worth, account distribution, daily
   expense heatmap, URL-backed filters, and responsive/light-dark reporting.
+- **Step 6** — recurring income and expenses, subscriptions, bill payments,
+  reminders, notifications, CSV review, CSV/PDF downloads, tags, bulk actions
+  and advanced history. Current head: `0005_ledger_workflows` (30 application
+  tables, 30 global categories). [Local verification](docs/STEP_6_REPORT.md).
 
 The welcome page is a public preview. After `/register`, verify via the
 local mailbox and sign in at `/login`. `/dashboard` starts empty and shows
@@ -55,6 +60,12 @@ when `DATABASE_URL` or `DIRECT_DATABASE_URL` is configured. Stop it with
 configured external database, start the API with
 `.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8001 --no-access-log --no-proxy-headers`
 instead. See [local setup](docs/SETUP.md) and [database setup](docs/DATABASE_SETUP.md).
+
+For an existing local cluster, follow the [backup and upgrade procedure](docs/MIGRATIONS.md)
+before using Step 6. PDF generation requires DejaVu Sans or Noto Sans on the API host.
+With the local launcher running, `.venv/bin/python -m app.scheduler --local --limit 50`
+from `backend/` posts due automatic entries and generates reminders. This command
+changes the ledger. See [scheduler and payment rules](docs/FINANCIAL_MANAGEMENT.md#scheduled-money).
 
 **Web**
 
@@ -100,17 +111,18 @@ serverless use requires a durable private storage adapter.
 .venv/bin/python -m tests.postgres
 
 # From frontend/
+npm ls --depth=0
 npm run lint
 npm test
 npm run build
-npm run test:e2e -- e2e/finance.spec.js
+npm run test:e2e -- e2e/step6.spec.js
 npm run test:e2e
 ```
 
 Tests provision disposable PostgreSQL clusters; they never use SQLite or the
 persistent development database. Browser tests use an independent cluster,
 temporary mailbox, private receipt directory, loopback API and web port 5184.
-See the [Step 4 report](docs/STEP_4_REPORT.md) and [Step 5 report](docs/STEP_5_REPORT.md) for actual results.
+See [testing](docs/TESTING.md) and the [Step 6 report](docs/STEP_6_REPORT.md) for results.
 
 ## Project guide
 
@@ -130,7 +142,8 @@ See the [Step 4 report](docs/STEP_4_REPORT.md) and [Step 5 report](docs/STEP_5_R
 | [`docs/EMAIL_SETUP.md`](docs/EMAIL_SETUP.md) | SMTP and local mail capture |
 | [`docs/REDIS_SETUP.md`](docs/REDIS_SETUP.md) | Upstash REST rate limiting |
 | [`docs/DATABASE.md`](docs/DATABASE.md) | Sessions, financial calculations and security boundaries |
-| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | All 22 tables and fields across revisions |
+| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | All 30 tables and fields across revisions |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Runtime, migration and scheduler requirements |
 | [`docs/ER_DIAGRAM.md`](docs/ER_DIAGRAM.md) | Mermaid relationship diagram |
 | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) | Revisions, verification, seed, backup and recovery |
 | [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) | All 15 development steps |

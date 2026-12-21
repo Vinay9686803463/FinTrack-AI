@@ -39,8 +39,8 @@ export const finance = {
     return p(`/transactions${s ? `?${s}` : ''}`)
   },
   transaction: (id) => p(`/transactions/${id}`),
-  createTransaction: (data) => send('post', '/transactions', data),
-  updateTransaction: (id, data) => send('patch', `/transactions/${id}`, data),
+  createTransaction: (data, confirmed) => send('post', `/transactions${confirmed ? '?confirm_duplicate=true' : ''}`, data),
+  updateTransaction: (id, data, confirmed) => send('patch', `/transactions/${id}${confirmed ? '?confirm_duplicate=true' : ''}`, data),
   voidTransaction: (id) => api.delete(`/transactions/${id}`, { private: true }).then((r) => r.data),
 
   transfers: (params = {}) => {

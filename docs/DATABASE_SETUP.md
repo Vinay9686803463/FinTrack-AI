@@ -41,7 +41,7 @@ socket-only PostgreSQL 18 cluster in the ignored `backend/.local-pg/`
 directory (mode 0600/0700, UTC, trust local only, external TCP disabled).
 On first creation it initializes the cluster, creates `fintrack_dev` and a
 separate `fintrack_app` runtime role, applies migrations through
-`0003_finance_management` as `fintrack_owner`, grants runtime privileges and seeds
+`0005_ledger_workflows` as `fintrack_owner`, grants runtime privileges and seeds
 default categories once. Restarts preserve the data directory and never
 re-seed or overwrite rows.
 

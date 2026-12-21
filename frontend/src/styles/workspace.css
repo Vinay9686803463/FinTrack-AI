@@ -120,7 +120,9 @@
 .report-filters { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:12px; align-items:end; }
 .filter-actions { align-self:end; }
 .report-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
-.time-canvas { height:280px; min-width:0; }
+.time-canvas { height:280px; min-width:0; container-type:inline-size; }
+/* Keep the SVG inside the current panel while ResizeObserver updates its pixel width. */
+.time-canvas .recharts-wrapper { max-width:100cqi; }
 .plot-empty, .plot-note { margin:0; color:var(--ws-muted); font-size:14px; }
 .plot-note { margin-top:12px; }
 .series-key { display:flex; flex-wrap:wrap; gap:12px 16px; margin-bottom:12px; font-size:13px; color:var(--ws-muted); }
@@ -175,13 +177,48 @@
 .lifetime { margin:0; }
 
 /* collapsed sidebar */
-.workspace.sidebar-collapsed { grid-template-columns:88px minmax(0,1fr); }
+@media (min-width:861px) { .workspace.sidebar-collapsed { grid-template-columns:88px minmax(0,1fr); } }
 .workspace.sidebar-collapsed .workspace-sidebar { padding:24px 12px; }
 .workspace.sidebar-collapsed .workspace-sidebar .brand-name,
 .workspace.sidebar-collapsed .workspace-sidebar .workspace-link span { display:none; }
 .workspace.sidebar-collapsed .workspace-sidebar .workspace-link { justify-content:center; padding:12px; }
 .workspace.sidebar-collapsed .workspace-sidebar .workspace-sidebar-top { justify-content:center; }
 .workspace-menu .sidebar-collapse { display:none; }
+.workspace-nav { gap:2px; }
+.workspace-nav .workspace-link { padding-block:10px; }
+.nav-section { color:var(--ws-muted); margin:14px 14px 2px; padding-top:12px; border-top:1px solid var(--ws-line); font-size:13px; font-weight:600; }
+.sidebar-collapsed .workspace-sidebar .nav-section { font-size:0; margin:4px; padding-top:0; }
+.workspace .bell { position:relative; display:inline-flex; flex:none; }
+.bell span,.bill-calendar strong { color:#fff; background:#235aca; font-size:12px; border-radius:16px; padding:1px 6px; }
+.bell span { position:absolute; top:0; right:-4px; }
+.workspace .notice-popover { color:var(--ws-text); background:var(--ws-surface); margin:0; inset:74px 20px auto auto; width:min(370px,calc(100vw - 40px)); max-height:70dvh; overflow-y:auto; box-shadow:0 16px 40px #0002; }
+.notice-popover:popover-open,.notice-link { display:flex; flex-direction:column; gap:12px; }
+.notice-link { gap:4px; padding-block:10px; border-bottom:1px solid var(--ws-line); color:var(--ws-text); }
+.notice-link:hover strong { color:var(--ws-link); }
+.upcoming-column { gap:6px; min-width:0; }
+.workspace summary { cursor:pointer; }
+.preference-list { padding-top:20px; }
+.workspace input[type=checkbox] { width:18px; height:18px; accent-color:var(--ws-primary); flex:none; }
+.plan-row,.plan-history { border-top:1px solid var(--ws-line); padding-block:20px 6px; gap:12px; }
+.plan-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; }
+.plan-heading h3,.plan-price strong { font-size:1.1rem; font-weight:650; }
+.plan-heading p { margin-top:4px; color:var(--ws-muted); font-size:14px; }
+.plan-price { font-variant-numeric:tabular-nums; }
+.bill-calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; text-align:center; color:var(--ws-muted); }
+.bill-calendar button { display:flex; align-items:center; justify-content:center; min-height:48px; gap:6px; color:var(--ws-text); border:1px solid var(--ws-line); border-radius:10px; cursor:pointer; }
+.bill-calendar button[aria-current] { border-color:var(--ws-link); }
+.bill-calendar button:hover,.bill-calendar button[aria-pressed=true] { background:color-mix(in srgb,var(--ws-link) 17%,transparent); }
+.tag-dot { display:inline-block; width:12px; height:12px; border-radius:4px; border:1px solid var(--ws-line); margin-right:6px; }
+.workspace .tag-choice { display:inline-flex; align-items:center; gap:6px; min-height:40px; }
+.workspace .bulk-actions { background:var(--ws-surface); padding:16px; border:1px solid var(--ws-line); border-radius:14px; }
+.workspace .import-preview { max-height:65dvh; overflow-y:auto; }
+.workspace .import-preview th { position:sticky; top:0; background:var(--ws-card); }
+@media (max-width:640px) {
+  .workspace .bell { margin-left:auto; }
+  .bill-calendar { gap:3px; font-size:13px; }
+  .bill-calendar button { flex-direction:column; gap:1px; }
+  .bill-calendar strong { font-size:11px; padding:0 4px; }
+}
 @media (max-width: 860px) { .sidebar-collapse { display:none !important; } }
 
 @media (max-width: 1180px) {

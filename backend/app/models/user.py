@@ -20,12 +20,15 @@ if TYPE_CHECKING:
         EmailVerificationToken,
         ExpensePrediction,
         GoalContribution,
+        ImportBatch,
         Notification,
+        NotificationPreference,
         PasswordResetToken,
         Receipt,
         RecurringTransaction,
         RefreshToken,
         SavingsGoal,
+        Subscription,
         SystemSetting,
         Transaction,
         TransactionTag,
@@ -94,6 +97,15 @@ class User(Timestamps, Base):
         back_populates="user", passive_deletes="all"
     )
     notifications: Mapped[list["Notification"]] = relationship(
+        back_populates="user", passive_deletes="all"
+    )
+    subscriptions: Mapped[list["Subscription"]] = relationship(
+        back_populates="user", passive_deletes="all"
+    )
+    notification_preference: Mapped["NotificationPreference | None"] = relationship(
+        back_populates="user", passive_deletes="all"
+    )
+    import_batches: Mapped[list["ImportBatch"]] = relationship(
         back_populates="user", passive_deletes="all"
     )
     receipts: Mapped[list["Receipt"]] = relationship(back_populates="user", passive_deletes="all")

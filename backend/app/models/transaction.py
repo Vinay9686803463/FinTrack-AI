@@ -6,11 +6,18 @@ from uuid import UUID
 from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, Owned, Timestamps
+from app.db.base import Base, Created, Owned, Timestamps
 from app.models.common import FLOW, METHODS, choice, owned_fk, positive
 
 if TYPE_CHECKING:
-    from app.models import Account, Category, Receipt, RecurringTransaction, User
+    from app.models import (
+        Account,
+        Category,
+        Receipt,
+        RecurringTransaction,
+        TransactionTagLink,
+        User,
+    )
 
 
 class Transaction(Owned, Timestamps, Base):
@@ -29,6 +36,9 @@ class Transaction(Owned, Timestamps, Base):
         CheckConstraint("voided_at IS NULL OR is_void", name="void_stamp"),
         choice("transaction_type", FLOW),
         choice("payment_method", METHODS),
+        choice("source", ("MANUAL", "RECURRING", "SUBSCRIPTION", "BILL", "IMPORT")),
+        Index(None, "user_id", "source", "transaction_date"),
+        Index(None, "user_id", "reference_number"),
         positive(),
         Index(None, "user_id", "transaction_date"),
         Index(None, "account_id", "transaction_date"),
@@ -39,6 +49,7 @@ class Transaction(Owned, Timestamps, Base):
     account_id: Mapped[UUID] = mapped_column()
     category_id: Mapped[UUID] = mapped_column(ForeignKey("categories.id", ondelete="RESTRICT"))
     transaction_type: Mapped[str] = mapped_column(String(10))
+    source: Mapped[str] = mapped_column(String(16), server_default="MANUAL")
     title: Mapped[str] = mapped_column(String(200))
     amount: Mapped[Decimal]
     transaction_date: Mapped[date]
@@ -52,6 +63,11 @@ class Transaction(Owned, Timestamps, Base):
     is_void: Mapped[bool] = mapped_column(server_default=false())
     voided_at: Mapped[datetime | None]
     user: Mapped["User"] = relationship(back_populates="transactions")
+    tag_links: Mapped[list["TransactionTagLink"]] = relationship(
+        back_populates="transaction",
+        foreign_keys="TransactionTagLink.transaction_id",
+        passive_deletes="all",
+    )
     account: Mapped["Account"] = relationship(
         back_populates="transactions", foreign_keys=[account_id]
     )
@@ -62,3 +78,10 @@ class Transaction(Owned, Timestamps, Base):
     receipts: Mapped[list["Receipt"]] = relationship(
         back_populates="transaction", foreign_keys="Receipt.transaction_id", passive_deletes="all"
     )
+
+
+class BulkRequest(Owned, Created, Base):
+    __tablename__ = "bulk_requests"
+    __table_args__ = (UniqueConstraint("user_id", "request_key"),)
+    request_key: Mapped[UUID]
+    digest: Mapped[str] = mapped_column(String(64))

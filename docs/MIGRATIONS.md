@@ -1,8 +1,9 @@
 # Alembic operations and recovery
 
 Run from `backend/` with `.venv` active. The current single head is
-`0003_finance_management`. The chain is
-`0001_fintrack` → `0002_auth_sessions` → `0003_finance_management`. The initial revision
+`0005_ledger_workflows`. The chain is
+`0001_fintrack` → `0002_auth_sessions` → `0003_finance_management` →
+`0004_advanced_transactions` → `0005_ledger_workflows`. The initial revision
 contains ordered PostgreSQL DDL for 22 application tables, named indexes,
 unique/check constraints, 34 foreign keys and trigger functions. The auth
 revision extends `refresh_tokens` with session-family fields and a partial
@@ -13,12 +14,48 @@ The finance revision adds nullable `accounts.description` and `credit_limit`,
 `audit_logs.entity_type` for ACCOUNT, TRANSACTION, TRANSFER and RECEIPT.
 `alembic_version` is separate bookkeeping.
 
+`0004` widens the frequency column, replaces frequency and notification checks,
+extends bills and notifications, and adds seven tables. `0005` adds bill
+series/anchors and the owned transfer destination, schedule notice offsets,
+private JSONB preview, indexed ledger source and bulk replay table. It
+backfills recurring origins, legacy paid bills, schedule currency and inactive
+status without changing ledger amounts. Neither upgrade drops a table.
+Index creation/check validation can hold locks. Schedule a quiet write window.
+
 `alembic/env.py` imports all models, renders the underlying PostgreSQL types
 for the Python bind validators, and compares live schema and metadata. The
 revisions are self-contained. API startup does not run DDL or seed. The
 explicit local launcher migrates and seeds only when creating a cluster.
 For an existing cluster, check its revision and back up before an authorized
 owner-role upgrade. Do not stamp a revision in place of applying its DDL.
+
+### Existing private cluster
+
+Stop only the FinTrack launcher. From `backend/`, use the guarded
+`app.db.local.development_db()` context with the existing mode-0700
+`.local-pg` and its initialization marker. Verify the yielded socket path,
+`current_database() = 'fintrack_dev'`, null `inet_server_addr()`, expected
+revision, role and counts before proceeding. Use local owner `fintrack_owner`
+for a mode-0600 `pg_dump -Fc` outside Git, with `-h "$PWD/.local-pg"` and
+`-d fintrack_dev`. List the archive, verify its checksum, restore into a fresh
+disposable cluster, compare the revision and rows, and review the pending DDL.
+
+For the reviewed 0003 → 0005 upgrade, bind an owner connection inside
+`engine.begin()` to `Config("alembic.ini").attributes["connection"]` and use
+`command.upgrade(config, "0005_ledger_workflows")`. Grant only the newly
+created tables to the existing runtime role:
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.recurring_occurrences, public.subscriptions, public.notification_preferences,
+  public.transaction_tags, public.transaction_tag_links, public.import_batches,
+  public.import_batch_rows, public.bulk_requests TO fintrack_app;
+```
+
+Run `command.check(config)` on the same connection and compare pre-existing
+rows, active defaults and the revision before commit. Verify application-role
+privileges and health on restart. Downgrading would discard workflow history;
+use the verified backup in an isolated recovery target instead.
 
 ## Local checks
 
@@ -62,8 +99,8 @@ Alembic prefers `DIRECT_DATABASE_URL` and uses `NullPool`. The seed command
 uses `DATABASE_URL`, inserts only the 20 expense and 10 income defaults in
 one transaction, and ignores unique conflicts. It does not update existing
 rows or create users, credentials, balances or transactions. Expected on a
-fresh installation: head `0003_finance_management`, no pending upgrade operations,
-30 defaults and 23 tables including Alembic's. A repeated seed on that same
+fresh installation: head `0005_ledger_workflows`, no pending upgrade operations,
+30 defaults and 31 tables including Alembic's. A repeated seed on that same
 state inserts zero. No remote migration or seed has been performed here.
 
 ## Future revisions

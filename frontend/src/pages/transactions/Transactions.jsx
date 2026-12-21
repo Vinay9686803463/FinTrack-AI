@@ -6,6 +6,8 @@ import { finance } from '../../services/financeService'
 import { formatMoney, todayISO } from '../../utils/money'
 import History from './History'
 import Receipts from './Receipts'
+import { EntryTags } from './Tags'
+import { useAuthStore } from '../../store/authStore'
 
 const methods = ['CASH', 'UPI', 'CREDIT_CARD', 'DEBIT_CARD', 'NET_BANKING', 'WALLET', 'OTHER']
 
@@ -16,7 +18,17 @@ function TxForm({ initial, accounts, categories, kind, close }) {
   const cats = categories.filter((c) => c.category_type === type && (c.is_active || c.id === initial.category_id))
   const withKey = useRequestKey()
   const save = useFinanceMutation(
-    (data) => initial.id ? finance.updateTransaction(initial.id, data) : finance.createTransaction(data),
+    async data => {
+      const generation = useAuthStore.getState().generation
+      const submit = confirmed => initial.id ? finance.updateTransaction(initial.id, data, confirmed) : finance.createTransaction(data, confirmed)
+      try {
+        return await submit(false)
+      } catch (error) {
+        if (generation === useAuthStore.getState().generation && error.response?.data?.error?.code === 'possible_duplicate' &&
+          confirm('A similar transaction already exists. Record this one too?')) return submit(true)
+        throw error
+      }
+    },
     initial.id ? 'Transaction updated.' : 'Transaction saved.', close,
   )
   function submit(event) {
@@ -73,7 +85,7 @@ function Details({ entry, accounts, editing, edit }) {
       <h2 className="panel-title">Transaction details</h2>
       {!entry.is_void && <div className="row">
         <button className="btn btn-secondary" disabled={editing || archived || voidTx.busy} onClick={(e) => edit(entry, e.currentTarget)}>Edit</button>
-        <button className="btn btn-danger" disabled={editing || voidTx.busy} onClick={() => {
+        <button className="btn btn-danger" disabled={editing || voidTx.busy || entry.source === 'BILL'} onClick={() => {
           if (confirm('Void this transaction? It will stay in history but no longer count in balances or totals.')) voidTx.submit(entry.id)
         }}>Void</button>
       </div>}
@@ -86,6 +98,8 @@ function Details({ entry, accounts, editing, edit }) {
       <Stat label="Status" value={entry.is_void ? 'Voided' : 'Active'} meta={entry.transaction_date} />
     </div>
     <p className="muted">{[entry.payment_method.replace('_', ' '), entry.reference_number, entry.description].filter(Boolean).join(' · ')}</p>
+    <p className="muted">Source: {entry.source}</p>
+    <EntryTags entry={entry} />
     <Receipts entry={entry} />
   </section>
 }

@@ -1,6 +1,6 @@
 # Entity relationships
 
-All 22 application tables and 34 foreign keys at `0003_finance_management`
+All 30 application tables and 56 foreign keys at `0005_ledger_workflows`
 are shown. `||` means exactly
 one, `o|` zero or one, and `o{` zero or many. A link labeled “owned” includes
 `user_id` in the foreign key to enforce matching owners.
@@ -30,6 +30,28 @@ erDiagram
     accounts ||--o{ recurring_transactions : "owned funding"
     categories ||--o{ recurring_transactions : classifies
     users ||--o{ bill_reminders : tracks
+    accounts o|--o{ bill_reminders : "owned payer"
+    accounts o|--o{ bill_reminders : "owned destination"
+    categories o|--o{ bill_reminders : classifies
+    transactions o|--o{ bill_reminders : settles
+    transfers o|--o{ bill_reminders : repays
+    users ||--o{ recurring_occurrences : owns
+    recurring_transactions ||--o{ recurring_occurrences : "owned date"
+    transactions o|--o{ recurring_occurrences : posts
+    users ||--o{ subscriptions : maintains
+    accounts o|--o{ subscriptions : "owned payment"
+    categories o|--o{ subscriptions : classifies
+    recurring_transactions o|--o{ subscriptions : "owned renewal"
+    users ||--o| notification_preferences : selects
+    users ||--o{ transaction_tags : defines
+    users ||--o{ transaction_tag_links : assigns
+    transaction_tags ||--o{ transaction_tag_links : "owned tag"
+    transactions ||--o{ transaction_tag_links : "owned entry"
+    users ||--o{ import_batches : previews
+    users ||--o{ import_batch_rows : owns
+    import_batches ||--o{ import_batch_rows : "owned row"
+    transactions o|--o{ import_batch_rows : records
+    users ||--o{ bulk_requests : submits
     users ||--o{ notifications : receives
     users ||--o{ receipts : stores
     transactions o|--o{ receipts : "owned transaction"

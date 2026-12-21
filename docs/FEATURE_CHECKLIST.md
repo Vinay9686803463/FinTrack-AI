@@ -35,7 +35,7 @@
 - [x] SMTP/Upstash mocks, Alembic preservation tests and browser accessibility checks
 - [ ] Live Google, SMTP, Upstash and Neon integration verification (credentials pending)
 
-## Step 4 financial workspace
+## Steps 4–6 financial workspace
 
 The numbered items retain their original [roadmap](DEVELOPMENT_ROADMAP.md)
 IDs. The financial workspace brings together items 6–13 and 33. See the
@@ -59,22 +59,25 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [ ] 14. Monthly budgets — Step 7
 - [ ] 15. Budget alerts — Step 7
 - [ ] 16. Savings goals — Step 7
-- [ ] 17. Recurring transactions — Step 8
-- [ ] 18. Bill reminders — Step 8
+- [x] 17. Recurring transactions — Step 6
+- [x] 18. Bill reminders — Step 6
 
 ### Analysis and reporting
 
 - [x] 19. Financial analytics — Step 5 locally verified (owner-scoped aggregates, filters, comparisons, trends, heatmap)
 - [x] 20. Interactive charts — Step 5 locally verified (Recharts visuals + accessible data tables/tooltips/legends)
-- [ ] 6A. Recurring transactions and subscription management — Step 6 (approved, in progress)
-- [ ] 6B. Bill management, reminders and notification center — Step 6 (approved, in progress)
-- [ ] 6C. CSV import/export and PDF financial reports — Step 6 (approved, in progress)
-- [ ] 6D. Transaction tags, bulk operations and advanced filters — Step 6 (approved, in progress)
-- [ ] 6E. Step 6 DB/API/frontend integration and dashboard integration — Step 6 (approved, in progress)
-- [ ] 6F. Step 6 full verification, security/performance checks and docs — Step 6 (approved, in progress)
-- [ ] 21. PDF reports — Step 10
+- [x] 21. PDF reports — Step 6
 - [ ] 22. Excel reports — Step 10
-- [ ] 23. CSV import and export — Step 10
+- [x] 23. CSV import and export — Step 6
+
+### Step 6 advanced transaction management
+
+- [x] 6A. Manual/automatic schedules, trials, subscription renewals and spending
+- [x] 6B. Bills, calendar, payment links, reminders, notification center and preferences
+- [x] 6C. CSV mapping, preview, duplicate review, history, safe exports and PDF reports
+- [x] 6D. Transaction tags, confirmed bulk operations and advanced history filters
+- [x] 6E. Database, protected APIs, responsive pages and dashboard integration
+- [ ] 6F. [Local verification, security, performance and documentation](STEP_6_REPORT.md)
 
 ### AI and machine learning
 
@@ -88,7 +91,7 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 
 ### Communication and preferences
 
-- [ ] 31. Notifications — Step 8
+- [x] 31. In-app notifications — Step 6
 - [ ] 32. Profile management (read/update API exists; dedicated screen pending)
 - [x] 33. Dark and light workspace modes — Step 4
 

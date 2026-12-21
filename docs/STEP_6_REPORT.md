@@ -1,4 +1,107 @@
-# Step 6 report — checkpoint (blocked)
+# Step 6 — Advanced Transaction Management
+
+## Phase 1 · migration repair — passed
+
+Resumed 2026-12-21 on clean `main` at `848d349` (also `origin/main`).
+The previous checkpoint below predates that inspection. `0004` is tracked.
+Completed `backend/app/models/{scheduling,import_batch,common,transaction_tag,
+transaction,recurring_transaction,bill_reminder,notification,user,__init__}.py`
+to match all 29 tables, including the two-column tag-link key, explicit index
+names, cascade rules, Decimal types and partial notification uniqueness.
+Updated `app/db/preflight.py`, `tests/{postgres,test_database}.py` to recognize
+the new revision/counts and added a populated 0003 ledger preservation test.
+Migrations 0001–0004 unchanged.
+
+`python -m tests.postgres` on disposable PostgreSQL 18.7 passed both Alembic
+checks, rollback/re-upgrade and seeding (30 then 0). `python -m pytest -q
+tests/test_database.py tests/test_security.py -k 'mappers or round_trip or
+preflight or upgrade_preserves'` passed **5** tests after fixing a missing
+mapped column declaration and the preflight revision allowlist. No remaining
+parity blocker. Next: scheduling and subscriptions, then 6B–6F. At recovery
+port 5174 was listening, port 8001 and the private DB were stopped.
+
+## Phase 2 · 6A service and API
+
+`backend/app/{schemas,services,api/v1/endpoints}/schedules.py`,
+`repositories/workflows.py`, router/dependencies and CORS: owner-verified
+schedules, all seven frequencies, multipliers, date-specific confirmation,
+failure/retry, skip, transitions, previews, history and linked subscriptions.
+`0005_ledger_workflows` adds missing workflow fields (bill series and destination,
+notice interval, import preview, indexed origin and bulk replay records), with
+model, preflight and test updates. The same 5 migration tests passed at 0005.
+`pytest -q tests/test_workflows.py`: **9 passed**, including two concurrent
+retries. Installed/pinned ReportLab 5.1.3. Next: 6B and the shared worker,
+then portability, operations, UI for every slice and full verification.
+
+## Phase 3 · 6B service and API
+
+`backend/app/{api/v1/endpoints,schemas}/bills.py`, existing notifications
+router/schema, services `bills`, `finance_service`, `reminders` and
+`app/scheduler.py`: local-date bill states, atomic payments/transfers, next
+bill generation, soft cancellation, preferences, deduplicated in-app alerts,
+bounded worker with owner locking. `pytest -q tests/test_workflows.py`:
+**12 passed**, including credit repayment, failed/duplicate payments,
+notifications and worker retries. No blocker. Next: imports/exports/PDF,
+then tags, filters, UI integration and verification.
+
+## Phase 4 · 6C service and API
+
+`schemas/portability.py`, `api/v1/endpoints/{transactions,portability}.py`,
+`services/{imports,duplicates,exports,pdf_reports}.py`, finance history and
+request size guard: bounded server-side preview, duplicate decisions, atomic
+confirmation, safe CSV, local font-embedded PDF using Step 5 snapshots.
+`pytest -q tests/test_workflows.py tests/test_step4_finance.py`: **34 passed**.
+The ledger, summaries, analytics, CSV and extracted PDF match both fixtures
+(₹27,000 / 68.00%, then ₹30,500 / 68.33%) with repeated confirmations.
+`npm ls --depth=0` passed. No blocker. Next: tag/bulk rules and UI integration.
+
+## Phase 5 · 6D service and API
+
+`services/{finance_service,tag_service}.py`, transaction/tag endpoints and
+schemas, `repositories/finance_repository.py`: scoped tag assignment and
+usage, audit, protected deletion, confirmed 100-entry bulk actions, durable
+replays, advanced history and selected exports. The same focused command
+passed **39 tests**, adding isolation/CSRF, multi-page and empty PDFs, manual
+duplicate review, bulk rollback, transfer exclusion and tag history.
+No blocker. Next: finish React integration, browser tests and verification.
+
+## Phase 6 · 6E React integration
+
+Protected routes, grouped `WorkspaceLayout`, notification bell and inbox,
+plans and calendar, `dashboard/Upcoming`, reports, CSV mapping and review,
+transaction tags, selection and URL filters. `hooks/useWorkflow.js`,
+`services/workflows.js` and shared controls use private requests, cancellation
+and the financial query cache. Added calendar aggregation and actual paid
+subscription breakdown. First `npm run lint` and `npm run build` passed.
+Next: targeted browser run before full regressions, performance and local
+database verification, final lint/tests and documentation. No blocker.
+
+## Phase 7 · 6F verification in progress
+
+`tests/test_workflows.py`, `src/test/workflows.test.jsx`, `e2e/step6.spec.js`:
+first full backend run **155 passed** before the large-ledger addition;
+initial Vitest **23 passed**. Pip, Ruff, heads/history and isolated
+`tests.postgres` passed at `0005` (30 models; 30 then 0 category inserts).
+Dedicated `npm run test:e2e -- e2e/step6.spec.js`: **3 passed in 38.6s**
+after correcting browser form validation, calendar labeling, the test
+replay headers and a history read/refetch race. 360/390/768/1024/1440
+layouts, Axe on all new routes at 360/1440, persisted theme and expiry.
+
+Private socket verified at `fintrack_dev`, PostgreSQL 18.7, `0003`, one
+existing user, 30 defaults, no financial rows. `pg_dump -Fc` mode 0600
+under `~/.local/state/fintrack/backups/`; archive list, SHA-256 sidecar and
+disposable restore checked, matching every table's count and row digest.
+After reviewing 0004–0005, upgraded transactionally to `0005_ledger_workflows`,
+preserved all 22 original application tables' records, granted DML only
+on the eight new tables to the runtime role, verified 30 active defaults,
+327 application columns and no Alembic drift.
+
+The new `test_large_workflow_budget` passed after batching audit, ledger
+and import-row writes with shared financial validation. Confirmation of
+500 rows dropped from 1,011 to 13 SQL execution calls. Next: complete browser
+regression, final checks after optimizations, live health, documentation and Git review.
+
+## Historical checkpoint (superseded)
 
 Date: 2026-12-21
 

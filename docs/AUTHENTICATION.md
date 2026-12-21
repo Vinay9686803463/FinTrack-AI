@@ -51,7 +51,7 @@ Browser                         FastAPI /api/v1                   PostgreSQL
 
 Every mutating request must send `Origin: <exact allowed origin>` and
 `X-FinTrack-CSRF: 1`. Credentialed CORS permits only the configured origins and
-GET, POST, PATCH and DELETE methods. See [API reference](API_REFERENCE.md).
+GET, POST, PUT, PATCH and DELETE methods. See [API reference](API_REFERENCE.md).
 
 ## Passwords
 

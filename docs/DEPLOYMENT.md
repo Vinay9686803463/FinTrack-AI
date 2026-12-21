@@ -1,0 +1,55 @@
+# FinTrack runtime and release requirements
+
+This is an operations reference. The [Step 6 verification](STEP_6_REPORT.md)
+uses local services and disposable test infrastructure.
+
+## Build and startup
+
+- Run the [test sequence](TESTING.md) on the release revision. Build the Vite
+  client with its public API base ending in `/api/v1`. Serve `frontend/dist`
+  with browser-history fallback, including all protected workflow paths.
+  Keep private configuration in the API environment.
+- Install `backend/requirements.txt` on Python 3.12, IANA timezone data and
+  `/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf` or
+  `/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf`. ReportLab 5.1.3
+  embeds the font locally. Verify rupee extraction and multi-page output on
+  the target image.
+- Follow the [migration runbook](MIGRATIONS.md) against the intended PostgreSQL
+  database. Use a direct owner connection for DDL, and only application roles
+  for the API and worker. Check the single head, `alembic check`, grants,
+  preserved records and 30 defaults. API startup does not perform migrations.
+- Serve `main:app` from `backend/` behind TLS. Configure exact credentialed
+  origins, secure cookies, trusted proxies, signing key, restricted database
+  access and shared rate limiting per [security](SECURITY.md). Use separate
+  local and live mail settings. Durable private receipt storage, external
+  provider verification and deployment configuration are still required.
+- Preserve `Origin`, `Authorization`, `X-FinTrack-CSRF`, `Content-Length`,
+  `Content-Disposition` and `Cache-Control` through the proxy. Permit PUT.
+  Set route-specific upload limits (CSV envelope 600 KiB, receipt files up
+  to 5 MiB plus multipart overhead). Bypass shared caches for private data.
+  Do not log request bodies, tokens, download contents or full query strings.
+
+## One-shot worker
+
+Run `python -m app.scheduler --limit 50` from `backend/` with the same runtime
+database as the API. A trusted scheduler can invoke this periodically, for
+example hourly across owner timezones. `--local` is exclusively for the
+private development socket. There is no public all-owner processing route.
+Running the command posts due automatic entries. It also sweeps expired
+previews and writes in-app reminders. Manual plans wait for confirmation.
+
+Each owner is a separate transaction. The worker skips locked owners and
+processes 1–100 due occurrences per owner per invocation. Monitor the printed
+processed/failed/reminder counts and exit status. Investigate repeated
+failures and backlogs; a retry reuses each schedule/date identity. Keep
+workers stopped during DDL or recovery and verify the head and both health
+routes before resuming. See [scheduled money](FINANCIAL_MANAGEMENT.md#scheduled-money).
+
+## Capacity and recovery
+
+CSV and PDF responses are built in memory with bounded rows; budget for
+concurrent requests and test the proxy's response/time limits. Narrow the
+date range for larger histories. Monitor latency, errors and database pool
+pressure without recording financial data. For recovery, restore the verified
+backup to an isolated database, compare balances and record counts, and
+coordinate the matching API, frontend and worker revision before cutover.

@@ -1,5 +1,7 @@
 import { ArrowLeftRight, BarChart3, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, ReceiptText, Repeat, Tag } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import NotificationBell from './NotificationBell'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
 import { QueryState } from '../common/FinanceControls'
@@ -13,12 +15,20 @@ import '../../styles/workspace.css'
 const links = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/analytics', label: 'Analytics', icon: LineChart },
-  { to: '/accounts', label: 'Accounts', icon: Wallet },
+  { to: '/accounts', label: 'Accounts', icon: Wallet, group: 'Money' },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
   { to: '/income', label: 'Income', icon: CircleDollarSign },
   { to: '/expenses', label: 'Expenses', icon: BarChart3 },
   { to: '/categories', label: 'Categories', icon: Tags },
   { to: '/transfers', label: 'Transfers', icon: ArrowLeftRight },
+  { to: '/tags', label: 'Tags', icon: Tag },
+  { to: '/recurring', label: 'Recurring', icon: Repeat, group: 'Planning' },
+  { to: '/subscriptions', label: 'Subscriptions', icon: CalendarClock },
+  { to: '/bills', label: 'Bills', icon: ReceiptText },
+  { to: '/notifications', label: 'Notifications', icon: Bell },
+  { to: '/imports', label: 'Import CSV', icon: FileSpreadsheet, group: 'Data & reports' },
+  { to: '/exports', label: 'Export CSV', icon: FileDown },
+  { to: '/reports', label: 'Reports', icon: FileText },
 ]
 
 export default function WorkspaceLayout() {
@@ -66,11 +76,14 @@ export default function WorkspaceLayout() {
 
   const nav = (
     <nav className="workspace-nav" aria-label="Workspace">
-      {links.map(({ to, label, icon: Icon, end }) => (
-        <NavLink key={to} to={to} end={end} className={({ isActive }) => `workspace-link${isActive ? ' active' : ''}`} onClick={() => menu.current.close()}>
+      {links.map(({ to, label, icon: Icon, end, group }) => (
+        <Fragment key={to}>
+        {group && <p className="nav-section">{group}</p>}
+        <NavLink aria-label={label} title={label} to={to} end={end} className={({ isActive }) => `workspace-link${isActive ? ' active' : ''}`} onClick={() => menu.current.close()}>
           <Icon size={18} aria-hidden="true" />
           <span>{label}</span>
         </NavLink>
+        </Fragment>
       ))}
     </nav>
   )
@@ -87,11 +100,11 @@ export default function WorkspaceLayout() {
           {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
           <span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
         </button>
-        <button className="workspace-link" type="button" disabled={!theme || toggleTheme.busy} onClick={() => toggleTheme.submit()}>
+        <button className="workspace-link" aria-label={light ? 'Dark mode' : 'Light mode'} type="button" disabled={!theme || toggleTheme.busy} onClick={() => toggleTheme.submit()}>
           {light ? <Moon size={18} /> : <Sun size={18} />}
           <span>{light ? 'Dark mode' : 'Light mode'}</span>
         </button>
-        <button className="workspace-link" type="button" disabled={leaving} onClick={logout}>
+        <button className="workspace-link" aria-label="Sign out" type="button" disabled={leaving} onClick={logout}>
           <LogOut size={18} aria-hidden="true" />
           <span>Sign out</span>
         </button>
@@ -117,6 +130,7 @@ export default function WorkspaceLayout() {
             <span className="workspace-user-dot" aria-hidden="true" />
             <span className="workspace-user-name">{user?.email}</span>
           </div>
+          <NotificationBell />
         </header>
         <main id="main" tabIndex={-1} className="workspace-content" ref={main}>
           <QueryState query={settings} label="preferences" />

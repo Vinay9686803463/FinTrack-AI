@@ -2,6 +2,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from fastapi import Request, Response
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
 from app.core.exceptions import unexpected_error
@@ -14,7 +15,19 @@ async def log_request(request: Request, call_next: RequestResponseEndpoint) -> R
     status = 500
     try:
         try:
-            response = await call_next(request)
+            if (
+                request.method == "POST"
+                and request.url.path.rstrip("/") == "/api/v1/imports/preview"
+                and (
+                    not request.headers.get("content-length", "").isdigit()
+                    or int(request.headers["content-length"]) > 600 * 1024
+                )
+            ):
+                response = JSONResponse(
+                    {"error": {"message": "Use a CSV up to 512 KiB."}}, status_code=413
+                )
+            else:
+                response = await call_next(request)
         except Exception as exc:
             response = unexpected_error(request, exc)
         status = response.status_code

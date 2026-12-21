@@ -80,7 +80,7 @@ export default function Transfers() {
         columns={['Date', 'From', 'To', 'Amount', 'Reference', 'Actions']} cells={(t) => [
           <Link className="text-link" to={`/transfers/${t.id}`}>{t.transfer_date}</Link>,
           t.source_account_name, t.destination_account_name, formatMoney(t.amount, t.currency), t.reference_number || '—',
-          t.is_reversal ? 'Reversal' : t.reversed ? 'Reversed' :
+          t.idempotency_key?.startsWith('bill:') ? 'Bill payment' : t.is_reversal ? 'Reversal' : t.reversed ? 'Reversed' :
             <button className="btn btn-secondary" disabled={reverse.busy} onClick={() => {
               if (confirm('Create a reversal transfer? This moves the same amount in the opposite direction.')) reverse.submit(t.id)
             }}>Reverse</button>,

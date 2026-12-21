@@ -2,7 +2,8 @@
 
 ## Scope
 
-Step 4 adds authenticated personal financial management: accounts, categories, income/expense transactions, transfers, receipts, and financial summaries.
+Verified users can manage the ledger, review analytics, schedule payments,
+classify and import entries, and download statements.
 
 ## Protected browser routes
 
@@ -15,6 +16,11 @@ Step 4 adds authenticated personal financial management: accounts, categories, i
 | `/income`, `/expenses` | Type-specific histories and entry forms. |
 | `/categories` | Filter by type; manage custom categories alongside protected defaults. |
 | `/transfers`, `/transfers/:id` | Create, page through, inspect or reverse transfers. |
+| `/recurring`, `/subscriptions` | Schedule income/expenses, manage trials, preview dates and review actual payments. |
+| `/bills` | Dated list and calendar, reminders, payments and cancellation. |
+| `/notifications` | Filter reminders, edit preferences, mark read/unread or dismiss. |
+| `/tags` | Define colors and names, view usage, archive, restore or delete unused tags. |
+| `/imports`, `/exports`, `/reports` | Preview CSV, review duplicates, see import history, download CSV or PDF. |
 
 Dashboard shortcuts open the inline account or transaction form with `?new=1`.
 The sidebar becomes a keyboard-accessible menu on narrow screens. Dark/light
@@ -45,6 +51,13 @@ writes refresh related pages. Logout and session expiry clear the cache.
 - History includes transfers and groups date-sorted results by month. Search,
   type, account, category, amount and inclusive date filters, sort, counts,
   currency totals and pagination run on the server. A transfer links to its own details.
+- Filter by tag, source and void state or export the filtered result. Use an
+  entry's detail screen to assign multiple tags. Archived tags remain on old
+  entries; remove them there or in bulk. Usage includes retained void history.
+- Select income/expense rows for a CSV, or confirm a category change, tag
+  addition/removal or void. Updates apply together, up to 100. A category must
+  match every entry. Voids remain exportable. A payment linked to a paid bill
+  cannot be voided or reversed separately.
 
 ## Categories
 
@@ -72,6 +85,61 @@ writes refresh related pages. Logout and session expiry clear the cache.
   owner-scoped upload/list/preview/download/delete. See [file restrictions](RECEIPT_STORAGE.md).
 - Local ignored storage in development; not durable for serverless production.
 
+## Scheduled money
+
+Choose an active account and a matching category. Set a starting date, a
+frequency and, for standalone schedules, the number of cycles per occurrence.
+**Dates & history** shows upcoming dates and prior outcomes. A pause retains
+the next date; resuming can leave overdue items. **Skip next** records a skip
+without changing balances. Cancellation stops future processing and retains
+history. Set an inclusive end date to finish a schedule automatically.
+
+Manual schedules wait for **Process now** or **Record payment**. For automatic
+schedules, run this one-shot command from `backend/` with the private
+development launcher running:
+
+```bash
+.venv/bin/python -m app.scheduler --local --limit 50
+```
+
+This posts real ledger entries for eligible verified users. It also clears
+expired previews and checks in-app reminders. It is independent of web requests.
+The limit is **per owner**, defaults to 50 and accepts 1–100. Owners are
+read in pages of 100; locked owners wait for the next invocation. The worker
+rotates through due schedules, retrying a failed date at most once per run.
+Correct the cause (for example, insufficient funds or an archived account)
+and retry the same date. Repeated successful requests return the same entry.
+For a configured runtime, omit `--local`; see [deployment](DEPLOYMENT.md).
+
+Subscriptions use the same occurrence history and posting mode. Trials show
+their expiry; the first renewal cannot precede it. **Payments to date** shows
+posted expenses, separate from cost equivalents. Bills use **Pay bill**:
+an expense posts on the owner's local payment date, while a transfer or credit
+card repayment moves funds to another account of the same currency. Paying a
+recurring bill creates the next unpaid bill. Cancellation preserves past rows.
+
+Reminder offsets are days before the due date (`0` means the day itself).
+Leave a bill's list blank to disable notices. **Check reminders** refreshes
+the current user's inbox without posting payments. Read state and dismissal
+persist; checking again does not recreate an already delivered reminder.
+
+## Reviewing and moving data
+
+Download the CSV template and use positive decimal amounts, ISO dates,
+INCOME/EXPENSE, an existing account and the appropriate category. Map bank
+headers and unfamiliar names, update the preview, then review each flagged row.
+Exact external references cannot post again. A possible match compares the
+account, date, amount, currency, type and normalized description (or title).
+Choose import or skip explicitly. Correct invalid rows in the source file and
+preview again, or skip them. Confirmation uses the posted row order for funds
+checks and commits once. Download the review CSV for error details.
+
+Choose **Export CSV** for a dataset, or export from filtered transaction history.
+Transfers are included in combined history but cannot be imported as income or
+expenses. **Reports** produces private PDF statements using the same period and
+currency rules as Analytics. Choose a smaller window when a download exceeds its
+[limits](API_REFERENCE.md#csv-and-pdf).
+
 ## API
 
-See `docs/API_REFERENCE.md` and OpenAPI (`/docs`) for contracts. Main groups: `/accounts`, `/categories`, `/transactions`, `/transfers`, receipts, `/finance/*`.
+See the [API reference](API_REFERENCE.md) and OpenAPI (`/docs`) for contracts.

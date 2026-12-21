@@ -6,6 +6,7 @@ import { Lifetime, Observations, ReportState, Summary } from '../../components/a
 import { MainPlots } from '../../components/analytics/Charts'
 import { RecordTable } from '../../components/common/FinanceControls'
 import { formatMoney } from '../../utils/money'
+import Upcoming from './Upcoming'
 
 function SpendingPanel({ data }) {
   const [group, setGroup] = useState('category')
@@ -65,6 +66,7 @@ export default function Dashboard() {
 
       <Observations data={data} />
       <MainPlots data={data} />
+      <Upcoming currency={data.window.currency} />
 
       <div className="report-pair">
         <section className="panel">

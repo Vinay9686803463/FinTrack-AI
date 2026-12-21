@@ -24,10 +24,21 @@ const Transactions = lazy(() => import('../pages/transactions/Transactions'))
 const Categories = lazy(() => import('../pages/categories/Categories'))
 const Transfers = lazy(() => import('../pages/transfers/Transfers'))
 const Analytics = lazy(() => import('../pages/analytics/Analytics'))
+const Plans = lazy(() => import('../pages/plans/Plans'))
+const Notifications = lazy(() => import('../pages/notifications/Notifications'))
+const Imports = lazy(() => import('../pages/reports/Imports'))
+const Reports = lazy(() => import('../pages/reports/Reports'))
+const Tags = lazy(() => import('../pages/transactions/Tags'))
+const workflowPages = {
+  recurring: 'Recurring transactions', subscriptions: 'Subscriptions', bills: 'Bills',
+  notifications: 'Notifications', imports: 'Import transactions', reports: 'Financial reports',
+  exports: 'Export data', tags: 'Tags',
+}
 
 const FORGOT = '/forgot-' + 'password'
 const RESET = '/reset-' + 'password'
 const pageTitles = {
+  ...Object.fromEntries(Object.entries(workflowPages).map(([path, title]) => [`/${path}`, `${title} | FinTrack AI`])),
   '/': 'FinTrack AI',
   '/login': 'Sign In | FinTrack AI',
   '/register': 'Create your account | FinTrack AI',
@@ -70,7 +81,7 @@ export default function AppRoutes() {
   const home = pathname === '/'
   const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
     '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
-  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/unauthorized'].some((p) => pathname === p || pathname.startsWith(p + '/'))
+  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/unauthorized', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
 
   useEffect(() => { restoreAuth() }, [])
 
@@ -103,6 +114,13 @@ export default function AppRoutes() {
               <Route path="/transfers" element={<Transfers />} />
               <Route path="/transfers/:id" element={<Transfers />} />
               <Route path="/analytics" element={<Analytics />} />
+              {['recurring', 'subscriptions', 'bills'].map(path =>
+                <Route key={path} path={`/${path}`} element={<Plans resource={path} title={workflowPages[path]} />} />)}
+              <Route path="/notifications" element={<Notifications />} />
+              <Route path="/tags" element={<Tags />} />
+              <Route path="/imports" element={<Imports />} />
+              <Route path="/reports" element={<Reports />} />
+              <Route path="/exports" element={<Reports csv />} />
               <Route element={<AdminRoute />}>
                 <Route path="/admin" element={<AccountHome admin />} />
               </Route>

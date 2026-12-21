@@ -59,6 +59,10 @@ def get_verified_user(user: Annotated[User, Depends(get_current_active_user)]) -
 Verified = Annotated[User, Depends(get_verified_user)]
 
 
+def workflow_limit(request: Request, user: Verified):
+    request.app.state.limiter.take("workflows", str(user.id), 240, 60)
+
+
 def require_admin(user: Verified) -> User:
     if user.role != "ADMIN":
         raise HTTPException(403, "Administrator role required.")

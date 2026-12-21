@@ -4,11 +4,14 @@ from app.api.v1.endpoints import (
     accounts,
     analytics,
     auth,
+    bills,
     categories,
     finance,
     health,
     notifications,
+    portability,
     receipts,
+    schedules,
     tags,
     transactions,
     transfers,
@@ -28,3 +31,7 @@ router.include_router(finance.router)
 router.include_router(analytics.router)
 router.include_router(tags.router)
 router.include_router(notifications.router)
+router.include_router(schedules.router)
+router.include_router(bills.router)
+router.include_router(portability.router)
+router.include_router(portability.downloads)

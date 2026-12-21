@@ -1,17 +1,19 @@
-# PostgreSQL schema · `0003_finance_management` (head)
+# PostgreSQL schema · `0005_ledger_workflows` (head)
 
 The [initial revision](../backend/alembic/versions/0001_fintrack_initial_schema.py)
 creates 22 application tables plus Alembic's own `alembic_version` table. The
 [auth revision](../backend/alembic/versions/0002_auth_sessions.py) extends
 `refresh_tokens` in place. The [finance revision](../backend/alembic/versions/0003_finance_management.py)
-adds five columns and updates checks. The head has 224 application columns and
-34 foreign keys across the same 22 tables. See the [relationships](ER_DIAGRAM.md) and
+adds five columns and updates checks. [0004](../backend/alembic/versions/0004_advanced_transactions.py)
+and [0005](../backend/alembic/versions/0005_ledger_workflows.py) extend the ledger.
+Head has 327 application columns and 56 foreign keys across 30 tables.
+See the [relationships](ER_DIAGRAM.md) and
 [financial rules](DATABASE.md).
 
-**Notation:** all tables have `id UUID PRIMARY KEY` (Python UUIDv4 or
+**Notation:** all tables except `transaction_tag_links` have `id UUID PRIMARY KEY` (Python UUIDv4 or
 `gen_random_uuid()` on the server). `T` adds `created_at TIMESTAMPTZ` and
-`updated_at TIMESTAMPTZ`, both defaulting to `now()`; an update trigger
-refreshes `updated_at`. `C` adds only `created_at TIMESTAMPTZ`. `?` means
+`updated_at TIMESTAMPTZ`, both defaulting to `now()`; triggers or ORM updates
+refresh `updated_at`. `C` adds only `created_at TIMESTAMPTZ`. `?` means
 nullable. `V(n)` is `VARCHAR(n)`, `V` is unbounded `VARCHAR`, `TS` is
 `TIMESTAMPTZ`, `M` is `NUMERIC(19,2)`, `B` is `BOOLEAN`, `S` is `SMALLINT`.
 Every `user_id` references `users.id`. Names use `pk_`, `fk_`, `ck_`,
@@ -75,6 +77,8 @@ Names must be nonblank. Owner and type are immutable.
 `merchant_name V(200)?`, `reference_number V(128)?`,
 `recurring_transaction_id UUID?`, `recurring_occurrence_date DATE?`,
 `idempotency_key V(128)?`, `is_void B` (default false), `voided_at TS?`.
+`source V(16)` is MANUAL, RECURRING, SUBSCRIPTION, IMPORT or BILL.
+Indexes cover owner/source/date and owner/reference.
 The check requires a void flag if a timestamp is present. API voiding sets both
 and retains the transaction, including its receipt references.
 Positive amount. Owned account and optional owned recurring schedule.
@@ -109,10 +113,13 @@ and goal. Index `(user_id,goal_id,account_id)`.
 
 **13. `recurring_transactions` · T** — `user_id UUID`, `account_id UUID`,
 `category_id UUID`, `title V(200)`, `amount M`, `transaction_type V(10)`,
-`payment_method V(20)`, `frequency V(10)`, `start_date DATE`, `end_date DATE?`,
+`payment_method V(20)`, `frequency V(12)`, `start_date DATE`, `end_date DATE?`,
 `next_execution_date DATE?`, `last_execution_date DATE?`, `is_active B`.
+Also `description TEXT?`, `currency V(3)`, `interval_count S`, `mode V(10)`,
+`status V(12)`, `timezone V(64)`, `reminder_days_before S`. MANUAL or
+AUTOMATIC; ACTIVE, PAUSED, COMPLETED or CANCELLED.
 Positive amount, owned account, correctly scoped category and matching type.
-DAILY, WEEKLY, MONTHLY or YEARLY. Execution and end dates cannot precede
+DAILY, WEEKLY, BIWEEKLY, MONTHLY, QUARTERLY, HALF_YEARLY or YEARLY. Execution and end dates cannot precede
 start. Active schedules need a next execution date. Indexed by next execution
 and active status. Unique `(user_id,id)` supports occurrence references.
 
@@ -125,11 +132,20 @@ UPI, CREDIT_CARD, DEBIT_CARD, NET_BANKING, WALLET or OTHER (default).
 `due_date DATE`, `reminder_days_before S`, `is_paid B`, `paid_at TS?`,
 `notes V?`. Positive amount. Nonnegative notice, default three days.
 Paid iff timestamp set. Indexes on owner/due date and due date/paid status.
+Step 6 adds `provider V(120)?`, `currency V(3)`, `account_id UUID?`,
+`category_id UUID?`, `status V(12)`, `frequency V(12)?`, `next_due_date DATE?`,
+`payment_transaction_id UUID?`, `payment_transfer_id UUID?`, `reminder_days V(40)`,
+`bill_type V(16)`, `destination_account_id UUID?`, `anchor_date DATE?`,
+`series_id UUID?`. At most one payment link. Unique owner/series/due date.
+The service derives open status from the local date.
 
 **15. `notifications` · C** — `user_id UUID`, `title V(200)`, `message V`,
 `notification_type V(32)`, `is_read B`, `read_at TS?`. Read iff timestamp set.
 Types: BUDGET_ALERT, BILL_REMINDER, GOAL_ACHIEVEMENT, RECURRING_TRANSACTION,
-UNUSUAL_SPENDING, MONTHLY_REPORT, SYSTEM. Owner/read/created index.
+UNUSUAL_SPENDING, MONTHLY_REPORT, SYSTEM, SUBSCRIPTION_RENEWAL, RECURRING_FAILED,
+IMPORT_COMPLETED. Owner/read/created index. `action_url V(300)?`, `entity_type
+V(40)?`, `entity_id UUID?`, `dedupe_key V(200)?`, `dismissed_at TS?`. The partial
+unique owner/dedupe index includes dismissed records with a non-null key.
 
 **16. `receipts` · T** — `user_id UUID`, `transaction_id UUID?`,
 `storage_key V(512)`, `original_filename V(255)`, `content_type V(100)`,
@@ -178,3 +194,44 @@ If specified, the editor must be an active admin.
 Actor and editor links to users use `SET NULL` on deletion. All references
 not explicitly described as `CASCADE` or `SET NULL` use `RESTRICT`. Composite
 foreign keys always include the child's `user_id` and the linked resource ID.
+
+## Workflow tables
+
+All eight rows below include `user_id UUID`. Revisions 0004's new tables
+use owner cascade and application-generated UUIDs except the link key.
+
+**23. `recurring_occurrences` · T** — `recurring_transaction_id UUID`,
+`scheduled_date DATE`, `status V(12)`, `transaction_id UUID?`,
+`error_message TEXT?`, `processed_at TS?`. One row per schedule/date;
+PENDING, PROCESSED, FAILED or SKIPPED. Owner/status/date and schedule/date indexes.
+
+**24. `subscriptions` · T** — `name V(120)`, `provider V(120)?`,
+`amount NUMERIC(14,2)`, `currency V(3)`, `billing_cycle V(12)`,
+`account_id UUID?`, `category_id UUID?`, `start_date DATE`,
+`next_renewal_date DATE?`, `trial_end_date DATE?`, `cancellation_date DATE?`,
+`reminder_days_before S`, `status V(12)`, `notes TEXT?`,
+`linked_recurring_transaction_id UUID?`. Indexed by owner/status/renewal and
+owner/schedule. The linked schedule owns the posting mode and occurrence key.
+
+**25. `notification_preferences` · T** — unique owner, `in_app_enabled B`,
+`bill_reminders_enabled B`, `subscription_reminders_enabled B`,
+`recurring_reminders_enabled B`, all default true.
+
+**26. `transaction_tags` · T** — `name V(60)`, `color V(7)?`, `is_archived B`;
+unique owner/name and owner/id. The API checks case-insensitive names.
+
+**27. `transaction_tag_links` · C** — primary key `(transaction_id UUID, tag_id UUID)`,
+two owner-matched cascading foreign keys, tag and owner/transaction indexes.
+
+**28. `import_batches` · T** — `file_name V(255)`, `file_checksum V(64)`,
+`status V(20)`, integer `total_rows`, `imported_rows`, `duplicate_rows`,
+`failed_rows`, `summary TEXT?`, `preview JSONB?`. PREVIEWED, CONFIRMED or FAILED.
+Indexed by owner/time and owner/checksum. Preview is cleared on confirmation or expiry sweep.
+
+**29. `import_batch_rows` · C** — `batch_id UUID`, `row_number INTEGER`,
+`fingerprint V(128)?`, `external_reference V(120)?`, `status V(20)`,
+`error_message TEXT?`, `transaction_id UUID?`. Unique batch/row; owner/fingerprint
+index. Outcomes: IMPORTED, DUPLICATE, FAILED, SKIPPED.
+
+**30. `bulk_requests` · C** — `request_key UUID`, `digest V(64)`;
+owner/key unique. Records only committed request identities.

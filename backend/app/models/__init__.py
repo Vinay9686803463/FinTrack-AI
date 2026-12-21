@@ -11,14 +11,16 @@ from app.models.category import Category
 from app.models.email_verification_token import EmailVerificationToken
 from app.models.expense_prediction import ExpensePrediction
 from app.models.goal_contribution import GoalContribution
+from app.models.import_batch import ImportBatch, ImportBatchRow
 from app.models.notification import Notification
 from app.models.password_reset_token import PasswordResetToken
 from app.models.receipt import Receipt
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.refresh_token import RefreshToken
 from app.models.savings_goal import SavingsGoal
+from app.models.scheduling import NotificationPreference, RecurringOccurrence, Subscription
 from app.models.system_setting import SystemSetting
-from app.models.transaction import Transaction
+from app.models.transaction import BulkRequest, Transaction
 from app.models.transaction_tag import TransactionTag, TransactionTagLink
 from app.models.transfer import Transfer
 from app.models.user import User
@@ -32,10 +34,16 @@ __all__ = [
     "AuditLog",
     "BillReminder",
     "Budget",
+    "BulkRequest",
     "Category",
     "EmailVerificationToken",
     "ExpensePrediction",
     "GoalContribution",
+    "ImportBatch",
+    "ImportBatchRow",
+    "NotificationPreference",
+    "RecurringOccurrence",
+    "Subscription",
     "Notification",
     "PasswordResetToken",
     "Receipt",

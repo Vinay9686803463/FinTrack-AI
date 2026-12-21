@@ -19,8 +19,11 @@ and the financial workspace use a local development secret and a private local
 PostgreSQL cluster; external Google, SMTP, Upstash and Neon credentials remain
 optional until live verification. Full database tests require local PostgreSQL
 15+ server tools. See [database setup](DATABASE_SETUP.md) for isolation and
-Neon instructions. The Step 4 workspace expects `0003_finance_management`.
-Install current backend requirements for Pillow and pypdf; local receipt
+Neon instructions. The Step 6 workspace expects `0005_ledger_workflows`.
+Use [migrations](MIGRATIONS.md) for existing databases. Install the pinned
+backend requirements including ReportLab 5.1.3, Pillow and pypdf, and install
+`fonts-dejavu-core` or `fonts-noto-core` on Linux for embedded PDF glyphs.
+Local receipt
 storage uses a private directory as described in [receipt storage](RECEIPT_STORAGE.md).
 
 ## First installation
@@ -147,6 +150,9 @@ other projects.
 
 ## Verification
 
+The trusted [scheduler](FINANCIAL_MANAGEMENT.md#scheduled-money) is a separate
+one-shot process. Run its processing tests only against disposable data.
+
 From `backend/` with the environment activated:
 
 ```bash
@@ -166,17 +172,19 @@ API tests use an in-process HTTPX ASGI transport, independent of a running serve
 From `frontend/`:
 
 ```bash
+npm ls --depth=0
 npm run lint
 npm test
 npm run build
-npm run test:e2e -- e2e/finance.spec.js
+npm run test:e2e -- e2e/step6.spec.js
 npm run test:e2e
 ```
 
 Browser tests provision their own temporary PostgreSQL cluster, seed all 30
 defaults, capture mail and receipts in separate temporary directories and
 serve Vite on port 5184 with an ephemeral API port. The first E2E command
-runs finance only; the second includes auth and finance.
+runs Step 6 only; the second includes auth, finance, analytics and Step 6.
+See [testing](TESTING.md) and [deployment prerequisites](DEPLOYMENT.md).
 For a production asset check, stop the FinTrack development frontend first,
 then run `npm run preview` on the same port.
 

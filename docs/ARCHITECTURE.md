@@ -83,7 +83,8 @@ application does not start workers, run migrations or contact providers.
 | `app/schemas`, `app/core` | Public Pydantic contracts, settings, Argon2id/JWT helpers, rate limiting, logging and exception redaction. |
 | `app/middleware` | Request IDs, security headers, method, route template, status, elapsed time and redacted 500s. |
 | `app/db`, `alembic/` | Lazy SQLAlchemy sessions, local cluster launcher, seed, admin promotion, preflight and versioned schema. |
-| `app/models`, `repositories`, `services` | 22 typed mappings, locked token writes, audit events, ownership-scoped reads, Decimal calculations, transfers and mail/Google adapters. |
+| `app/models`, `repositories`, `services` | 30 typed mappings, locked writes, audit events, ownership-scoped reads, Decimal calculations, workflows, transfers and mail/Google adapters. |
+| `app/scheduler.py` | Explicit trusted worker, separate from ASGI processes. Locks each eligible owner; no public all-user trigger. |
 | `app/ai`, `ml`, `tasks`, `utils` | Reserved for consent-aware integrations, local models, scheduled work and shared helpers. |
 
 ### Contract and operations
@@ -102,7 +103,7 @@ the machine-readable contract is at `/openapi.json`.
 - Pydantic Settings reads backend-only configuration. Optional integrations
   have no required credentials during initialization. Represent secrets with
   `SecretStr`; never serialize settings to the browser.
-- The CORS allowlist is explicit, credentialed and limited to GET, POST, PATCH
+- The CORS allowlist is explicit, credentialed and limited to GET, POST, PUT, PATCH
   and DELETE. The default development origins are `http://localhost:5174` and
   `http://127.0.0.1:5174`. Mutations additionally require an exact `Origin` and
   `X-FinTrack-CSRF: 1`; CORS does not grant resource access.
@@ -122,8 +123,8 @@ the machine-readable contract is at `/openapi.json`.
 ## Financial data decisions
 
 The [database architecture](DATABASE.md) describes current enforcement and
-the [field dictionary](DATABASE_SCHEMA.md) documents the three revisions through
-`0003_finance_management`. Identity
+the [field dictionary](DATABASE_SCHEMA.md) documents the five revisions through
+`0005_ledger_workflows`. Identity
 is now supplied by verified sessions rather than an arbitrary payload. Rules
 concerning reports, automation and external processing also apply to future
 steps; see [authentication](AUTHENTICATION.md) and [security](SECURITY.md).
@@ -140,6 +141,29 @@ steps; see [authentication](AUTHENTICATION.md) and [security](SECURITY.md).
 | Idempotent recurrence | Derive a stable occurrence key from the owner, schedule and intended due occurrence. Enforce a unique constraint and record the occurrence and ledger entry in a single transaction. Retries and concurrent runs must not create duplicates. |
 | Admin privacy | Never expose private transactions to platform admins, even via search, logs, announcements, diagnostics, reports or exports. Provide only operational metadata and privacy-preserving aggregate analytics. |
 | AI consent | Never send financial data, receipts or derived details to external AI services without appropriate informed user consent for that purpose. Minimize and redact inputs, support withdrawal, and check consent again when running queued work. |
+
+### Transaction workflows
+
+`WorkspaceLayout` loads the private navigation and inbox. Lazy routes use the
+same owner-keyed TanStack Query cache as the ledger. `useWorkflow` passes the
+query abort signal to Axios. After a successful write, `useFinanceMutation`
+cancels stale reads before refreshing active owner queries. Logout clears the
+cache. The local generation guard also covers downloads and duplicate prompts.
+
+The plan, subscription and bill services validate account currency and category
+scope before storing a plan and again before payment. They call the ledger
+services inside the caller's transaction. `app.scheduler` reuses those paths;
+an occurrence savepoint separates expected financial failures from the
+failure record. `reminders` writes batches using PostgreSQL conflict handling.
+No dashboard read creates a payment. The dashboard reads `/upcoming` and
+`/subscriptions/summary` separately from Step 5 actuals.
+
+`imports` parses the bounded upload and stores normalized drafts in a private
+preview. Confirmation locks the batch and owner, checks duplicates again,
+then uses the finance service's shared validation, locked opening balances,
+file-order deltas and batched ledger/audit inserts. No raw files or report
+artifacts are served from static storage. Downloads use a repeatable-read
+snapshot; CSV calls the filtered activity query and PDF also uses `Report`.
 
 Psycopg 3 and Alembic are ready for Neon; remote setup is pending. Argon2id,
 PyJWT, Upstash REST, SMTP and Google's authorization-code flow are implemented

@@ -8,7 +8,11 @@ export default function App() {
       <AppRoutes />
       <Toaster
         position="bottom-center"
-        toastOptions={{ style: { background: '#111827', color: '#f8fafc' } }}
+        toastOptions={{
+          removeDelay: 0,
+          // Keep live text at full contrast until removal, including in light mode.
+          style: { background: '#111827', color: '#f8fafc', animation: 'none' },
+        }}
       />
     </ErrorBoundary>
   )

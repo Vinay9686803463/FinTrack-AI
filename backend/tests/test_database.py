@@ -96,7 +96,16 @@ def test_reject_same_application_or_migration_database():
 
 def test_mappers_and_relationships():
     configure_mappers()
-    assert len(Base.registry.mappers) == len(Base.metadata.tables) == 22
+    assert len(Base.registry.mappers) == len(Base.metadata.tables) == 30
+    assert {
+        "subscriptions",
+        "recurring_occurrences",
+        "notification_preferences",
+        "import_batches",
+        "import_batch_rows",
+        "transaction_tags",
+        "transaction_tag_links",
+    } <= Base.metadata.tables.keys()
     for mapper in Base.registry.mappers:
         assert mapper.primary_key[0].type.python_type is UUID
         for relation in mapper.relationships:
@@ -111,7 +120,7 @@ def test_round_trip_migration(pg_server):
         engine = create_engine(url, poolclass=NullPool)
         with engine.connect() as conn:
             config = alembic_config(conn)
-            assert ScriptDirectory.from_config(config).get_heads() == ["0003_finance_management"]
+            assert ScriptDirectory.from_config(config).get_heads() == ["0005_ledger_workflows"]
             for attempt in range(2):
                 command.upgrade(config, "head")
                 command.check(config)
@@ -120,7 +129,7 @@ def test_round_trip_migration(pg_server):
                 }
                 assert (
                     conn.scalar(text("SELECT version_num FROM alembic_version"))
-                    == "0003_finance_management"
+                    == "0005_ledger_workflows"
                 )
                 conn.commit()
                 if not attempt:
@@ -138,10 +147,42 @@ def test_round_trip_migration(pg_server):
                     conn.commit()
 
 
+def test_upgrade_preserves_existing_ledger(pg_server):
+    with (
+        postgres.fresh_database(pg_server) as url,
+        create_engine(url, poolclass=NullPool).connect() as conn,
+    ):
+        config = alembic_config(conn)
+        command.upgrade(config, "0003_finance_management")
+        conn.execute(
+            text("""
+          WITH u AS (INSERT INTO users(email,full_name)
+                     VALUES ('ledger@example.test','Ledger') RETURNING id),
+          a AS (INSERT INTO accounts(user_id,name,account_type,opening_balance)
+                SELECT id,'Bank','BANK',450.10 FROM u RETURNING id,user_id),
+          c AS (INSERT INTO categories(user_id,name,category_type)
+                SELECT id,'Salary','INCOME' FROM u RETURNING id)
+          INSERT INTO transactions(user_id,account_id,category_id,title,
+                                   transaction_type,amount,transaction_date)
+          SELECT a.user_id,a.id,c.id,'Pay','INCOME',123.45,current_date FROM a,c
+        """)
+        )
+        ledger = text(
+            "SELECT u.id,a.id,a.opening_balance,t.id,t.amount,t.category_id "
+            "FROM users u JOIN accounts a ON u.id=a.user_id "
+            "JOIN transactions t ON t.account_id=a.id"
+        )
+        before = conn.execute(ledger).one()
+        conn.commit()
+        command.upgrade(config, "head")
+        command.check(config)
+        assert conn.execute(ledger).one() == before
+
+
 def test_preflight_and_session_rollback(engine):
     settings = local_settings(database_url=engine.url.render_as_string(hide_password=False))
     version, tables, revision = inspect_database(engine.url, engine.url.database, settings)
-    assert int(version) >= 150000 and tables == 23 and revision == "0003_finance_management"
+    assert int(version) >= 150000 and tables == 31 and revision == "0005_ledger_workflows"
     database = Database(settings)
     with pytest.raises(RuntimeError), database.session() as session:
         session.add(User(email="rollback@example.test", full_name="Rollback"))
