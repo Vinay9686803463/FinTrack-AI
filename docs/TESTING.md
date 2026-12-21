@@ -45,7 +45,7 @@ through HTTPX. Output includes elapsed time, response bytes and SQLAlchemy
 Assertions cover result sizes, query budgets, oversize rejection, batch count
 and final balance. Wall time includes validation and serialization, excludes
 fixture generation and network latency and varies by host. See the
-[Step 6 measurements](STEP_6_REPORT.md#performance).
+[Step 6 measurements](STEP_6_REPORT.md#17-performance-measurements).
 
 ## Frontend and browser
 

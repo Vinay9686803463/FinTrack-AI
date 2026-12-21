@@ -1,183 +1,353 @@
-# Step 6 — Advanced Transaction Management
+# Step 6 — Advanced Transaction Management: final local verification
 
-## Phase 1 · migration repair — passed
+This report supersedes the earlier in-progress Phase 7 and historical blocked
+checkpoint in this file. Those entries described an intermediate repository
+state and are not the current result. The current result is recorded below.
 
-Resumed 2026-12-21 on clean `main` at `848d349` (also `origin/main`).
-The previous checkpoint below predates that inspection. `0004` is tracked.
-Completed `backend/app/models/{scheduling,import_batch,common,transaction_tag,
-transaction,recurring_transaction,bill_reminder,notification,user,__init__}.py`
-to match all 29 tables, including the two-column tag-link key, explicit index
-names, cascade rules, Decimal types and partial notification uniqueness.
-Updated `app/db/preflight.py`, `tests/{postgres,test_database}.py` to recognize
-the new revision/counts and added a populated 0003 ledger preservation test.
-Migrations 0001–0004 unchanged.
+Date: 2026-12-21. Scope: local verification only. Step 7 has not started.
 
-`python -m tests.postgres` on disposable PostgreSQL 18.7 passed both Alembic
-checks, rollback/re-upgrade and seeding (30 then 0). `python -m pytest -q
-tests/test_database.py tests/test_security.py -k 'mappers or round_trip or
-preflight or upgrade_preserves'` passed **5** tests after fixing a missing
-mapped column declaration and the preflight revision allowlist. No remaining
-parity blocker. Next: scheduling and subscriptions, then 6B–6F. At recovery
-port 5174 was listening, port 8001 and the private DB were stopped.
+## 1. Initial and final Git status
 
-## Phase 2 · 6A service and API
+At recovery, the worktree was clean on `main` at `415899a`, equal to
+`origin/main`; `848d349` from the earlier checkpoint is an ancestor. The
+observed `415899a` already contained the Step 6A–6E implementation, migration
+`0005_ledger_workflows`, tests and documentation. No implementation was
+restarted or recreated during this verification pass.
 
-`backend/app/{schemas,services,api/v1/endpoints}/schedules.py`,
-`repositories/workflows.py`, router/dependencies and CORS: owner-verified
-schedules, all seven frequencies, multipliers, date-specific confirmation,
-failure/retry, skip, transitions, previews, history and linked subscriptions.
-`0005_ledger_workflows` adds missing workflow fields (bill series and destination,
-notice interval, import preview, indexed origin and bulk replay records), with
-model, preflight and test updates. The same 5 migration tests passed at 0005.
-`pytest -q tests/test_workflows.py`: **9 passed**, including two concurrent
-retries. Installed/pinned ReportLab 5.1.3. Next: 6B and the shared worker,
-then portability, operations, UI for every slice and full verification.
+Initial checks:
 
-## Phase 3 · 6B service and API
+- `git status --short --branch --untracked-files=all`: `## main...origin/main`,
+  no modified or untracked files.
+- `git log -5 --oneline`: `415899a`, `848d349`, `e74ccd2`, `e063276`, `ec0fbeb`.
+- `git diff --stat` and `git diff --check`: clean.
 
-`backend/app/{api/v1/endpoints,schemas}/bills.py`, existing notifications
-router/schema, services `bills`, `finance_service`, `reminders` and
-`app/scheduler.py`: local-date bill states, atomic payments/transfers, next
-bill generation, soft cancellation, preferences, deduplicated in-app alerts,
-bounded worker with owner locking. `pytest -q tests/test_workflows.py`:
-**12 passed**, including credit repayment, failed/duplicate payments,
-notifications and worker retries. No blocker. Next: imports/exports/PDF,
-then tags, filters, UI integration and verification.
+Final checks after verification:
 
-## Phase 4 · 6C service and API
+- `git status --short --branch --untracked-files=all`: `## main...origin/main`
+  with five modified files:
+  `docs/DEVELOPMENT_ROADMAP.md`, `docs/FEATURE_CHECKLIST.md`,
+  `docs/STEP_6_REPORT.md`, `docs/TESTING.md`, `frontend/src/App.jsx`.
+- `git diff --stat`: 5 files changed, 362 insertions(+), 189 deletions(-).
+  No untracked files, backups, databases, reports, receipts, tokens or
+  credentials are part of the change.
+- `git diff --check`: clean.
+- `git log -5 --oneline`: unchanged, still headed by `415899a`.
+- No commit, push, force-push, deployment or remote change was made in this
+  verification pass.
 
-`schemas/portability.py`, `api/v1/endpoints/{transactions,portability}.py`,
-`services/{imports,duplicates,exports,pdf_reports}.py`, finance history and
-request size guard: bounded server-side preview, duplicate decisions, atomic
-confirmation, safe CSV, local font-embedded PDF using Step 5 snapshots.
-`pytest -q tests/test_workflows.py tests/test_step4_finance.py`: **34 passed**.
-The ledger, summaries, analytics, CSV and extracted PDF match both fixtures
-(₹27,000 / 68.00%, then ₹30,500 / 68.33%) with repeated confirmations.
-`npm ls --depth=0` passed. No blocker. Next: tag/bulk rules and UI integration.
+The only source fix during resume was `frontend/src/App.jsx`: the
+non-interactive status Toaster now passes pointer events through, while keeping
+dark full-contrast text, `removeDelay: 0`, and both workspace themes.
 
-## Phase 5 · 6D service and API
+## 2. Migration blocker resolution
 
-`services/{finance_service,tag_service}.py`, transaction/tag endpoints and
-schemas, `repositories/finance_repository.py`: scoped tag assignment and
-usage, audit, protected deletion, confirmed 100-entry bulk actions, durable
-replays, advanced history and selected exports. The same focused command
-passed **39 tests**, adding isolation/CSRF, multi-page and empty PDFs, manual
-duplicate review, bulk rollback, transfer exclusion and tag history.
-No blocker. Next: finish React integration, browser tests and verification.
+The historical blocker was a model/migration mismatch: `0004_advanced_transactions`
+was present with partial Step 6 model surface, so Alembic autogenerate tests
+detected missing tables and columns. It was resolved before this resume by
+completing the SQLAlchemy mappings for all `0004` objects, including the
+two-column tag-link key, explicit index names, cascade rules, Decimal types
+and partial notification uniqueness. Migrations `0001`–`0004` were preserved.
 
-## Phase 6 · 6E React integration
+Genuinely new workflow data is handled by the forward migration
+`0005_ledger_workflows`, which adds schedule anchors, transfer destinations,
+notification preference intervals, import preview data, indexed origins and
+bulk replay records. There is a single head and no drift:
 
-Protected routes, grouped `WorkspaceLayout`, notification bell and inbox,
-plans and calendar, `dashboard/Upcoming`, reports, CSV mapping and review,
-transaction tags, selection and URL filters. `hooks/useWorkflow.js`,
-`services/workflows.js` and shared controls use private requests, cancellation
-and the financial query cache. Added calendar aggregation and actual paid
-subscription breakdown. First `npm run lint` and `npm run build` passed.
-Next: targeted browser run before full regressions, performance and local
-database verification, final lint/tests and documentation. No blocker.
+- `.venv/bin/alembic heads`: `0005_ledger_workflows (head)`.
+- `.venv/bin/alembic history`: `0001 → 0002 → 0003 → 0004 → 0005`, no branch.
+- `alembic check`: `No new upgrade operations detected.`
+- `tests.postgres`: fresh upgrade, downgrade to base, re-upgrade and repeated
+  `alembic check` all passed on disposable PostgreSQL 18.7.
 
-## Phase 7 · 6F verification in progress
+No stamping, destructive downgrade or schema rewrite was used against the
+persistent database.
 
-`tests/test_workflows.py`, `src/test/workflows.test.jsx`, `e2e/step6.spec.js`:
-first full backend run **155 passed** before the large-ledger addition;
-initial Vitest **23 passed**. Pip, Ruff, heads/history and isolated
-`tests.postgres` passed at `0005` (30 models; 30 then 0 category inserts).
-Dedicated `npm run test:e2e -- e2e/step6.spec.js`: **3 passed in 38.6s**
-after correcting browser form validation, calendar labeling, the test
-replay headers and a history read/refetch race. 360/390/768/1024/1440
-layouts, Axe on all new routes at 360/1440, persisted theme and expiry.
+## 3. Database schema and backup verification
 
-Private socket verified at `fintrack_dev`, PostgreSQL 18.7, `0003`, one
-existing user, 30 defaults, no financial rows. `pg_dump -Fc` mode 0600
-under `~/.local/state/fintrack/backups/`; archive list, SHA-256 sidecar and
-disposable restore checked, matching every table's count and row digest.
-After reviewing 0004–0005, upgraded transactionally to `0005_ledger_workflows`,
-preserved all 22 original application tables' records, granted DML only
-on the eight new tables to the runtime role, verified 30 active defaults,
-327 application columns and no Alembic drift.
+Persistent database inspection was read-only. The private socket at
+`backend/.local-pg` reports database `fintrack_dev`, `socket-only`, PostgreSQL
+18.7 and revision `0005_ledger_workflows`. It contains 30 application tables
+and 327 application columns (31 public base tables including `alembic_version`).
 
-The new `test_large_workflow_budget` passed after batching audit, ledger
-and import-row writes with shared financial validation. Confirmation of
-500 rows dropped from 1,011 to 13 SQL execution calls. Next: complete browser
-regression, final checks after optimizations, live health, documentation and Git review.
+Preserved data: one existing user, 30 categories, all 30 active and all 30
+default; zero accounts, transactions, transfers, recurring schedules,
+occurrences, subscriptions, bills, notifications, notification preferences,
+tags, import batches, import rows and bulk requests. No scheduler financial
+processing was run against this legitimate persistent database.
 
-## Historical checkpoint (superseded)
+Runtime role `fintrack_app` has `SELECT`, `INSERT`, `UPDATE` and `DELETE` only
+on `recurring_occurrences`, `subscriptions`, `notification_preferences`,
+`transaction_tags`, `transaction_tag_links`, `import_batches`,
+`import_batch_rows` and `bulk_requests`. On `alembic_version` it has only
+`SELECT`.
 
-Date: 2026-12-21
+Before the reviewed upgrade, a private `pg_dump -Fc` archive was created at
+`~/.local/state/fintrack/backups/pre-step6-20261221T142842Z.dump`, mode 0600,
+with SHA-256 sidecar. The checksum was confirmed again:
+`eba8c69ac3953e84bd36fdcb2cb78e96a778ef77acecca59e8585481129fbe50`. Earlier
+archive listing and isolated restore matched all 23 original table counts and
+row digests. The backup is outside Git and was never committed.
 
-## 0. Initial repository state / recovery
+## 4. Step 6A — recurring transactions and subscriptions
 
-- Branch: `main` (tracks `origin/main`, same commit, clean before this checkpoint file).
-- HEAD: `e063276c21127e9ea77f574db69cf1443e286afe` (`update step 4`, already pushed). No local uncommitted Step 5/6 code remained.
-- Historical baseline reported by user: backend 133 passed, frontend 18 passed, Playwright 11 passed, migration head `0003_finance_management`, 30 default categories.
-- Inspected roadmap/checklist/Step 4/5/6 reports, backend models/migrations/endpoints/services, frontend routes/layouts, test infra.
+Complete. Owner-verified recurring schedules support all seven frequencies,
+multipliers, manual/automatic posting, pause/resume/cancel, date-specific
+confirmation, failure/retry, skip, six-to-24-date previews, occurrence history,
+linked subscriptions, trials and spending summaries. Subscription `mode` is
+owned by the linked schedule and exposed through the API and UI. Projections
+and actual payments are reported separately. Specific scheduled dates plus
+persistent occurrence uniqueness and transaction links prevent duplicate replay.
 
-## 1. Step 5 verification
+Tests: `test_calendar`, `test_schedules`, `test_failure_and_racing_retries`,
+`test_local_dates_trial_and_automatic_subscription` and
+`test_concurrent_payments_and_confirmations` passed. Browser test 1 created a
+schedule, paused/resumed it, created a subscription, checked annual equivalent
+and replayed payment requests without duplicate ledger entries.
 
-- Step 5 implementation is present in HEAD and was previously verified in this session before Step 6 request (backend/frontend/build/e2e all passed at that point). See `docs/STEP_5_REPORT.md`.
-- No Step 5 code was modified in this Step 6 attempt.
+## 5. Step 6B — bills, reminders and notifications
 
-## 2. Step 6 Git/push status
+Complete. Owner-scoped bills use local dates, support expense or credit-card
+repayment destinations, payment links, next-bill generation, soft cancellation,
+multiple reminder offsets, deduplicated in-app notifications and user
+notification preferences. Bill payment replay returns the original settlement.
+`app/scheduler.py` is a trusted one-shot worker with a local-only guard,
+per-owner locks, bounded occurrence processing and expired-preview sweeps;
+there is no public all-owner processing route.
 
-- No Step 6 commit created. No push. No force-push.
-- This checkpoint file is the only local uncommitted change.
+Tests: `test_bills_and_notifications`, `test_credit_repayment`, `test_scheduler`
+and `test_workflow_isolation_and_csrf` passed. Browser test 1 created a bill,
+checked calendar aggregation, exercised reminders/notifications, mark
+read/unread and dismiss, then paid the bill and replayed the request.
 
-## 3. Exact Step 6 requirements (approved by user in this session)
+## 6. Step 6C — CSV, PDF and safe portability
 
-Owner-approved scope (replaces roadmap "future scope" placeholder): 6A recurring transactions/subscriptions, 6B bills/reminders/notifications, 6C CSV import/export/PDF reports, 6D tags/bulk ops/advanced filters, 6E DB/API/frontend integration, 6F full testing/verification/docs. Full detailed requirements were provided in the user request (this session). Roadmap/checklist in repo not updated because changes were not committed.
+Complete. Server-side CSV preview maps headers, validates rows, checks
+duplicates and permits explicit keep/replace/skip decisions before atomic
+confirmation. Confirmation uses locked accounts, shared financial validation,
+file-order deltas and batched ledger/audit/import-row inserts. Exports include
+CSV transaction downloads and selected-row exports; PDF reports use locally
+embedded fonts, rupee glyphs, owner-scoped data, narrow date ranges and
+multi-page rendering. Request-size guards and private download headers are in
+place.
 
-## 4-15. Implementation status
+Tests: `test_import_preview_and_replay`, `test_bad_upload_and_rollback`,
+`test_csv_safety`, `test_duplicate_decisions`, `test_empty_and_multipage_pdf`,
+`test_expired_previews_and_private_download_limits` and `test_reconciliation`
+passed. Browser test 2 mapped columns, reviewed duplicates, confirmed, exported
+selected rows, downloaded CSV/PDF and checked safe replay behavior.
 
-- **Not implemented.** No Step 6A–6F features were completed.
+## 7. Step 6D — tags, bulk actions and advanced filters
 
-## 16. Financial calculation verification
+Complete. Owner-scoped tags can be assigned, listed, used as filters and
+archived/restored without losing transaction history. Bulk operations require
+explicit confirmation and a 100-entry limit, run atomically and record durable
+replay identity. Advanced history filters combine search, kind, account,
+category, currency, date and amount ranges, voids, transfers, tag, source and
+void-only, with deterministic sorting, per-currency totals and pagination.
 
-- Not run for Step 6 (no Step 6 implementation).
+Tests: `test_tag_bulk_and_filters`, `test_bulk_rollback_and_transfer_exclusion`,
+`test_workflow_isolation_and_csrf` and the 10,000-row history budget passed.
+Browser test 2 added a tag, applied bulk tags, filtered by tag/source, exported
+selection, bulk-voided, restored the tag and verified archived state.
 
-## 17. Backend test results
+## 8. Step 6E — protected responsive UI
 
-- `pip check`: PASS (previously run this session).
-- `ruff check .` / `ruff format --check .`: PASS on clean HEAD (previously run).
-- `pytest -v`: **NOT green on current HEAD**. Focused check run:
-  - Command: `.venv/bin/python -m pytest -q tests/test_database.py tests/test_security.py -k "mappers or round_trip or preflight or upgrade_preserves"`
-  - Result: **4 failed, 20 deselected** (`AutogenerateDiffsDetected` / schema-model mismatch).
-- Failing cause: HEAD contains `backend/alembic/versions/0004_advanced_transactions.py` plus partial Step 6 model/endpoint/schema files (`transaction_tag`, `tags` endpoint/schema/service, `notifications` endpoint/schema) but does not contain matching SQLAlchemy models for new migration tables/columns (`subscriptions`, `recurring_occurrences`, `import_batches`, `import_batch_rows`, `notification_preferences`, and added columns on recurring/bill/notification). Autogenerate detects remove_table/remove_column/index/FK diffs.
-- Alembic heads on disk show `0004_advanced_transactions (head)`.
-- Full pytest and full browser suite were **not** rerun after this discovery.
+Complete. Protected routes for `/recurring`, `/subscriptions`, `/bills`,
+`/notifications`, `/imports`, `/exports`, `/reports` and `/tags` are grouped in
+the workspace layout with notification bell/inbox, plans/calendar, dashboard
+projections, CSV mapping/review, transaction tags, selection and URL-backed
+filters. Workflow reads use cancellation-aware hooks and the shared financial
+query cache; all actual ledger writes go through owner-verified API services.
 
-## 18. Frontend unit test results
+React integration uses `useWorkflow`, `WorkflowControls` and shared forms. The
+Recharts containers use `container-type: inline-size` and bounded wrapper
+width so charts remain stable through viewport changes. The toast fix in
+`App.jsx` prevents an overlay from intercepting controls while preserving
+accessible contrast.
 
-- Not rerun in this Step 6 attempt (no frontend Step 6 implementation).
+## 9. Step 6F — verification status
 
-## 19. Complete Playwright results
+All mandatory local verification passed. Dedicated Step 6 browser tests passed
+before the full regression suite, as required. Backend, frontend, browser,
+migration, database, security, accessibility, responsive, financial,
+performance, service and documentation checks were completed. No tests were
+deleted, skipped or weakened, and no arbitrary delays were added.
 
-- Not rerun in this Step 6 attempt.
+## 10. Backend API changes
 
-## 20. Responsive/accessibility verification
+The live schema exposes 84 OpenAPI paths. New or extended route families cover
+`/recurring`, `/recurring/{id}/preview`, `/recurring/{id}/occurrences`,
+`/subscriptions`, `/subscriptions/summary`, `/bills`, `/bills/{id}/pay`,
+`/notifications`, `/notification-preferences`, `/imports/preview`,
+`/imports/{id}/confirm`, `/exports/transactions`, `/reports/pdf`, `/tags` and
+advanced `/transactions` filters/bulk actions. CORS permits `PUT` and exposes
+`Content-Disposition`. Router wiring, dependencies, schemas, repositories and
+services are documented in `docs/API_REFERENCE.md` and `docs/ARCHITECTURE.md`.
 
-- Not run for Step 6.
+## 11. Financial reconciliation results
 
-## 21. Security and user isolation
+Both fixtures were reconfirmed with disposable data through `test_reconciliation`
+and browser test 1:
 
-- No Step 6 security work completed. Existing controls not intentionally weakened.
+- Opening ₹10,000 + income ₹25,000 − expenses ₹8,000 + internal transfer ₹5,000:
+  savings account ₹22,000, wallet ₹5,000, total balance ₹27,000, net savings
+  ₹17,000, savings rate 68.00%.
+- After recurring salary ₹5,000, subscription payment ₹500 and bill payment
+  ₹1,000: income ₹30,000, expenses ₹9,500, total balance ₹30,500, net savings
+  ₹20,500, savings rate 68.33%.
 
-## 22. Performance measurements
+Ledger rows, `/finance/summary`, `/analytics/dashboard`, parsed CSV and
+extracted PDF text agree. Replaying each occurrence/payment request returned
+the original result and did not create duplicate transactions or change totals.
+The transfer remains internal and is not counted as income or expense.
 
-- Not run for Step 6.
+## 12. Backend test results
 
-## 23. Documentation and local service status
+From `backend/`:
 
-- This checkpoint saved. Roadmap/checklist/API/architecture not updated (would be Step 6 docs; not committed).
-- Local services not modified beyond earlier verified state.
+- `.venv/bin/python -m pip check`: `No broken requirements found.`
+- `.venv/bin/python -m ruff check .`: `All checks passed!`
+- `.venv/bin/python -m ruff format --check .`: `132 files already formatted`
+- `.venv/bin/python -m pytest -v`: **160 passed in 127.20s**.
+- `.venv/bin/alembic heads`: single head `0005_ledger_workflows`.
+- `.venv/bin/alembic history`: five linear revisions.
+- `.venv/bin/python -m tests.postgres`: PostgreSQL 18.7, 30 tables, zero drift,
+  upgrade/downgrade/re-upgrade passed, 30 then 0 default category inserts.
+- Focused recurring/scheduler suite: **4 passed in 8.98s**.
+- Performance test: **1 passed in 5.41s**.
+- Analytics budget test: **1 passed in 5.53s**.
 
-## 24. Git status, known limitations, external requirements
+Coverage includes authentication/authorization, user isolation, Decimal
+validation, transfer safety, recurring idempotency, subscription consistency,
+bill replay protection, CSV duplicate detection/rollback, tag ownership, bulk
+atomicity, scheduler safety, PDF correctness and populated-ledger migration
+preservation.
 
-- `git status --short --branch --untracked-files=all`: only `?? docs/STEP_6_REPORT.md`.
-- Known limitation/blocker: current pushed HEAD contains partial Step 6 migration/model-surface mismatch causing 4 DB migration/autogenerate tests to fail. This must be repaired first (either complete the model layer to match 0004 migration, or remove/replace the partial 0004 migration and partial Step 6 files in a follow-up approved commit) before Step 6 feature work can proceed safely.
-- External requirements remain: Neon/live provider credentials, production SMTP/Google/Upstash, durable receipt storage, deployment.
+## 13. Frontend unit test results
 
-## 25. Final Step 6 completion status
+From `frontend/`:
 
-**STEP 6 NOT COMPLETE / BLOCKED.**
+- `npm ls --depth=0`: PASS, pinned dependency tree with no errors.
+- `npm run lint`: PASS, zero warnings.
+- `npm test`: **23 passed** across 5 files in 4.63s.
+- `npm run build`: PASS, 3563 modules in 1.01s.
 
-Exact blocker: partial Step 6 migration/schema artifacts present in HEAD do not match SQLAlchemy models, causing DB migration consistency tests to fail (4 failures). No Step 6 feature slices were completed. No Step 6 commit/push performed. Next action: on a separately approved follow-up, repair the migration/model mismatch on top of HEAD (no force-push), then implement Step 6A–6F incrementally with tests per slice, update roadmap/docs, and rerun all required checks.
+Largest production chunks: `index` 499.67 kB / 161.44 kB gzip, `Charts`
+397.18 / 109.48 kB, `ProductTour` 146.84 / 51.25 kB, `useAuthForm` 123.03 /
+38.07 kB. Step 6 route chunks are `Plans` 13.94 / 4.97 kB, `Transactions`
+17.46 / 5.54 kB, `Imports` 5.97 / 2.46 kB, `Reports` 3.74 / 1.67 kB,
+`Tags` 3.87 / 1.52 kB and `Notifications` 3.53 / 1.39 kB.
+
+## 14. Complete Playwright results
+
+- `npm run test:e2e -- e2e/step6.spec.js`: **3 passed in 39.0s**.
+- `npm run test:e2e`: **14 passed in 3.3m**.
+
+The dedicated suite was run first, as required. The first dedicated run found a
+genuine toast pointer-interception defect; it was fixed in `App.jsx`, then both
+dedicated and full suites passed. The full suite covers welcome/auth, two-user
+finance isolation, receipts, Step 5 analytics and all three Step 6 scenarios.
+Browser assertions monitored console and network errors, including the earlier
+`/api/v1/transactions: net::ERR_ABORTED` case; no errors remain.
+
+## 15. Responsive and accessibility results
+
+Browser checks covered 360, 390, 768, 1024 and 1440 CSS pixels across all
+requested routes. Assertions checked document and element overflow, clipped
+controls, chart containment at 360px, light/dark themes, persistent theme,
+mobile navigation, keyboard focus restoration for forms and notification
+overlay, Escape handling and session expiry redirects.
+
+Axe found no violations on the new routes at 360px and 1440px after the toast
+contrast and Recharts containment fixes. Toast text remains at full contrast
+throughout its lifecycle. Loading, empty, error, retry and protected-route
+states were exercised by the existing suites. Automated checks supplement, but
+do not replace, manual assistive-technology testing.
+
+## 16. Security and user isolation results
+
+Owner IDs are never trusted from clients; all workflow writes resolve the
+verified user, lock the owner and use owner-scoped repositories/services.
+Bearer sessions, rotating cookies, exact `Origin`, `X-FinTrack-CSRF: 1`,
+path-scoped rate limits, strict CORS, redacted errors, no-store private
+responses, audit history and financial validation remain intact. Two-owner
+browser and backend tests confirm cross-user reads are hidden and writes are
+rejected. Imports and exports are private and bounded. The runtime database
+role cannot change `alembic_version`. No email verification was bypassed and
+no real email was sent.
+
+## 17. Performance measurements
+
+Fresh measurements with 10,000 transactions in disposable PostgreSQL:
+
+| Operation | SQL executions | Response bytes | Elapsed |
+| --- | ---: | ---: | ---: |
+| History with `search=Sample&include_transfers=true` | 5 | 12,247 | 120.39 ms |
+| CSV export | 5 | 797,894 | 574.48 ms |
+| PDF report | 14 | 51,128 | 309.41 ms |
+| 500-row CSV import preview | 9 | 101,359 | 102.76 ms |
+| 500-row import confirmation | 13 | 244 | 261.87 ms |
+
+All were within the test budgets (6, 6, 20, 12 and 20 respectively). The
+500-row confirmation remains reduced from 1,011 to 13 SQL executions.
+
+Analytics query-plan and request measurements on 10,000 rows:
+
+- `daily`: 1.224 ms, 60 rows, using `ix_transactions_account_id_transaction_date`.
+- `balances`: 12.546 ms, 31 rows, using `ix_transfers_user_id_transfer_date`.
+- `/analytics/overview?period=last_30_days`: 9 SQL, 13,708 bytes, warm median
+  69.94 ms.
+- `/analytics/dashboard`: 13 SQL, 12,669 bytes, warm median 116.70 ms.
+
+Recurring/scheduler end-to-end test call durations: `test_schedules` 0.99s,
+`test_scheduler` 0.83s, `test_local_dates_trial_and_automatic_subscription`
+0.61s and `test_failure_and_racing_retries` 0.27s. Frontend bundle sizes are
+recorded in section 13.
+
+## 18. Local application service status
+
+All requested local URLs returned HTTP 200:
+
+- `http://localhost:5174`
+- `http://localhost:5174/dashboard`
+- `http://localhost:8001/docs`
+- `http://localhost:8001/api/v1/health`
+- `http://localhost:8001/api/v1/health/database`
+- `http://localhost:8001/openapi.json` (84 paths)
+
+Browser checks confirmed direct visits to all eight protected Step 6 routes
+redirect to `/login` without rendering the workspace. Existing listeners on
+ports 5173 and 8000 were left untouched; FinTrack remained on 5174 and 8001,
+with disposable browser infrastructure on 5184.
+
+## 19. Documentation and Git hygiene
+
+Verified and updated: `README.md`, `docs/STEP_6_REPORT.md`,
+`docs/DEVELOPMENT_ROADMAP.md`, `docs/FEATURE_CHECKLIST.md`, `docs/API_REFERENCE.md`,
+`docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/DATABASE_SCHEMA.md`,
+`docs/ER_DIAGRAM.md`, `docs/MIGRATIONS.md`, `docs/SECURITY.md`,
+`docs/FINANCIAL_CALCULATIONS.md`, `docs/FINANCIAL_MANAGEMENT.md`,
+`docs/TESTING.md`, `docs/SETUP.md` and `docs/DEPLOYMENT.md`. Scheduler usage and
+production scheduling requirements are documented in `DEPLOYMENT.md` and
+`FINANCIAL_MANAGEMENT.md`. The feature checklist now marks 6F complete, and the
+roadmap states Step 7 has not started.
+
+Final Git review: only the five expected source/documentation files are
+modified. No secrets, private backup, database file, generated report, test
+receipt, token or sensitive financial data is tracked in the diff. `git diff
+--check` is clean. No commit, push, force-push or deployment was performed.
+
+## 20. Known limitations and final completion status
+
+External work remains outside this local completion decision: live Neon
+migration/deployment authorization, production Google/SMTP/Upstash credentials,
+durable private receipt storage, production scheduler hosting and Vercel
+deployment. Local email verification works through captured private `.eml`
+messages and mocked SMTP tests; live SMTP delivery remains unverified and no
+real email was sent. Excel reporting, Step 7 budgets/goals and later roadmap
+items were not started. The persistent database retained its existing user and
+30 default categories; no local scheduler run posted financial entries to it.
+
+All mandatory local features and verification checks passed.
+
+**STEP 6 — LOCALLY COMPLETE AND VERIFIED**

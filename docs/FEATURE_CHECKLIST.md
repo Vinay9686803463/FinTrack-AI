@@ -77,7 +77,7 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 6C. CSV mapping, preview, duplicate review, history, safe exports and PDF reports
 - [x] 6D. Transaction tags, confirmed bulk operations and advanced history filters
 - [x] 6E. Database, protected APIs, responsive pages and dashboard integration
-- [ ] 6F. [Local verification, security, performance and documentation](STEP_6_REPORT.md)
+- [x] 6F. [Local verification, security, performance and documentation](STEP_6_REPORT.md)
 
 ### AI and machine learning
 

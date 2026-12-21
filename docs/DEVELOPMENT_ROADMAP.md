@@ -1,8 +1,9 @@
 # Development roadmap
 
-**Current local milestone: Step 6, advanced transaction management.** Neon and live
-external provider verification are pending. Numbers in parentheses
-refer to the [feature checklist](FEATURE_CHECKLIST.md). The
+**Current local milestone: Step 6, advanced transaction management — complete locally;
+Step 7 has not started.** Neon and live external provider verification are
+pending. Numbers in parentheses refer to the
+[feature checklist](FEATURE_CHECKLIST.md). The
 [architecture decisions](ARCHITECTURE.md#financial-data-decisions)
 apply throughout. Add automated tests as features land; Step 14 consolidates
 the release suite.
