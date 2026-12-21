@@ -1,6 +1,6 @@
 # Entity relationships
 
-All 30 application tables and 56 foreign keys at `0005_ledger_workflows`
+All 33 application tables and 64 foreign keys at `0008_planning_integrity`
 are shown. `||` means exactly
 one, `o|` zero or one, and `o{` zero or many. A link labeled “owned” includes
 `user_id` in the foreign key to enforce matching owners.
@@ -22,7 +22,15 @@ erDiagram
     accounts ||--o{ transfers : "owned destination"
     users ||--o{ budgets : sets
     categories o|--o{ budgets : limits
+    users ||--o{ budget_allocations : assigns
+    budgets ||--o{ budget_allocations : "owned split"
+    categories ||--o{ budget_allocations : classifies
+    users ||--o{ budget_thresholds : configures
+    budgets ||--o{ budget_thresholds : "owned alert"
+    users ||--o{ budget_period_records : owns
+    budgets ||--o{ budget_period_records : "owned window"
     users ||--o{ savings_goals : plans
+    accounts o|--o{ savings_goals : "owned link"
     users ||--o{ goal_contributions : allocates
     savings_goals ||--o{ goal_contributions : "owned goal"
     accounts ||--o{ goal_contributions : "owned allocation"
@@ -66,7 +74,8 @@ erDiagram
 ```
 
 The optional owner of a category is absent only for global defaults. A null
-budget or prediction category means overall monthly scope. A receipt can
+budget category means overall period scope; a null prediction category means
+overall monthly scope. A receipt can
 be unattached at the schema level, but the upload API requires an owned
 transaction. Administrative authorship
 does not convey ownership of other users' private records. The Step 3 migration

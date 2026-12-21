@@ -11,7 +11,7 @@
     "build": "vite build",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
-    "test:e2e": "cd ../backend && if [ -x .venv/bin/python ]; then .venv/bin/python -m tests.browser; else python -m tests.browser; fi",
+    "test:e2e": "cd ../backend && PATH=\"$PWD/.venv/bin:$PATH\" python -m tests.browser",
     "preview": "vite preview"
   },
   "dependencies": {

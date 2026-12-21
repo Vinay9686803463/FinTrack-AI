@@ -112,3 +112,56 @@ Starting again at the **first transfer** above, before any edits or reversals:
 Step 5 analytics and PDFs show unavailable opening or closing balances when
 history cannot establish them. Category filters narrow flows, not the funds
 held in an account. CSV exports preserve amounts to two decimal places.
+
+## Planning
+
+**Budgets.** Include posted, non-void `EXPENSE` entries on owned accounts
+in the budget currency, optionally restricted to the selected category.
+Transfers, reversals of transfers, scheduled projections, income (including
+refunds recorded as income) and goal allocations do not count. Editing or
+voiding an entry changes the open period's actuals. The closed period stores
+the figures used at rollover.
+
+- Start and end are inclusive civil dates in the owner's calendar. Weekly =
+  seven days, monthly/quarterly/annual = full calendar unit, custom =
+  0–366 days between endpoints. The next period starts the following day.
+- Effective limit = base + carry-in. Remaining = effective limit − spent.
+  Utilization = `100 × spent / effective limit`, rounded half up to two
+  places. The value may exceed 100%. A category split uses its own allocation
+  as denominator. Base minus splits is unallocated; a split never adds funds.
+- Carry-out = `max(remaining, 0)` limited by the optional cap. A ₹10,000
+  limit with ₹9,500 spent and a ₹250 cap carries ₹250. Next limit: ₹10,250.
+  History reads the actual next carry-in even if the cap later changes.
+- Compare against the preceding snapshot when available, otherwise the
+  preceding calendar unit or equal-length window. Change = current spent
+  minus previous spent. The trend groups eligible amounts by spending day.
+- The current summary includes non-archived budgets covering today in one
+  currency. An overall budget determines total allocated and spent. With no
+  overall budget, sum the current category budgets. Counts still include
+  each budget. An empty summary has zero amounts and null utilization.
+- Check `100 × spent >= threshold × effective limit` before display rounding.
+  Configure 1–20 distinct integers from 1 to 1000, default 50/75/90/100.
+  Overspent requires `spent > effective limit`, not equality. A unique
+  owner/budget/window/threshold (or `over`) identity prevents duplicates.
+
+**Goals.** Saved = deposits − withdrawals; remaining = `max(target − saved, 0)`.
+Progress = `100 × saved / target`, rounded half up to two places. The total
+is derived per owner and currency. A deposit cannot exceed the current account
+balance minus all its net allocations, including archived goals. A dated
+withdrawal must leave the particular goal/account nonnegative on that date
+and every subsequent day. Future entries are rejected. The account ledger
+continues to determine spendable balances independently.
+
+Reaching the target completes the goal; falling below it reopens it. The
+in-app achievement is deduplicated per owner and goal. For active goals
+with remaining funds, take the inclusive window from today minus 90 days
+through today. Require two distinct deposit days and a positive net amount.
+Days to completion = ceiling of `remaining × days since first recent deposit /
+recent net allocation`. Return no estimate if the requirements fail or the
+estimate exceeds 3,650 days. This is a pace estimate, not a promised date.
+
+**Reconciliation.** Starting with the final Step 6 totals above, the Step 7
+fixture adds a budget, a split, a ₹50.25 deposit, a replay, a ₹5.25 withdrawal
+and alerts. It leaves ₹45 allocated, five original transactions, one transfer
+and a byte-identical transaction CSV. Income ₹30,000, expenses ₹9,500, balance
+and net worth ₹30,500, net savings ₹20,500 and savings rate 68.33% are unchanged.

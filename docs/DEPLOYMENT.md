@@ -1,6 +1,6 @@
 # FinTrack runtime and release requirements
 
-This is an operations reference. The [Step 6 verification](STEP_6_REPORT.md)
+This is an operations reference. The [Step 7 verification](STEP_7_REPORT.md)
 uses local services and disposable test infrastructure.
 
 ## Build and startup
@@ -18,6 +18,9 @@ uses local services and disposable test infrastructure.
   database. Use a direct owner connection for DDL, and only application roles
   for the API and worker. Check the single head, `alembic check`, grants,
   preserved records and 30 defaults. API startup does not perform migrations.
+  Planning requires `0008_planning_integrity` and CRUD grants on the three
+  budget child tables. Verify `/budgets` and `/goals` SPA fallbacks and their
+  `/api/v1` routes, including the two summary reads, after a coordinated restart.
 - Serve `main:app` from `backend/` behind TLS. Configure exact credentialed
   origins, secure cookies, trusted proxies, signing key, restricted database
   access and shared rate limiting per [security](SECURITY.md). Use separate
@@ -37,6 +40,10 @@ example hourly across owner timezones. `--local` is exclusively for the
 private development socket. There is no public all-owner processing route.
 Running the command posts due automatic entries. It also sweeps expired
 previews and writes in-app reminders. Manual plans wait for confirmation.
+Budget alerts use the same worker and per-owner preferences. Retry safety
+comes from the notification owner/key index. The worker neither advances
+budget periods nor deposits into goals. Goal achievements are generated in
+the transaction that marks the goal complete.
 
 Each owner is a separate transaction. The worker skips locked owners and
 processes 1–100 due occurrences per owner per invocation. Monitor the printed

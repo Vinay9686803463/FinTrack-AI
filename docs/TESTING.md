@@ -12,6 +12,7 @@ From `backend/`:
 .venv/bin/python -m pip check
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
+.venv/bin/python -m pytest -v tests/test_budgets_goals.py
 .venv/bin/python -m pytest -v
 .venv/bin/alembic heads
 .venv/bin/alembic history
@@ -20,9 +21,12 @@ From `backend/`:
 
 `tests.postgres` uses private sockets and fresh databases. It runs upgrade,
 schema comparison, downgrade to base, re-upgrade, another comparison and two
-seed passes. The expected head is `0005_ledger_workflows` with 30 application
+seed passes. The expected head is `0008_planning_integrity` with 33 application
 tables plus Alembic and 30 defaults (30 inserted, then zero). `test_database.py`
-also checks an upgrade with a populated 0003 ledger.
+also checks an upgrade with a populated 0003 ledger. The dedicated Step 7
+file runs first. It includes a populated 0005 → head → 0005 → head check,
+boundary dates, expense eligibility, allocations, scheduler retries, goal
+lifecycle, concurrent reservations, authorization and transaction CSV reconciliation.
 
 `tests/test_workflows.py` covers date anchors and multipliers, local days and
 trials, limits and retries on automatic processing, racing confirmations,
@@ -32,20 +36,22 @@ download limits. `test_reconciliation` checks actual ledger counts, summary
 and analytics APIs, parsed CSV and extracted PDF text against both
 [financial fixtures](FINANCIAL_CALCULATIONS.md#scheduled-and-imported-entries).
 
-For the large-ledger measurement:
+For the large-ledger measurements:
 
 ```bash
 .venv/bin/python -m pytest -q -s tests/test_workflows.py::test_large_workflow_budget
+.venv/bin/python -m pytest -q -s tests/test_budgets_goals.py::test_bounded_planning_queries
 ```
 
-The test inserts **10,000** transactions spread across 365 days in disposable
-PostgreSQL, updates planner statistics and measures authenticated ASGI requests
+Each test inserts **10,000** transactions (365 days for workflows, 30 for planning)
+in disposable PostgreSQL, updates planner statistics and measures authenticated ASGI requests
 through HTTPX. Output includes elapsed time, response bytes and SQLAlchemy
 `before_cursor_execute` events (a driver batch counts as one execution).
 Assertions cover result sizes, query budgets, oversize rejection, batch count
 and final balance. Wall time includes validation and serialization, excludes
 fixture generation and network latency and varies by host. See the
-[Step 6 measurements](STEP_6_REPORT.md#17-performance-measurements).
+[Step 6 measurements](STEP_6_REPORT.md#17-performance-measurements) and
+[Step 7 results](STEP_7_REPORT.md) for the measured requests.
 
 ## Frontend and browser
 
@@ -54,9 +60,10 @@ From `frontend/`, run the dedicated file before the full suite:
 ```bash
 npm ls --depth=0
 npm run lint
+npm test -- src/test/planning.test.jsx
 npm test
 npm run build
-npm run test:e2e -- e2e/step6.spec.js
+npm run test:e2e -- e2e/step7.spec.js
 npm run test:e2e
 ```
 
@@ -65,6 +72,14 @@ links and report filters. `backend/tests/browser.py` provisions a separate
 private cluster, a local mailbox, temporary receipts, an ephemeral loopback
 API and Vite at `127.0.0.1:5184`. The browser signs up and verifies test users
 through real requests. Run browser jobs sequentially because they share 5184.
+
+`step7.spec.js` uses real authenticated fixture requests, planning dialogs,
+notification preferences and detail links, an exact contribution replay,
+rollover, dashboard totals and analytics. One deliberately injected 503
+checks the loading/error/retry path. Two theme scenarios cover lists, charts,
+forms, confirmations, focus return, toast colors, responsive navigation,
+overflow and Axe at 360, 390, 768, 1024 and 1440 CSS pixels. The dedicated
+file must pass before running the complete browser regression.
 
 The Step 6 browser scenarios cover payments and authorized replays, dashboard
 and analytics, downloads, mapping and explicit duplicate decisions, tags,
@@ -80,3 +95,22 @@ fresh browser context. Direct visits to `/dashboard` and each protected
 [workflow route](FINANCIAL_MANAGEMENT.md#protected-browser-routes) should
 lead to `/login`. On `http://localhost:8001`, check `/docs`, `/openapi.json`,
 `/api/v1/health` and `/api/v1/health/database`. Use disposable data for writes.
+
+## Verify a published revision
+
+[CI](../.github/workflows/ci.yml) runs Backend and Frontend in parallel for
+pushes and pull requests to `main`. Browser E2E requires both jobs. A new
+push can cancel a previous run, so verify the SHA rather than relying on a
+branch badge. From the repository root with GitHub CLI authenticated:
+
+```bash
+git status --short --branch --untracked-files=all
+git rev-parse HEAD origin/main
+git ls-remote origin refs/heads/main
+gh run list --workflow ci.yml --event push --commit "$(git rev-parse HEAD)" --json databaseId,headSha,status,conclusion
+gh run view "$RUN_ID" --json headSha,status,conclusion,jobs --jq '{headSha,status,conclusion,jobs:[.jobs[]|{name,conclusion}]}'
+```
+
+Set `RUN_ID` to the matching `databaseId` before the last command. Verify a
+clean worktree, matching local, tracking, remote and workflow SHAs, and
+`success` for the completed run and each of the three jobs.

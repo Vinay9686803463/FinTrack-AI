@@ -19,7 +19,7 @@ and the financial workspace use a local development secret and a private local
 PostgreSQL cluster; external Google, SMTP, Upstash and Neon credentials remain
 optional until live verification. Full database tests require local PostgreSQL
 15+ server tools. See [database setup](DATABASE_SETUP.md) for isolation and
-Neon instructions. The Step 6 workspace expects `0005_ledger_workflows`.
+Neon instructions. The Step 7 workspace expects `0008_planning_integrity`.
 Use [migrations](MIGRATIONS.md) for existing databases. Install the pinned
 backend requirements including ReportLab 5.1.3, Pillow and pypdf, and install
 `fonts-dejavu-core` or `fonts-noto-core` on Linux for embedded PDF glyphs.
@@ -159,6 +159,7 @@ From `backend/` with the environment activated:
 python -m pip check
 python -m ruff check .
 python -m ruff format --check .
+python -m pytest -v tests/test_budgets_goals.py
 python -m pytest -v
 python -m alembic heads
 python -m alembic history
@@ -176,14 +177,14 @@ npm ls --depth=0
 npm run lint
 npm test
 npm run build
-npm run test:e2e -- e2e/step6.spec.js
+npm run test:e2e -- e2e/step7.spec.js
 npm run test:e2e
 ```
 
 Browser tests provision their own temporary PostgreSQL cluster, seed all 30
 defaults, capture mail and receipts in separate temporary directories and
 serve Vite on port 5184 with an ephemeral API port. The first E2E command
-runs Step 6 only; the second includes auth, finance, analytics and Step 6.
+runs Step 7 only; the second includes auth, finance, analytics and Steps 6–7.
 See [testing](TESTING.md) and [deployment prerequisites](DEPLOYMENT.md).
 For a production asset check, stop the FinTrack development frontend first,
 then run `npm run preview` on the same port.
@@ -194,10 +195,14 @@ With both servers running:
 curl -fsS http://localhost:8001/
 curl -fsS http://localhost:8001/api/health
 curl -i -H 'Origin: http://localhost:5174' http://localhost:8001/api/v1/health
+curl -fsS http://localhost:8001/api/v1/health/database
 ```
 
 Expect HTTP 200, `status: healthy`, `service: FinTrack AI API`, `version: 1.0.0`,
 and `access-control-allow-origin: http://localhost:5174` for the browser origin.
+Confirm `/docs` lists both `/api/v1/budgets` and `/api/v1/goals`. If they
+are missing, check the schema head and restart just the FinTrack launcher
+after the [reviewed upgrade](MIGRATIONS.md#existing-private-cluster).
 In a browser, follow the skip link, navigate by keyboard, close the tour with
 Escape, and check the chart controls, mobile menu and footer. Register with a
 15-character-or-longer passphrase, open the newest message in

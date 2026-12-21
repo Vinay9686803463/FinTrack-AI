@@ -141,6 +141,37 @@ and `page_size` (1–100). `PUT` replaces editable fields. Frequencies are
 | GET | `/bills/calendar` | `month=YYYY-MM-DD`; counts by due date for the containing month, excluding cancelled rows. |
 | GET | `/upcoming` | `currency` (default INR); overdue count and next four open items per group. |
 
+## Budgets and savings goals
+
+Under `/api/v1`, both resources require an active verified session and share
+the workflow limit (240 requests per owner per minute). Send an allowed
+`Origin` and `X-FinTrack-CSRF: 1` on writes. Use UUIDs, `YYYY-MM-DD` civil
+dates, three uppercase currency letters and positive decimal amount strings.
+Money and percentages are returned as fixed two-place strings. Reads are
+private and `no-store`. The server supplies the owner.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/budgets`, `/goals` | Arrays. `include_archived=false`, `page` (1–1000), `page_size` (1–100, default 50). Budgets accept optional `currency`. |
+| GET | `/budgets/summary`, `/goals/summary` | One `currency` (default `INR`). Current budget counts, limits, spending, remaining, utilization and items; or non-archived goal counts, total target, total saved and up to five active goals. |
+| POST | `/budgets` | `amount`, `start_date`, `end_date`; optional `name`, `category_id` (null = overall), `currency`, `period_type` (`WEEKLY`, `MONTHLY` by default, `QUARTERLY`, `ANNUAL`, `CUSTOM`), `alert_thresholds`, `rollover_enabled`, `rollover_cap`. Returns 201. |
+| GET, PATCH | `/budgets/{id}` | Current spending and utilization. Patch name, amount, thresholds, rollover flag or nullable cap. Scope, dates and currency are fixed. |
+| GET, PUT | `/budgets/{id}/allocations` | Overall budgets only for replacement. `{"allocations":[{"category_id":"…","amount":"125.50"}]}` replaces all; `[]` clears. Up to 100 distinct expense categories within the base limit. Includes actuals and remaining per category. |
+| GET | `/budgets/{id}/periods` | `page` (1–1000), 24 records newest first, live open period and closed snapshots including carry in/out. |
+| GET | `/budgets/{id}/comparison` | Up to 12 recent periods, previous dates and spending, absolute `spending_change` and current daily `trend` on days with spending. |
+| POST | `/budgets/{id}/rollover` | `{"period_end":"2026-02-28"}` uses the original inclusive end. After that local day, close once and advance one period. Replaying a closed end returns the current budget. |
+| POST | `/goals` | `title`, `target_amount`; optional `description`, `target_date`, `currency`, `linked_account_id`, `icon`, `color`. Returns 201. |
+| GET, PATCH | `/goals/{id}` | Saved, remaining, progress, status and nullable estimate. Update creation fields except currency; null clears optional fields. |
+| POST | `/goals/{id}/pause`, `/goals/{id}/resume`, `/goals/{id}/complete` | Pause active goals, resume paused goals, or confirm a reached target. Repeating the current state is safe. |
+| GET, POST | `/goals/{id}/contributions` | GET: `page` (1–1000), 50 newest first. POST: `account_id`, `amount`, `contribution_date`, `idempotency_key` (1–128 characters), optional `contribution_type` (`DEPOSIT` default or `WITHDRAWAL`) and `notes`. Returns 201 with `contribution` and current `goal`. |
+| POST | `/budgets/{id}/archive`, `/budgets/{id}/restore`, `/goals/{id}/archive`, `/goals/{id}/restore` | Retain history. Restoring a budget rechecks overlap. |
+
+Retry a contribution with the same key **and** the same goal, account, amount,
+date, type and notes. A changed payload under that owner/key conflicts (409).
+Use a new key for a new allocation. Invalid amounts or business rules return
+422 or 400, foreign records 404, conflicting states or overlaps 409, and
+rate limits 429. See [planning rules](FINANCIAL_CALCULATIONS.md#planning).
+
 ## Notifications, tags and selections
 
 | Method | Path | Contract |
@@ -149,7 +180,7 @@ and `page_size` (1–100). `PUT` replaces editable fields. Frequencies are
 | POST | `/notifications/generate` | Check this owner's reminders only; returns `updated`. |
 | POST | `/notifications/{id}/read`, `/notifications/read-all` | Single item uses `read=true` or `false`; read-all marks every visible item read. |
 | DELETE | `/notifications/{id}` | Dismiss, keeping the deduplication key. |
-| GET, PUT | `/notifications/preferences` | `in_app_enabled`, `bill_reminders_enabled`, `recurring_reminders_enabled`, `subscription_reminders_enabled` (default true). |
+| GET, PUT | `/notifications/preferences` | `in_app_enabled`, `bill_reminders_enabled`, `recurring_reminders_enabled`, `subscription_reminders_enabled`, `budget_alerts_enabled` (default true). Filter the inbox by `kind=BUDGET_ALERT` or `kind=GOAL_ACHIEVEMENT`. |
 | GET, POST | `/tags` | `include_archived` optional. Create with `name` and optional `color` (`#RRGGBB`). Includes `usage_count`. |
 | PATCH, DELETE | `/tags/{id}` | Update `name`, `color` or `is_archived`; delete only unused tags. |
 | GET, PUT | `/tags/transaction/{id}` | List or replace with `{"tag_ids":[...]}` (up to 20; `[]` clears). |

@@ -12,6 +12,7 @@ source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python -m pip check
 pg_config --version
+python -m pytest -v tests/test_budgets_goals.py
 python -m pytest -v
 python -m tests.postgres
 ```
@@ -41,9 +42,9 @@ socket-only PostgreSQL 18 cluster in the ignored `backend/.local-pg/`
 directory (mode 0600/0700, UTC, trust local only, external TCP disabled).
 On first creation it initializes the cluster, creates `fintrack_dev` and a
 separate `fintrack_app` runtime role, applies migrations through
-`0005_ledger_workflows` as `fintrack_owner`, grants runtime privileges and seeds
-default categories once. Restarts preserve the data directory and never
-re-seed or overwrite rows.
+`0008_planning_integrity` as `fintrack_owner`, grants runtime privileges and seeds
+default categories once. Restarts preserve the data directory. Existing
+clusters require the [authorized upgrade procedure](MIGRATIONS.md#existing-private-cluster).
 
 The launcher requires `APP_ENV=development` and blank `DATABASE_URL` and
 `DIRECT_DATABASE_URL`. If those URLs are configured, use the explicit Uvicorn

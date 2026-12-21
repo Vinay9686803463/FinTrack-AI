@@ -9,6 +9,7 @@ import { Field, RecordTable } from '../../components/common/FinanceControls'
 import { Observations, ReportState, Summary } from '../../components/analytics/Metrics'
 import { MainPlots, TrendPlots } from '../../components/analytics/Charts'
 import Calendar from '../../components/analytics/Calendar'
+import PlanningOverview from '../../components/planning/PlanningOverview'
 
 const intervals = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
 
@@ -94,6 +95,7 @@ export default function Analytics() {
       <TrendPlots data={data} />
       <Summary data={data} secondary />
       <Calendar data={data} />
+      <PlanningOverview currency={data.window.currency} charts />
 
       <div className="report-pair">
         <section className="panel">

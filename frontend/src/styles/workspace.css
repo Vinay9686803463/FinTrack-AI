@@ -77,6 +77,21 @@
 .amount-income { color:var(--ws-success); font-weight:600; }
 .amount-expense { color:var(--ws-danger); font-weight:600; }
 .mobile-only { display:none; }
+.workspace .planning-dialog { margin:auto; width:min(640px,94vw); max-height:90dvh; color:var(--ws-text); overscroll-behavior:contain; }
+.planning-dialog h2 { margin-bottom:18px; }
+.planning-dialog .form-grid + p,.planning-dialog [role=alert] { margin-top:14px; }
+.planning-dialog .form-grid .wide { grid-column:1/-1; }
+.workspace:has(.planning-dialog[open]) { overflow:hidden; }
+.plan-meter { display:flex; align-items:center; gap:14px; font-variant-numeric:tabular-nums; }
+.plan-meter progress { width:100%; min-width:0; flex:1; height:10px; border:0; border-radius:6px; overflow:hidden; background:var(--ws-line); color:var(--ws-success); }
+.plan-meter progress.over { color:var(--ws-danger); }
+.plan-meter progress::-webkit-progress-bar { background:transparent; }
+.plan-meter progress::-webkit-progress-value { background:currentColor; }
+.plan-meter progress::-moz-progress-bar { background:currentColor; }
+.plan-amounts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr)); gap:12px; font-variant-numeric:tabular-nums; }
+.plan-amounts dt { font-size:14px; color:var(--ws-muted); }
+.plan-amounts dd { margin:3px 0 0; font-weight:600; }
+.workspace .plan-history h3,.workspace .plan-history h4 { font-size:1rem; }
 @container (max-width: 650px) {
   .data-table, .data-table tbody { display:block; }
   .data-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }

@@ -1,9 +1,10 @@
 # Alembic operations and recovery
 
 Run from `backend/` with `.venv` active. The current single head is
-`0005_ledger_workflows`. The chain is
+`0008_planning_integrity`. The chain is
 `0001_fintrack` → `0002_auth_sessions` → `0003_finance_management` →
-`0004_advanced_transactions` → `0005_ledger_workflows`. The initial revision
+`0004_advanced_transactions` → `0005_ledger_workflows` → `0006_budget_goals`
+→ `0007_goal_contrib_key` → `0008_planning_integrity`. The initial revision
 contains ordered PostgreSQL DDL for 22 application tables, named indexes,
 unique/check constraints, 34 foreign keys and trigger functions. The auth
 revision extends `refresh_tokens` with session-family fields and a partial
@@ -22,6 +23,14 @@ backfills recurring origins, legacy paid bills, schedule currency and inactive
 status without changing ledger amounts. Neither upgrade drops a table.
 Index creation/check validation can hold locks. Schedule a quiet write window.
 
+`0006` preserves legacy monthly plans, backfills inclusive dates, replaces the
+old monthly uniqueness constraint with an active scope/window index, adds three
+budget child tables and extends goals and preferences. `0007` adds a nullable
+contribution key and partial unique owner/key index. `0008` adds planning audit
+entities, rollover cap, history indexes and category/goal currency triggers,
+replaces the INR-only allocation function and inserts missing open period and
+threshold rows. Review legacy data for incompatible links before migration.
+
 `alembic/env.py` imports all models, renders the underlying PostgreSQL types
 for the Python bind validators, and compares live schema and metadata. The
 revisions are self-contained. API startup does not run DDL or seed. The
@@ -31,7 +40,7 @@ owner-role upgrade. Do not stamp a revision in place of applying its DDL.
 
 ### Existing private cluster
 
-Stop only the FinTrack launcher. From `backend/`, use the guarded
+Quiesce FinTrack writes and its worker. If the socket is not running, from `backend/` use the guarded
 `app.db.local.development_db()` context with the existing mode-0700
 `.local-pg` and its initialization marker. Verify the yielded socket path,
 `current_database() = 'fintrack_dev'`, null `inet_server_addr()`, expected
@@ -40,20 +49,21 @@ for a mode-0600 `pg_dump -Fc` outside Git, with `-h "$PWD/.local-pg"` and
 `-d fintrack_dev`. List the archive, verify its checksum, restore into a fresh
 disposable cluster, compare the revision and rows, and review the pending DDL.
 
-For the reviewed 0003 → 0005 upgrade, bind an owner connection inside
+For the reviewed 0005 → 0008 upgrade, bind the verified socket owner connection inside
 `engine.begin()` to `Config("alembic.ini").attributes["connection"]` and use
-`command.upgrade(config, "0005_ledger_workflows")`. Grant only the newly
+`command.upgrade(config, "0008_planning_integrity")`. Grant only the newly
 created tables to the existing runtime role:
 
 ```sql
 GRANT SELECT, INSERT, UPDATE, DELETE ON
-  public.recurring_occurrences, public.subscriptions, public.notification_preferences,
-  public.transaction_tags, public.transaction_tag_links, public.import_batches,
-  public.import_batch_rows, public.bulk_requests TO fintrack_app;
+  public.budget_allocations, public.budget_period_records, public.budget_thresholds
+  TO fintrack_app;
 ```
 
 Run `command.check(config)` on the same connection and compare pre-existing
-rows, active defaults and the revision before commit. Verify application-role
+rows (including all old columns on extended tables), 30 active defaults and
+the revision before commit. Confirm `fintrack_app` has no schema creation
+rights or Alembic version writes. Verify application-role
 privileges and health on restart. Downgrading would discard workflow history;
 use the verified backup in an isolated recovery target instead.
 
@@ -75,8 +85,8 @@ The first three commands need no credentials. `--sql` emits SQL only.
 4. `alembic upgrade head`, count the tables, repeat `alembic check`.
 5. Run `python -m app.db.seed` twice. Assert 30 defaults and zero users.
 
-The online downgrade is guarded by a loopback/socket and disposable-name
-check. Never run downgrade testing on Neon or a shared database. Alembic
+Head downgrade requires a loopback/socket and disposable name. Do not rely on
+this guard for intermediate revisions. Never downgrade a persistent DB. Alembic
 does not detect every PostgreSQL check or trigger change. The integration
 suite also tests the guards by exercising actual writes, including rollback
 and competing sessions.
@@ -99,8 +109,8 @@ Alembic prefers `DIRECT_DATABASE_URL` and uses `NullPool`. The seed command
 uses `DATABASE_URL`, inserts only the 20 expense and 10 income defaults in
 one transaction, and ignores unique conflicts. It does not update existing
 rows or create users, credentials, balances or transactions. Expected on a
-fresh installation: head `0005_ledger_workflows`, no pending upgrade operations,
-30 defaults and 31 tables including Alembic's. A repeated seed on that same
+fresh installation: head `0008_planning_integrity`, no pending upgrade operations,
+30 defaults and 34 tables including Alembic's. A repeated seed on that same
 state inserts zero. No remote migration or seed has been performed here.
 
 ## Future revisions

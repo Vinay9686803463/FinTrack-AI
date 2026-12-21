@@ -1,6 +1,6 @@
 # Architecture
 
-## Step 4 runtime
+## Workspace runtime
 
 FinTrack AI has two independently runnable processes. The browser and API
 exchange liveness, authentication, profile and email-link state. The protected
@@ -19,6 +19,8 @@ FastAPI: http://localhost:8001
   /users/me → verified owner → lazy SQLAlchemy → Psycopg 3 → PostgreSQL
   /accounts, /categories, /transactions, /transfers, /finance → owner-scoped ledger
   /analytics/* → owner-scoped aggregates (Decimal SQL, comparisons, trends)
+  /budgets, /goals → limits, history, thresholds and savings allocations
+  /notifications → owner inbox, preferences and on-demand reminder checks
   /transactions/{id}/receipts, /receipts/* → owner checks → private storage
   Alembic CLI → direct connection → versioned DDL
 ```
@@ -38,6 +40,7 @@ and normalized SVG coordinates; changing a time range selects artwork.
 | `components/layout`, `components/common` | Navigation, branded footer, connection state, native modal tour and shared fallbacks. |
 | `components/dashboard` | Recharts curves and original SVG artwork for the public preview. |
 | `pages/dashboard`, `analytics`, `accounts`, `transactions`, `categories`, `transfers` | Authenticated pages, URL-backed analytics filters, query states, server-side history controls and private receipt actions. |
+| `pages/budgets`, `pages/goals`, `components/planning` | Planning forms, summaries, detail views, progress, charts and accessible data tables. |
 | `pages/`, `hooks/`, `services/`, `store/` | Page composition, query lifecycle, HTTP transport and shared UI state respectively. |
 | `styles/`, `utils/`, `public/` | Tailwind 4 theme tokens and component CSS, display formatting and original SVG mark. |
 
@@ -58,7 +61,7 @@ and normalized SVG coordinates; changing a time range selects artwork.
   the cookie owner prevents replay of a private request.
 - `useFinanceQuery` prefixes query keys with the owner ID. `useFinanceMutation`
   guards submissions and invalidates the owner's queries after successful writes.
-  Transaction and transfer drafts reuse a request key for unchanged retries.
+  Transaction, transfer and goal contribution drafts reuse a request key for unchanged retries.
   Receipt previews use temporary object URLs, revoked on close or unmount.
 - TanStack Query forwards cancellation to the footer health probe. Zustand
   holds the memory-only session and UI state; `ProtectedRoute` rechecks
@@ -83,7 +86,7 @@ application does not start workers, run migrations or contact providers.
 | `app/schemas`, `app/core` | Public Pydantic contracts, settings, Argon2id/JWT helpers, rate limiting, logging and exception redaction. |
 | `app/middleware` | Request IDs, security headers, method, route template, status, elapsed time and redacted 500s. |
 | `app/db`, `alembic/` | Lazy SQLAlchemy sessions, local cluster launcher, seed, admin promotion, preflight and versioned schema. |
-| `app/models`, `repositories`, `services` | 30 typed mappings, locked writes, audit events, ownership-scoped reads, Decimal calculations, workflows, transfers and mail/Google adapters. |
+| `app/models`, `repositories`, `services` | 33 typed mappings, locked writes, audit events, ownership-scoped reads, Decimal calculations, workflows, transfers, planning and mail/Google adapters. |
 | `app/scheduler.py` | Explicit trusted worker, separate from ASGI processes. Locks each eligible owner; no public all-user trigger. |
 | `app/ai`, `ml`, `tasks`, `utils` | Reserved for consent-aware integrations, local models, scheduled work and shared helpers. |
 
@@ -123,8 +126,8 @@ the machine-readable contract is at `/openapi.json`.
 ## Financial data decisions
 
 The [database architecture](DATABASE.md) describes current enforcement and
-the [field dictionary](DATABASE_SCHEMA.md) documents the five revisions through
-`0005_ledger_workflows`. Identity
+the [field dictionary](DATABASE_SCHEMA.md) documents the eight revisions through
+`0008_planning_integrity`. Identity
 is now supplied by verified sessions rather than an arbitrary payload. Rules
 concerning reports, automation and external processing also apply to future
 steps; see [authentication](AUTHENTICATION.md) and [security](SECURITY.md).
@@ -141,6 +144,24 @@ steps; see [authentication](AUTHENTICATION.md) and [security](SECURITY.md).
 | Idempotent recurrence | Derive a stable occurrence key from the owner, schedule and intended due occurrence. Enforce a unique constraint and record the occurrence and ledger entry in a single transaction. Retries and concurrent runs must not create duplicates. |
 | Admin privacy | Never expose private transactions to platform admins, even via search, logs, announcements, diagnostics, reports or exports. Provide only operational metadata and privacy-preserving aggregate analytics. |
 | AI consent | Never send financial data, receipts or derived details to external AI services without appropriate informed user consent for that purpose. Minimize and redact inputs, support withdrawal, and check consent again when running queued work. |
+
+### Budget and goal planning
+
+The verified `/budgets` and `/goals` API routers call `budget_service` and
+`goal_service` in the request transaction. Budgets read the existing ledger
+by owner, account currency, category and inclusive dates. A grouped query
+computes spending independently of threshold and allocation rows. Only an
+explicit rollover closes a period; dashboard and analytics reads are passive.
+Goal totals and estimates come from signed contribution aggregates. No
+planning operation calls a ledger posting service.
+
+The React routes share `usePlanning` for owner-keyed lists, UUID detail links,
+archived records and currency summaries. `PlanningOverview` uses those same
+summaries on the dashboard and analytics. Account, date and category filters
+on a historical report do not change the active plan window. Recharts uses
+numeric coordinates; tooltips and table alternatives retain decimal strings.
+The notification bell and inbox construct internal links from known entity
+types and encoded IDs. See [API contracts](API_REFERENCE.md#budgets-and-savings-goals).
 
 ### Transaction workflows
 

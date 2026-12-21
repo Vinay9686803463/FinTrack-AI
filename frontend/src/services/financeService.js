@@ -1,7 +1,15 @@
 import { api } from './api'
+import { read as workflowRead } from './workflows'
 
 const p = (path) => api.get(path, { private: true }).then((r) => r.data)
 const send = (method, path, data) => api.request({ method, url: path, data, private: true }).then((r) => r.data)
+
+async function read(path, params, signal) {
+  // A transient StrictMode mount can be cancelled in the same turn.
+  await Promise.resolve()
+  signal?.throwIfAborted()
+  return workflowRead(path, params, signal)
+}
 
 export const finance = {
   summary: (currency = 'INR') => p(`/finance/summary?currency=${currency}`),
@@ -69,31 +77,22 @@ export const finance = {
   }).then((response) => response.data),
   deleteReceipt: (id) => api.delete(`/receipts/${id}`, { private: true }).then((r) => r.data),
 
-  budgets: (params = {}) => {
-    const q = new URLSearchParams()
-    if (params.include_archived) q.set('include_archived', 'true')
-    if (params.currency) q.set('currency', params.currency)
-    const s = q.toString()
-    return p(`/budgets${s ? `?${s}` : ''}`)
-  },
-  budgetSummary: (currency = 'INR') => p(`/budgets/summary?currency=${currency}`),
-  budget: (id) => p(`/budgets/${id}`),
+  budgets: (params, signal) => read('/budgets', params, signal),
+  budgetSummary: (currency = 'INR', signal) => read('/budgets/summary', { currency }, signal),
+  budget: (id, signal) => read(`/budgets/${id}`, {}, signal),
   createBudget: (data) => send('post', '/budgets', data),
   updateBudget: (id, data) => send('patch', `/budgets/${id}`, data),
   archiveBudget: (id) => send('post', `/budgets/${id}/archive`),
   restoreBudget: (id) => send('post', `/budgets/${id}/restore`),
-  budgetPeriods: (id) => p(`/budgets/${id}/periods`),
-  budgetAllocations: (id) => p(`/budgets/${id}/allocations`),
+  budgetPeriods: (id, page = 1, signal) => read(`/budgets/${id}/periods`, { page }, signal),
+  budgetComparison: (id, signal) => read(`/budgets/${id}/comparison`, {}, signal),
+  budgetAllocations: (id, signal) => read(`/budgets/${id}/allocations`, {}, signal),
   setBudgetAllocations: (id, allocations) => send('put', `/budgets/${id}/allocations`, { allocations }),
-  rolloverBudget: (id) => send('post', `/budgets/${id}/rollover`),
+  rolloverBudget: (id, period_end) => send('post', `/budgets/${id}/rollover`, { period_end }),
 
-  goals: (params = {}) => {
-    const q = new URLSearchParams()
-    if (params.include_archived) q.set('include_archived', 'true')
-    const s = q.toString()
-    return p(`/goals${s ? `?${s}` : ''}`)
-  },
-  goal: (id) => p(`/goals/${id}`),
+  goals: (params, signal) => read('/goals', params, signal),
+  goalSummary: (currency = 'INR', signal) => read('/goals/summary', { currency }, signal),
+  goal: (id, signal) => read(`/goals/${id}`, {}, signal),
   createGoal: (data) => send('post', '/goals', data),
   updateGoal: (id, data) => send('patch', `/goals/${id}`, data),
   archiveGoal: (id) => send('post', `/goals/${id}/archive`),
@@ -101,6 +100,6 @@ export const finance = {
   pauseGoal: (id) => send('post', `/goals/${id}/pause`),
   resumeGoal: (id) => send('post', `/goals/${id}/resume`),
   completeGoal: (id) => send('post', `/goals/${id}/complete`),
-  goalContributions: (id) => p(`/goals/${id}/contributions`),
+  goalContributions: (id, page = 1, signal) => read(`/goals/${id}/contributions`, { page }, signal),
   addGoalContribution: (id, data) => send('post', `/goals/${id}/contributions`, data),
 }

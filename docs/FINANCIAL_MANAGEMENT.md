@@ -3,7 +3,7 @@
 ## Scope
 
 Verified users can manage the ledger, review analytics, schedule payments,
-classify and import entries, and download statements.
+plan budgets and savings, classify and import entries, and download statements.
 
 ## Protected browser routes
 
@@ -18,6 +18,8 @@ classify and import entries, and download statements.
 | `/transfers`, `/transfers/:id` | Create, page through, inspect or reverse transfers. |
 | `/recurring`, `/subscriptions` | Schedule income/expenses, manage trials, preview dates and review actual payments. |
 | `/bills` | Dated list and calendar, reminders, payments and cancellation. |
+| `/budgets` | Add, edit, archive or restore limits. Open Details for allocations, expenses, previous spending, daily trends, rollover and period history. |
+| `/goals` | Track targets, link accounts, contribute, withdraw, pause, resume, archive, restore and inspect dated history. |
 | `/notifications` | Filter reminders, edit preferences, mark read/unread or dismiss. |
 | `/tags` | Define colors and names, view usage, archive, restore or delete unused tags. |
 | `/imports`, `/exports`, `/reports` | Preview CSV, review duplicates, see import history, download CSV or PDF. |
@@ -84,6 +86,36 @@ writes refresh related pages. Logout and session expiry clear the cache.
 - Server-side parsing, safe generated storage keys and authenticated
   owner-scoped upload/list/preview/download/delete. See [file restrictions](RECEIPT_STORAGE.md).
 - Local ignored storage in development; not durable for serverless production.
+
+## Budgets and savings goals
+
+Use **Add budget** to choose one expense category or all expenses. Calendar
+months, quarters and years automatically align to their boundaries. Weekly
+plans start on the chosen day; custom plans include both dates. A second
+non-archived plan cannot overlap the same scope and currency. Use **Manage
+allocations** on an overall budget to split its base limit. Clear a field to
+remove a split. Archived categories retain history; their allocations can be
+reduced or removed.
+
+Enter comma-separated alert percentages. **Notifications → Reminder
+preferences** controls new alerts. **Check reminders** checks the signed-in
+owner's eligible budgets, as does the trusted worker. A final check runs at
+rollover. Opening the dashboard does not send alerts. After the last local
+day, use **Apply rollover** on an enabled budget to close that period. Its
+snapshot remains fixed even after a later correction to the ledger.
+
+Use **Add goal** to set an amount and currency, with an optional target date
+and account. Contributions allocate existing funds. A withdrawal releases
+an allocation from the same account; neither changes the account balance.
+On a lost response, retry the unchanged form to reuse its request key.
+Check history before starting a new entry. Deposits require an active goal
+and an active non-credit account. Withdrawals remain possible while paused
+or completed. Restore an archived goal before changing it. Archiving alone
+does not release an allocation.
+
+The dashboard and analytics link to current plans in the displayed currency.
+Historical report filters do not redefine a plan. Chart data is also available
+in tables. See [calculation examples](FINANCIAL_CALCULATIONS.md#planning).
 
 ## Scheduled money
 

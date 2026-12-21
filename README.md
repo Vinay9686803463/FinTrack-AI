@@ -3,9 +3,11 @@
 **FinTrack AI – AI-Powered Personal Finance Management System**
 
 FinTrack AI is a personal finance project for tracking spending, budgeting and
-saving in Indian rupees. It pairs a React web client with a versioned FastAPI
+saving, with INR as the default currency and separate totals per currency.
+It pairs a React web client with a versioned FastAPI
 service. Verified users can manage accounts, transactions, transfers, categories
-and private receipts, plan recurring payments, and import and report on their data.
+and private receipts, set budgets and savings goals, plan recurring payments,
+and import and report on their data.
 AI and machine learning features remain planned.
 
 ## Current status
@@ -27,8 +29,12 @@ AI and machine learning features remain planned.
   expense heatmap, URL-backed filters, and responsive/light-dark reporting.
 - **Step 6** — recurring income and expenses, subscriptions, bill payments,
   reminders, notifications, CSV review, CSV/PDF downloads, tags, bulk actions
-  and advanced history. Current head: `0005_ledger_workflows` (30 application
-  tables, 30 global categories). [Local verification](docs/STEP_6_REPORT.md).
+  and advanced history. [Local verification](docs/STEP_6_REPORT.md).
+- **Step 7** — `/budgets` for limits, category allocations, alerts, comparisons
+  and capped rollover; `/goals` for targets and reversible allocations of
+  existing funds. Planning does not post transactions. Schema head:
+  `0008_planning_integrity` (33 application tables, 30 global categories).
+  [Verification and status](docs/STEP_7_REPORT.md).
 
 The welcome page is a public preview. After `/register`, verify via the
 local mailbox and sign in at `/login`. `/dashboard` starts empty and shows
@@ -62,7 +68,7 @@ configured external database, start the API with
 instead. See [local setup](docs/SETUP.md) and [database setup](docs/DATABASE_SETUP.md).
 
 For an existing local cluster, follow the [backup and upgrade procedure](docs/MIGRATIONS.md)
-before using Step 6. PDF generation requires DejaVu Sans or Noto Sans on the API host.
+before using Step 7. PDF generation requires DejaVu Sans or Noto Sans on the API host.
 With the local launcher running, `.venv/bin/python -m app.scheduler --local --limit 50`
 from `backend/` posts due automatic entries and generates reminders. This command
 changes the ledger. See [scheduler and payment rules](docs/FINANCIAL_MANAGEMENT.md#scheduled-money).
@@ -105,6 +111,7 @@ serverless use requires a durable private storage adapter.
 .venv/bin/python -m pip check
 .venv/bin/python -m ruff check .
 .venv/bin/python -m ruff format --check .
+.venv/bin/python -m pytest -v tests/test_budgets_goals.py
 .venv/bin/python -m pytest -v
 .venv/bin/python -m alembic heads
 .venv/bin/python -m alembic history
@@ -115,14 +122,14 @@ npm ls --depth=0
 npm run lint
 npm test
 npm run build
-npm run test:e2e -- e2e/step6.spec.js
+npm run test:e2e -- e2e/step7.spec.js
 npm run test:e2e
 ```
 
 Tests provision disposable PostgreSQL clusters; they never use SQLite or the
 persistent development database. Browser tests use an independent cluster,
 temporary mailbox, private receipt directory, loopback API and web port 5184.
-See [testing](docs/TESTING.md) and the [Step 6 report](docs/STEP_6_REPORT.md) for results.
+See [testing](docs/TESTING.md) and the [Step 7 report](docs/STEP_7_REPORT.md) for results.
 
 ## Project guide
 
@@ -142,13 +149,13 @@ See [testing](docs/TESTING.md) and the [Step 6 report](docs/STEP_6_REPORT.md) fo
 | [`docs/EMAIL_SETUP.md`](docs/EMAIL_SETUP.md) | SMTP and local mail capture |
 | [`docs/REDIS_SETUP.md`](docs/REDIS_SETUP.md) | Upstash REST rate limiting |
 | [`docs/DATABASE.md`](docs/DATABASE.md) | Sessions, financial calculations and security boundaries |
-| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | All 30 tables and fields across revisions |
+| [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | All 33 tables and fields across revisions |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Runtime, migration and scheduler requirements |
 | [`docs/ER_DIAGRAM.md`](docs/ER_DIAGRAM.md) | Mermaid relationship diagram |
 | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) | Revisions, verification, seed, backup and recovery |
 | [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) | All 15 development steps |
 | [`docs/FEATURE_CHECKLIST.md`](docs/FEATURE_CHECKLIST.md) | Delivery status of all 44 planned features |
-| [`.github/workflows/`](.github/workflows/) | Reserved for future automation |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Backend, frontend and dependent browser regression jobs on pushes and pull requests to `main` |
 
 ## License
 

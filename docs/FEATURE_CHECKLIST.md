@@ -56,9 +56,9 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 11. Custom categories — Step 4
 - [x] 12. Multiple financial accounts — Step 4
 - [x] 13. Account transfers and safe reversals — Step 4
-- [ ] 14. Monthly budgets — Step 7
-- [ ] 15. Budget alerts — Step 7
-- [ ] 16. Savings goals — Step 7
+- [x] 14. Overall and category budgets, including monthly limits, allocations, comparisons and rollover — Step 7
+- [x] 15. Budget alerts with thresholds, preferences, overspending and deduplication — Step 7
+- [x] 16. Savings goals, progress, estimates and contribution history — [Step 7](STEP_7_REPORT.md)
 - [x] 17. Recurring transactions — Step 6
 - [x] 18. Bill reminders — Step 6
 
@@ -78,6 +78,15 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 6D. Transaction tags, confirmed bulk operations and advanced history filters
 - [x] 6E. Database, protected APIs, responsive pages and dashboard integration
 - [x] 6F. [Local verification, security, performance and documentation](STEP_6_REPORT.md)
+
+### Step 7 budget and financial goal management
+
+- [x] 7A. Owner-scoped spending limits, periods, currency and overlap checks
+- [x] 7B. Category allocation actuals, rollover caps, snapshots and trends
+- [x] 7C. Threshold and overspending alerts in the inbox and scheduler
+- [x] 7D. Savings targets, lifecycle, estimates and replay-safe allocations
+- [x] 7E. Protected planning routes, overview links and accessible charts
+- [x] 7F. [Regression suites, data preservation, performance and documentation](STEP_7_REPORT.md)
 
 ### AI and machine learning
 
@@ -107,7 +116,7 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 
 ### Operations
 
-- [ ] 41. Redis rate limiting — Step 14 (Upstash core implemented in Step 3; CI pending)
-- [ ] 42. Automated testing — Step 14 (backend/unit/browser suites implemented; CI pending)
-- [ ] 43. GitHub Actions — Step 14
+- [ ] 41. Redis rate limiting — Step 14 (Upstash core implemented in Step 3; live verification pending)
+- [x] 42. Automated testing — backend, unit and browser regression suites in CI
+- [x] 43. GitHub Actions — [CI workflow](../.github/workflows/ci.yml) for `main` and pull requests
 - [ ] 44. Vercel deployment — Step 15

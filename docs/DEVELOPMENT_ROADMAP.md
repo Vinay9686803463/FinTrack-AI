@@ -1,7 +1,7 @@
 # Development roadmap
 
-**Current local milestone: Step 6, advanced transaction management — complete locally;
-Step 7 has not started.** Neon and live external provider verification are
+**Current milestone: Step 7, budget and financial goal management.**
+[Verification and release status](STEP_7_REPORT.md). Neon and live external provider verification are
 pending. Numbers in parentheses refer to the
 [feature checklist](FEATURE_CHECKLIST.md). The
 [architecture decisions](ARCHITECTURE.md#financial-data-decisions)
@@ -64,8 +64,11 @@ See [verification and migration evidence](STEP_6_REPORT.md) for 6F.
 
 ### Step 7 — Budgets and goals (14–16)
 
-Add monthly budgets, budget alerts and savings goals. Verify period
-boundaries, alert deduplication, progress calculations and category changes.
+Owner-local overall and category budgets (7A), category allocations, comparisons,
+period history and capped rollover (7B), deduplicated budget alerts (7C),
+and savings targets with replay-safe deposits and withdrawals (7D). The
+protected workspace, dashboard, analytics and inbox share these records (7E).
+See [verification, migrations and measurements](STEP_7_REPORT.md) for 7F.
 
 ### Step 8 — Scheduled money and reminders (17–18, 31) — delivered in Step 6
 
@@ -108,8 +111,8 @@ must never be able to inspect private transactions.
 
 ### Step 14 — Resilience and automation (41–43)
 
-Implement Redis rate limiting via Upstash, expand automated testing across
-services and browser workflows, and configure GitHub Actions. Require checks
+Verify the Upstash adapter against a configured service, expand automated
+testing and extend the [existing GitHub Actions workflow](../.github/workflows/ci.yml). Require checks
 for permissions, money invariants, concurrency, privacy, accessibility,
 migrations, lint and builds. Exercise service failure and recovery.
 

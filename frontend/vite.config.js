@@ -10,6 +10,11 @@ export default defineConfig({
   cacheDir: process.env.FINTRACK_TEST_INBOX ? 'node_modules/.vite-browser-tests' : undefined,
   server: localServer,
   preview: localServer,
+  build: {
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'http', test: /node_modules\/axios\// }] } },
+    },
+  },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{js,jsx}'],

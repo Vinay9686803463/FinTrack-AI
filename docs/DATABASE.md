@@ -2,18 +2,20 @@
 
 FinTrack AI targets **PostgreSQL 15 or newer**. PostgreSQL 15 introduced
 `NULLS NOT DISTINCT`, used to enforce uniqueness for global categories and
-overall monthly limits and predictions. Local verification uses PostgreSQL
+overall budget windows and monthly predictions. Local verification uses PostgreSQL
 18.7. `0002_auth_sessions` backfills the existing `refresh_tokens` table.
 `0003_finance_management` adds account descriptions and limits, void state,
 receipt size and finance audit types. `0004_advanced_transactions` expands
 recurring, bill and notification state and adds seven tables. `0005_ledger_workflows`
 adds durable bulk replay, bill series, account destinations, import previews
-and ledger sources. There are 30 application tables. Neon
+and ledger sources. Revisions 0006–0008 add planning periods, allocations,
+thresholds, contribution replay keys and matching-currency checks. There are
+33 application tables. Neon
 connection, migration and seeding are pending.
 
 [Setup](DATABASE_SETUP.md) · [Schema](DATABASE_SCHEMA.md) ·
 [ER diagram](ER_DIAGRAM.md) · [Migrations and recovery](MIGRATIONS.md) ·
-[Authentication](AUTHENTICATION.md) · [Step 6 report](STEP_6_REPORT.md)
+[Authentication](AUTHENTICATION.md) · [Step 7 report](STEP_7_REPORT.md)
 
 ## Connection lifecycle
 
@@ -91,8 +93,8 @@ user timezone is `Asia/Kolkata`.
 | Total balance | Sum owner balances in one currency, including archived accounts. Never add INR to another currency. |
 | Monthly spending | Expenses between the first and last calendar day, inclusive. |
 | Category spending | Expenses matching the owner's transactions and requested category. |
-| Budget utilization | 100 × spending / positive budget. Values above 100 remain visible. |
-| Remaining budget | Budget − spending. Negative means overspent. |
+| Budget utilization | 100 × spending / (base + carry-in). Values above 100 remain visible. |
+| Remaining budget | Base + carry-in − spending. Negative means overspent. |
 | Saved amount | Deposits − withdrawals, optionally for one account within the goal. |
 | Goal progress | 100 × saved amount / positive target. |
 
@@ -116,12 +118,15 @@ the row or its attachments. All aggregates ignore voids. History can include
 them and combine transfers with entries via a paginated, owner-scoped SQL
 `UNION ALL`. See [calculation examples](FINANCIAL_CALCULATIONS.md).
 
-`record_contribution` locks the owned account, then the goal, before checking
+`record_contribution` locks the user, owned account, then the goal, before checking
 available allocations. A withdrawal cannot exceed the amount earmarked in
 that account for the goal. A PostgreSQL trigger serializes direct writers via
 the parent goal and rejects negative allocations, including edits or deletes.
-Contributions allocate INR already in accounts: they do not debit an account,
-create income/expenses, or guarantee available cash.
+Contributions allocate existing funds in the goal's currency. The API checks
+the current balance less all outstanding allocations (including archived goals)
+before a new deposit. This does not debit an account, post income or expenses,
+or reserve cash against subsequent ledger spending. Withdrawals also check
+the minimum running allocation since the requested date.
 
 ### Ownership and privacy
 

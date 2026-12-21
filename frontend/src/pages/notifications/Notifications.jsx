@@ -9,8 +9,9 @@ import { noticePath } from '../../utils/notices'
 const switches = {
   in_app_enabled: 'In-app notifications', bill_reminders_enabled: 'Bills',
   recurring_reminders_enabled: 'Recurring transactions', subscription_reminders_enabled: 'Subscriptions',
+  budget_alerts_enabled: 'Budget alerts',
 }
-const types = ['BILL_REMINDER', 'SUBSCRIPTION_RENEWAL', 'RECURRING_TRANSACTION', 'RECURRING_FAILED']
+const types = ['BILL_REMINDER', 'SUBSCRIPTION_RENEWAL', 'RECURRING_TRANSACTION', 'RECURRING_FAILED', 'BUDGET_ALERT', 'GOAL_ACHIEVEMENT']
 
 function Preferences() {
   const prefs = useWorkflow('/notifications/preferences')

@@ -1,6 +1,6 @@
 # Security controls
 
-This document describes controls implemented through Step 6, how they were
+This document describes controls implemented through Step 7, how they were
 verified locally, and which settings are required before a deployment. It is
 not a claim that external providers have been configured.
 
@@ -134,6 +134,23 @@ unexpected console errors.
   PDF uses text drawing with a local font and no user-supplied paths, markup
   or network resources. Generated reports and private backups contain sensitive
   financial information and belong outside source control.
+
+## Planning controls
+
+- The same verified bearer session, active session lookup, CSRF and origin
+  checks, private `no-store` responses and workflow limiter cover both planning
+  routers. Foreign UUIDs return 404, including history and allocation requests
+  made by another owner with an administrator role.
+- The user row serializes API writes, including overlapping budget creation,
+  restoration, rollover and the account-wide unallocated-funds check. Goal
+  contributions additionally lock the account then the goal. Owner-matched FKs,
+  a category trigger, immutable goal currency, nonnegative allocation trigger
+  and partial unique owner/key index provide database checks. The API checks
+  the entire replay payload and historical withdrawal floor.
+- Planning writes audit the affected entity ID in the same transaction.
+  Notification deduplication survives dismissal. Clients build local links
+  from known types rather than following arbitrary notification URLs.
+  Account balances, notes, keys and descriptions do not belong in diagnostics.
 
 See [Step 4 verification](STEP_4_REPORT.md) for financial isolation tests
 and remaining live Google, SMTP, Upstash, Neon and private object storage work.

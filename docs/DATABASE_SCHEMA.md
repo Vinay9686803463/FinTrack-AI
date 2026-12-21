@@ -1,4 +1,4 @@
-# PostgreSQL schema · `0005_ledger_workflows` (head)
+# PostgreSQL schema · `0008_planning_integrity` (head)
 
 The [initial revision](../backend/alembic/versions/0001_fintrack_initial_schema.py)
 creates 22 application tables plus Alembic's own `alembic_version` table. The
@@ -6,7 +6,7 @@ creates 22 application tables plus Alembic's own `alembic_version` table. The
 `refresh_tokens` in place. The [finance revision](../backend/alembic/versions/0003_finance_management.py)
 adds five columns and updates checks. [0004](../backend/alembic/versions/0004_advanced_transactions.py)
 and [0005](../backend/alembic/versions/0005_ledger_workflows.py) extend the ledger.
-Head has 327 application columns and 56 foreign keys across 30 tables.
+Revisions 0006–0008 extend planning. Head has 370 application columns and 64 foreign keys across 33 tables.
 See the [relationships](ER_DIAGRAM.md) and
 [financial rules](DATABASE.md).
 
@@ -95,21 +95,27 @@ unique per owner. Indexes on both accounts and `(user_id,transfer_date)`.
 Reversals are new rows with `reverse:<original UUID>` keys, not extra columns.
 
 **10. `budgets` · T** — `user_id UUID`, `category_id UUID?`, `amount M`,
-`month S`, `year S`, `alert_threshold S`.
-Positive limit; threshold 1–100, default 80. One `(user_id,year,month,category_id)`
-with nulls not distinct: null means an overall budget. Optional category must
-be an accessible expense category. Months are 1–12 and years 1–9999.
+`month S?`, `year S?`, legacy `alert_threshold S` (1–100), `name V(120)`,
+`currency V(3)`, `period_type V(12)`, `start_date DATE`, `end_date DATE`,
+`rollover_enabled B`, `rollover_amount M`, `rollover_cap M?`, `is_archived B`,
+`archived_at TS?`. Positive base and optional positive cap. Partial unique
+`(user_id,currency,start_date,end_date,category_id)` for non-archived rows,
+nulls not distinct. A null category denotes an overall budget. API checks
+partial overlaps under the owner lock. Month/year retained for monthly plans.
 
 **11. `savings_goals` · T** — `user_id UUID`, `title V(200)`, `description V?`,
 `target_amount M`, `target_date DATE?`, `icon V(64)?`, `color V(7)?`,
 `status V(12)`. Positive target; ACTIVE by default, COMPLETED, PAUSED or
-CANCELLED. Unique `(user_id,id)`. Saved amount is derived.
+CANCELLED. Unique `(user_id,id)`. `currency V(3)` immutable, optional owned
+`linked_account_id UUID?`, `is_archived B`, `archived_at TS?`, `completed_at TS?`.
+Saved amount is derived.
 
 **12. `goal_contributions` · T** — `user_id UUID`, `goal_id UUID`,
 `account_id UUID`, `amount M`, `contribution_date DATE`, `contribution_type V(12)`,
-`notes V?`. Positive DEPOSIT or WITHDRAWAL. Goal and account must be owned.
-Immutable allocation scope; aggregate must stay nonnegative per INR account
-and goal. Index `(user_id,goal_id,account_id)`.
+`notes V?`, `idempotency_key V(128)?` (required by API, unique per owner when
+present). Positive DEPOSIT or WITHDRAWAL. Owned goal and account must use
+the same currency. Immutable scope; aggregate nonnegative per account and goal.
+Indexes on owner/goal/account and owner/goal/contribution date/creation/id.
 
 **13. `recurring_transactions` · T** — `user_id UUID`, `account_id UUID`,
 `category_id UUID`, `title V(200)`, `amount M`, `transaction_type V(10)`,
@@ -181,7 +187,8 @@ when both are present. Inactive by default.
 `entity_type V(32)`, `entity_id UUID?`, `metadata_json JSONB`.
 Actor/created index. Action: CREATE, UPDATE, ARCHIVE, DELETE, LOGIN or LOGOUT.
 Entity: USER, CATEGORY, ANNOUNCEMENT, SYSTEM_SETTING, SESSION, ACCOUNT,
-TRANSACTION, TRANSFER or RECEIPT. The optional
+TRANSACTION, TRANSFER, RECEIPT, BUDGET, BUDGET_ALLOCATION, BUDGET_ALERT,
+BUDGET_PERIOD, GOAL or GOAL_CONTRIBUTION. The optional
 entity UUID is a historical reference, not a polymorphic foreign key.
 Metadata is `{}` or a single `outcome` of SUCCESS, FAILURE or DENIED.
 
@@ -215,7 +222,7 @@ owner/schedule. The linked schedule owns the posting mode and occurrence key.
 
 **25. `notification_preferences` · T** — unique owner, `in_app_enabled B`,
 `bill_reminders_enabled B`, `subscription_reminders_enabled B`,
-`recurring_reminders_enabled B`, all default true.
+`recurring_reminders_enabled B`, `budget_alerts_enabled B`, all default true.
 
 **26. `transaction_tags` · T** — `name V(60)`, `color V(7)?`, `is_archived B`;
 unique owner/name and owner/id. The API checks case-insensitive names.
@@ -235,3 +242,19 @@ index. Outcomes: IMPORTED, DUPLICATE, FAILED, SKIPPED.
 
 **30. `bulk_requests` · C** — `request_key UUID`, `digest V(64)`;
 owner/key unique. Records only committed request identities.
+
+## Planning tables
+
+All three have `user_id UUID` and `budget_id UUID` with an owner-matched
+parent FK (`ON DELETE CASCADE`). Archiving a budget retains all three.
+
+**31. `budget_allocations` · T** — `category_id UUID`, positive `amount M`.
+One row per budget/category. The category trigger checks owner/default and expense type.
+
+**32. `budget_period_records` · T** — `start_date DATE`, `end_date DATE`,
+`allocated_amount M`, `rollover_in M`, `effective_amount M`, `spent_amount M`,
+`currency V(3)`, `is_closed B`. Unique budget/window, indexed owner/budget/start.
+Open spending is read live. Closed spending is the rollover snapshot.
+
+**33. `budget_thresholds` · T** — `percentage S` (1–1000), unique per
+budget, indexed owner/budget. These rows are authoritative for notifications.

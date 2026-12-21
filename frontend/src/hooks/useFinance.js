@@ -46,7 +46,7 @@ export function useFinanceMutation(mutationFn, message, onSaved) {
     submitting.current = true
     mutation.mutate(data)
   }
-  return { submit, busy: mutation.isPending }
+  return { submit, busy: mutation.isPending, error: mutation.error }
 }
 
 // Keep the same key on a network retry, but give a changed or completed draft a new one.

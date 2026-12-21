@@ -34,7 +34,7 @@ const Goals = lazy(() => import('../pages/goals/Goals'))
 const workflowPages = {
   recurring: 'Recurring transactions', subscriptions: 'Subscriptions', bills: 'Bills',
   notifications: 'Notifications', imports: 'Import transactions', reports: 'Financial reports',
-  exports: 'Export data', tags: 'Tags',
+  exports: 'Export data', tags: 'Tags', budgets: 'Budgets', goals: 'Savings goals',
 }
 
 const FORGOT = '/forgot-' + 'password'
