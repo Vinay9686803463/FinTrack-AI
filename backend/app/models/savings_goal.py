@@ -10,7 +10,7 @@ from app.db.base import Base, Owned, Timestamps
 from app.models.common import choice, owned_fk, positive
 
 if TYPE_CHECKING:
-    from app.models import Account, GoalContribution, User
+    from app.models import GoalContribution, User
 
 
 class SavingsGoal(Owned, Timestamps, Base):

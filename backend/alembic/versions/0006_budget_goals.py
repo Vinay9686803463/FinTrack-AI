@@ -28,9 +28,7 @@ def upgrade() -> None:
     )
     op.add_column(
         "budgets",
-        sa.Column(
-            "period_type", sa.String(length=12), server_default="MONTHLY", nullable=False
-        ),
+        sa.Column("period_type", sa.String(length=12), server_default="MONTHLY", nullable=False),
     )
     op.add_column("budgets", sa.Column("start_date", sa.Date(), nullable=True))
     op.add_column("budgets", sa.Column("end_date", sa.Date(), nullable=True))
@@ -42,15 +40,11 @@ def upgrade() -> None:
     )
     op.add_column(
         "budgets",
-        sa.Column(
-            "rollover_amount", sa.Numeric(19, 2), server_default="0", nullable=False
-        ),
+        sa.Column("rollover_amount", sa.Numeric(19, 2), server_default="0", nullable=False),
     )
     op.add_column(
         "budgets",
-        sa.Column(
-            "is_archived", sa.Boolean(), server_default=sa.text("false"), nullable=False
-        ),
+        sa.Column("is_archived", sa.Boolean(), server_default=sa.text("false"), nullable=False),
     )
     op.add_column("budgets", sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True))
 
@@ -135,9 +129,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.Column(
-            "id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False
-        ),
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.CheckConstraint(
             "amount > 0 AND amount <> 'NaN'::numeric",
             name=op.f("ck_budget_allocations_amount_range"),
@@ -161,7 +153,9 @@ def upgrade() -> None:
             ondelete="RESTRICT",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_budget_allocations")),
-        sa.UniqueConstraint("budget_id", "category_id", name="uq_budget_allocation_budget_category"),
+        sa.UniqueConstraint(
+            "budget_id", "category_id", name="uq_budget_allocation_budget_category"
+        ),
     )
     op.create_index(
         "ix_budget_allocations_user_budget", "budget_allocations", ["user_id", "budget_id"]
@@ -178,9 +172,7 @@ def upgrade() -> None:
         sa.Column("effective_amount", sa.Numeric(19, 2), nullable=False),
         sa.Column("spent_amount", sa.Numeric(19, 2), server_default="0", nullable=False),
         sa.Column("currency", sa.String(length=3), server_default="INR", nullable=False),
-        sa.Column(
-            "is_closed", sa.Boolean(), server_default=sa.text("false"), nullable=False
-        ),
+        sa.Column("is_closed", sa.Boolean(), server_default=sa.text("false"), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column(
             "updated_at",
@@ -194,9 +186,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.Column(
-            "id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False
-        ),
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.CheckConstraint(
             "allocated_amount > 0 AND allocated_amount <> 'NaN'::numeric",
             name=op.f("ck_budget_period_records_allocated_amount_range"),
@@ -248,9 +238,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.Column(
-            "id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False
-        ),
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.CheckConstraint("percentage BETWEEN 1 AND 1000", name="budget_threshold_percentage"),
         sa.ForeignKeyConstraint(
             ["user_id", "budget_id"],
@@ -269,7 +257,9 @@ def upgrade() -> None:
             "budget_id", "percentage", name="uq_budget_threshold_budget_percentage"
         ),
     )
-    op.create_index("ix_budget_thresholds_user_budget", "budget_thresholds", ["user_id", "budget_id"])
+    op.create_index(
+        "ix_budget_thresholds_user_budget", "budget_thresholds", ["user_id", "budget_id"]
+    )
 
     # --- savings goals (extend) ---
     op.add_column(
@@ -279,12 +269,16 @@ def upgrade() -> None:
     op.add_column("savings_goals", sa.Column("linked_account_id", sa.Uuid(), nullable=True))
     op.add_column(
         "savings_goals",
-        sa.Column(
-            "is_archived", sa.Boolean(), server_default=sa.text("false"), nullable=False
-        ),
+        sa.Column("is_archived", sa.Boolean(), server_default=sa.text("false"), nullable=False),
     )
-    op.add_column("savings_goals", sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True))
-    op.add_column("savings_goals", sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column(
+        "savings_goals",
+        sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
+        "savings_goals",
+        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
+    )
     op.create_foreign_key(
         "fk_savings_goals_user_id_linked_account_id_accounts",
         "savings_goals",

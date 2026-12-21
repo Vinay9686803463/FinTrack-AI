@@ -48,7 +48,11 @@ class Budget(Owned, Timestamps, Base):
         Index("ix_budgets_user_id_archived_start", "user_id", "is_archived", "start_date"),
         Index(
             "uq_budgets_owner_scope_window_active",
-            "user_id", "currency", "start_date", "end_date", "category_id",
+            "user_id",
+            "currency",
+            "start_date",
+            "end_date",
+            "category_id",
             unique=True,
             postgresql_where=text("is_archived = false"),
             postgresql_nulls_not_distinct=True,
