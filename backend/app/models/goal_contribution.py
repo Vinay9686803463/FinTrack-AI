@@ -21,6 +21,7 @@ class GoalContribution(Owned, Timestamps, Base):
         positive(),
         choice("contribution_type", ("DEPOSIT", "WITHDRAWAL")),
         Index(None, "user_id", "goal_id", "account_id"),
+        Index("ix_goal_entries_history", "user_id", "goal_id", "contribution_date", "created_at", "id"),
         Index(
             "uq_goal_contributions_user_id_idempotency_key",
             "user_id",

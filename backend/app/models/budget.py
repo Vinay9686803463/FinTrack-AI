@@ -38,6 +38,7 @@ class Budget(Owned, Timestamps, Base):
             "currency = upper(currency) AND length(currency) = 3", name="budget_currency"
         ),
         CheckConstraint("end_date >= start_date", name="budget_period_dates"),
+        CheckConstraint("rollover_cap > 0 AND rollover_cap <> 'NaN'::numeric", name="cap"),
         CheckConstraint(
             "rollover_amount >= 0 AND rollover_amount <> 'NaN'::numeric",
             name="budget_rollover_amount",
@@ -72,6 +73,7 @@ class Budget(Owned, Timestamps, Base):
         SmallInteger, server_default="80"
     )  # legacy/default
     rollover_enabled: Mapped[bool] = mapped_column(server_default=false())
+    rollover_cap: Mapped[Decimal | None]
     rollover_amount: Mapped[Decimal] = mapped_column(server_default="0")
     is_archived: Mapped[bool] = mapped_column(server_default=false())
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -125,6 +127,7 @@ class BudgetPeriodRecord(Owned, Timestamps, Base):
         ),
         CheckConstraint("end_date >= start_date", name="budget_period_record_dates"),
         UniqueConstraint("budget_id", "start_date", "end_date", name="uq_budget_period_window"),
+        Index("ix_budget_history", "user_id", "budget_id", "start_date"),
     )
 
     budget_id: Mapped[UUID] = mapped_column()

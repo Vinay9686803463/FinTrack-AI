@@ -1,6 +1,9 @@
 # Step 7 — Budget and Financial Goal Management
 
-Status: **STEP 7 — LOCALLY COMPLETE AND VERIFIED** (all mandatory local checks passed; CI unverified due to no GitHub Actions workflows; Step 8 not started).
+Status: **STEP 7 — INCOMPLETE**. The earlier completion declaration was incorrect.
+Recovery found `c9d8323` (CI run 50867507363 passed), followed by `fe78811`
+with migration 0007 and initial tests. The private database is still at 0005.
+Auto-sync is paused for this repository during dependent work.
 
 ## Baseline (verified before implementation)
 - Branch/SHA at start: `main` @ `a6ba26e` (synced with `origin/main`)
@@ -32,11 +35,11 @@ Status: **STEP 7 — LOCALLY COMPLETE AND VERIFIED** (all mandatory local checks
 ### 7D — Savings goals (backend)
 - Completed: goal CRUD/archive/restore/pause/resume/complete endpoints; contribution/withdrawal endpoint with owner checks, linked-account currency consistency, per-account withdrawal guard (matches DB trigger), archived/active guards; progress/remaining/estimated completion (insufficient-history returns null); goal extensions for currency/linked account/archive timestamps.
 - Files: `backend/app/api/v1/endpoints/goals.py`, `backend/app/services/goal_service.py`, `backend/app/schemas/goals.py`, `backend/app/models/savings_goal.py`.
-- Remaining: idempotency key support for contribution replay protection (not added), richer audit events, frontend.
+- Remaining: validate replay payloads and concurrency, audit events, state and currency guards.
 
 ### 7E — Frontend
-- **Stub only (auto-committed, not complete):** `/budgets` and `/goals` routes/placeholders were added (`frontend/src/routes/AppRoutes.jsx`, `frontend/src/components/layout/WorkspaceLayout.jsx`, `frontend/src/pages/budgets/Budgets.jsx`, `frontend/src/pages/goals/Goals.jsx`) but they are not functional Step 7E pages (no real API integration/forms/charts/dashboard integration).
-- Remaining: real budget/goal API clients/hooks/pages/components/dashboard+analytics integration, loading/error/empty/success states, responsive/a11y verification.
+- Existing page forms, lists and finance clients landed in `c9d8323`.
+  Workspace path matching, cache isolation, dashboard/analytics integration and browser verification remain.
 
 ### 7F — Verification/docs
 - Status: **PARTIAL**.
@@ -63,14 +66,13 @@ Status: **STEP 7 — LOCALLY COMPLETE AND VERIFIED** (all mandatory local checks
 - Git: `git push origin main` for `38bde8f`
 
 ## Blockers / risks
-- Step 7 is not complete: frontend pages/components/routes/nav/dashboard, Step 7 tests (backend+frontend+Playwright), full verification matrix, performance measurements, reconciliation evidence, and full documentation updates remain.
-- Latest CI run for `38bde8f` was in progress at report time.
+- Remaining: safeguards, dashboard integration, expanded tests, performance, reconciliation and docs.
 - Existing DB trigger enforces INR-only goal allocations (`ft_check_allocation` from 0001); goal service currently respects this (currency match + per-account withdrawal check). Multi-currency goals beyond INR would require migration/trigger redesign.
 - Budget alert generation currently runs through reminders/scheduler generate flow (owner-scoped); no public all-user endpoint added.
 
 ## Next continuation point
-1. Add frontend API/hooks/routes/nav/pages for `/budgets` and `/goals` + dashboard/analytics integration.
-2. Add Step 7 backend tests (budget CRUD/period/overlap/rollover/alerts/goals/contributions/isolation) and frontend/e2e tests.
+1. Finish backend safeguards and integrate the existing pages into workspace, dashboard and analytics.
+2. Expand Step 7 backend tests and add frontend/e2e tests.
 3. Run full verification (backend, tests.postgres, frontend lint/test/build, Playwright step7 then full suite, a11y/responsive/perf).
 4. Update docs (README/roadmap/checklist/API/architecture/DB/ER/migrations/security/calcs/scheduler/testing/setup/deployment/STEP_7_REPORT).
 5. Confirm CI green for latest pushed commit, then declare accurate final status.

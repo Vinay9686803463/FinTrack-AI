@@ -1,23 +1,31 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
-from app.api.dependencies import DB, Verified, csrf
+from app.api.dependencies import DB, Verified, csrf, workflow_limit
 from app.schemas.goals import (
+    ContributionResult,
     GoalContributionCreate,
     GoalContributionResponse,
     GoalCreate,
     GoalResponse,
+    GoalSummary,
     GoalUpdate,
 )
 from app.services import goal_service as goals
 
-router = APIRouter(prefix="/goals", tags=["Goals"], dependencies=[Depends(csrf)])
+router = APIRouter(prefix="/goals", tags=["Goals"], dependencies=[Depends(csrf), Depends(workflow_limit)])
 
 
 @router.get("", response_model=list[GoalResponse])
-def list_goals(user: Verified, db: DB, include_archived: bool = False):
-    return goals.list_goals(db, user.id, include_archived=include_archived)
+def list_goals(user: Verified, db: DB, include_archived: bool = False,
+               page: int = Query(1, ge=1, le=1000), page_size: int = Query(50, ge=1, le=100)):
+    return goals.list_goals(db, user.id, include_archived=include_archived, page=page, page_size=page_size)
+
+
+@router.get("/summary", response_model=GoalSummary)
+def summary(user: Verified, db: DB, currency: str = Query("INR", pattern="^[A-Z]{3}$")):
+    return goals.summary(db, user.id, currency)
 
 
 @router.post("", response_model=GoalResponse, status_code=201)
@@ -75,11 +83,11 @@ def resume_goal(goal_id: UUID, user: Verified, db: DB):
 
 
 @router.get("/{goal_id}/contributions", response_model=list[GoalContributionResponse])
-def list_contributions(goal_id: UUID, user: Verified, db: DB):
-    return goals.list_contributions(db, user.id, goal_id)
+def list_contributions(goal_id: UUID, user: Verified, db: DB, page: int = Query(1, ge=1, le=1000)):
+    return goals.list_contributions(db, user.id, goal_id, page=page)
 
 
-@router.post("/{goal_id}/contributions", status_code=201)
+@router.post("/{goal_id}/contributions", response_model=ContributionResult, status_code=201)
 def add_contribution(goal_id: UUID, data: GoalContributionCreate, user: Verified, db: DB):
     result = goals.add_contribution(db, user, goal_id, data)
     db.commit()

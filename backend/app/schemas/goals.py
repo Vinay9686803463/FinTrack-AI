@@ -11,6 +11,7 @@ from app.schemas.finance import (
     Input,
     Name,
     PositiveMoney,
+    RequestKey,
     Response,
 )
 
@@ -34,13 +35,10 @@ class GoalUpdate(Input):
     linked_account_id: UUID | None = None
     icon: str | None = Field(default=None, max_length=64)
     color: str | None = Field(default=None, max_length=7)
-    is_archived: bool | None = None
 
     @model_validator(mode="after")
     def has_change(self):
-        if not self.model_fields_set:
-            raise ValueError("Supply changes")
-        return self
+        return self.validate_patch("title", "target_amount")
 
 
 class GoalContributionCreate(Input):
@@ -49,7 +47,7 @@ class GoalContributionCreate(Input):
     contribution_date: date
     contribution_type: str = "DEPOSIT"
     notes: str | None = Field(default=None, max_length=500)
-    idempotency_key: str | None = Field(default=None, max_length=128)
+    idempotency_key: RequestKey
 
     @model_validator(mode="after")
     def validate_type(self):
@@ -90,3 +88,18 @@ class GoalResponse(Response):
     progress_percent: DecimalText = Decimal("0.00")
     estimated_completion_date: date | None = None
     created_at: datetime
+
+
+class ContributionResult(Response):
+    contribution: GoalContributionResponse
+    goal: GoalResponse
+
+
+class GoalSummary(Response):
+    currency: str
+    goal_count: int
+    completed_count: int
+    active_count: int
+    total_saved: DecimalText
+    total_target: DecimalText
+    active: list[GoalResponse]

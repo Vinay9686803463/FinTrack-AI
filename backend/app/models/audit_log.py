@@ -28,6 +28,12 @@ class AuditLog(Created, Base):
                 "TRANSACTION",
                 "TRANSFER",
                 "RECEIPT",
+                "BUDGET",
+                "BUDGET_ALLOCATION",
+                "BUDGET_ALERT",
+                "BUDGET_PERIOD",
+                "GOAL",
+                "GOAL_CONTRIBUTION",
             ),
         ),
         CheckConstraint(

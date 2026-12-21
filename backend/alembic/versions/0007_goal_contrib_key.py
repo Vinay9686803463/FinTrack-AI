@@ -30,7 +30,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "uq_goal_contributions_user_id_idempotency_key", table_name="goal_contributions"
-    )
+    op.drop_index("uq_goal_contributions_user_id_idempotency_key", table_name="goal_contributions")
     op.drop_column("goal_contributions", "idempotency_key")

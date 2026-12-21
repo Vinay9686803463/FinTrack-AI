@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, StrictInt, model_validator
 
 from app.schemas.finance import (
     Currency,
@@ -31,11 +31,12 @@ class BudgetCreate(Input):
     start_date: date
     end_date: date
     rollover_enabled: bool = False
-    alert_thresholds: list[int] = Field(default_factory=lambda: [50, 75, 90, 100])
+    rollover_cap: PositiveMoney | None = None
+    alert_thresholds: list[StrictInt] = Field(default_factory=lambda: [50, 75, 90, 100], min_length=1, max_length=20)
 
     @model_validator(mode="after")
     def validate_dates(self):
-        if self.end_date < self.start_date:
+        if self.end_date < self.start_date or self.end_date.year == 9999:
             raise ValueError("end_date must be on or after start_date")
         for t in self.alert_thresholds:
             if t < 1 or t > 1000:
@@ -49,13 +50,12 @@ class BudgetUpdate(Input):
     name: Name | None = None
     amount: PositiveMoney | None = None
     rollover_enabled: bool | None = None
-    is_archived: bool | None = None
-    alert_thresholds: list[int] | None = None
+    rollover_cap: PositiveMoney | None = None
+    alert_thresholds: list[StrictInt] | None = Field(None, min_length=1, max_length=20)
 
     @model_validator(mode="after")
     def has_change(self):
-        if not self.model_fields_set:
-            raise ValueError("Supply changes")
+        self.validate_patch("name", "amount", "rollover_enabled", "alert_thresholds")
         if self.alert_thresholds is not None:
             for t in self.alert_thresholds:
                 if t < 1 or t > 1000:
@@ -77,6 +77,8 @@ class BudgetResponse(Response):
     end_date: date
     rollover_enabled: bool
     rollover_amount: DecimalText
+    rollover_cap: DecimalText | None
+    unallocated_amount: DecimalText
     is_archived: bool
     archived_at: datetime | None
     alert_thresholds: list[int] = Field(default_factory=list)
@@ -94,10 +96,18 @@ class BudgetAllocationResponse(Response):
     category_id: UUID
     category_name: str | None = None
     amount: DecimalText
+    spent_amount: DecimalText
+    remaining_amount: DecimalText
+    utilization_percent: DecimalText
+    is_active: bool
 
 
 class BudgetAllocationUpdate(Input):
-    allocations: list[BudgetAllocationInput]
+    allocations: list[BudgetAllocationInput] = Field(max_length=100)
+
+
+class Rollover(Input):
+    period_end: date
 
 
 class BudgetPeriodRecordResponse(Response):
@@ -107,6 +117,7 @@ class BudgetPeriodRecordResponse(Response):
     end_date: date
     allocated_amount: DecimalText
     rollover_in: DecimalText
+    rollover_out: DecimalText | None
     effective_amount: DecimalText
     spent_amount: DecimalText
     currency: str
@@ -123,3 +134,17 @@ class BudgetSummary(Response):
     total_spent: DecimalText
     total_remaining: DecimalText
     overspent_count: int
+    utilization_percent: DecimalText | None
+    items: list[BudgetResponse]
+
+
+class SpendingPoint(Response):
+    day: date
+    spent_amount: DecimalText
+
+
+class Comparison(Response):
+    currency: str
+    periods: list[BudgetPeriodRecordResponse]
+    spending_change: DecimalText | None
+    trend: list[SpendingPoint]
