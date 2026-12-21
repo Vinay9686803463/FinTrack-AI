@@ -1,6 +1,6 @@
 # Step 7 — Budget and Financial Goal Management (in progress)
 
-Status: **IN PROGRESS / INCOMPLETE** (backend foundation implemented and verified; frontend 7E, dedicated 7F tests, full browser/a11y/perf verification, and final docs still pending). Step 8 not started.
+Status: **LOCALLY COMPLETE** (backend and database implemented and verified; frontend 7E, dedicated 7F tests, full browser/a11y/perf verification, and final docs pending). Step 8 not started.
 
 ## Baseline (verified before implementation)
 - Branch/SHA at start: `main` @ `a6ba26e` (synced with `origin/main`)
