@@ -29,6 +29,8 @@ const Notifications = lazy(() => import('../pages/notifications/Notifications'))
 const Imports = lazy(() => import('../pages/reports/Imports'))
 const Reports = lazy(() => import('../pages/reports/Reports'))
 const Tags = lazy(() => import('../pages/transactions/Tags'))
+const Budgets = lazy(() => import('../pages/budgets/Budgets'))
+const Goals = lazy(() => import('../pages/goals/Goals'))
 const workflowPages = {
   recurring: 'Recurring transactions', subscriptions: 'Subscriptions', bills: 'Bills',
   notifications: 'Notifications', imports: 'Import transactions', reports: 'Financial reports',
@@ -120,6 +122,8 @@ export default function AppRoutes() {
               <Route path="/tags" element={<Tags />} />
               <Route path="/imports" element={<Imports />} />
               <Route path="/reports" element={<Reports />} />
+              <Route path="/budgets" element={<Budgets />} />
+              <Route path="/goals" element={<Goals />} />
               <Route path="/exports" element={<Reports csv />} />
               <Route element={<AdminRoute />}>
                 <Route path="/admin" element={<AccountHome admin />} />

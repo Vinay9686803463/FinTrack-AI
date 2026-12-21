@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X, Banknote, Target } from 'lucide-react'
 import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, ReceiptText, Repeat, Tag } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import NotificationBell from './NotificationBell'
@@ -25,6 +25,8 @@ const links = [
   { to: '/recurring', label: 'Recurring', icon: Repeat, group: 'Planning' },
   { to: '/subscriptions', label: 'Subscriptions', icon: CalendarClock },
   { to: '/bills', label: 'Bills', icon: ReceiptText },
+  { to: '/budgets', label: 'Budgets', icon: Banknote, group: 'Planning' },
+  { to: '/goals', label: 'Savings Goals', icon: Target, group: 'Planning' },
   { to: '/notifications', label: 'Notifications', icon: Bell },
   { to: '/imports', label: 'Import CSV', icon: FileSpreadsheet, group: 'Data & reports' },
   { to: '/exports', label: 'Export CSV', icon: FileDown },
