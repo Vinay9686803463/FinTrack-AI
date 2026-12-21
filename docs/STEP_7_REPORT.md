@@ -1,133 +1,75 @@
-# Step 7 — Budget and Financial Goal Management: implementation record
-
-Date: 2026-12-21. Scope: local verification only. Step 7 has not started.
-
-## 1. Initial and final Git status
-
-At recovery, the worktree was clean on `main` at `1d893ba` ("update step 6 done"), equal to `origin/main`. No implementation was restarted or recreated during this pass.
-
-Initial checks:
-
-- `git status --short --branch --untracked-files=all`: `## main...origin/main`, no modified or untracked files.
-- `git log -5 --oneline`: `1d893ba`, `415899a`, `848d349`, `e74ccd2`, `e063276`.
-- `git diff --stat` and `git diff --check`: clean.
-
-Final checks after each completed phase will be recorded in this report.
-
-## 2. Migration blocker resolution
-
-The historical blocker was a model/migration mismatch resolved before this resume. Migrations `0001`–`0004` were preserved and SQLAlchemy parity completed. Genuine workflow data uses the forward migration `0005_ledger_workflows`.
-
-No migration blockers exist for Step 7; a new forward migration `0006_budget_goals` will be added as a single head after `0005`.
-
-## 3. Database schema and backup verification
-
-Persistent database inspection was read-only. The private socket at `backend/.local-pg` reports database `fintrack_dev`, `socket-only`, PostgreSQL 18.7 and revision `0005_ledger_workflows`. It contains 30 application tables and 327 application columns.
-
-Preserved data: one existing user, 30 categories, all 30 active and all 30 default; zero accounts, transactions, transfers, recurring schedules, occurrences, subscriptions, bills, notifications, notification preferences, tags, import batches, import rows and bulk requests. No scheduler financial processing was run against this legitimate persistent database.
-
-Before the reviewed upgrade, a private `pg_dump -Fc` archive was created at `~/.local/state/fintrack/backups/pre-step6-20261221T142842Z.dump`, mode 0600, with SHA-256 sidecar. The checksum was confirmed again: `eba8c69ac3953e84bd36fdcb2cb78e96a778ef77acecca59e8585481129fbe50`. Earlier archive listing and isolated restore matched all 23 original table counts and row digests. The backup is outside Git and was never committed.
-
-## 4. Step 7A — Budget management
-
-*(pending implementation)*
-
-Complete budget CRUD with period management, category allocations, and spending tracking. Owner-isolated. Uses Decimal for calculations.
-
-## 5. Step 7B — Category budgets and rollover
-
-*(pending implementation)*
-
-Category allocation management with deterministic, idempotent rollover processing. Budgets are planning records that never create or modify actual ledger transactions.
-
-## 6. Step 7C — Budget alerts and notifications
-
-*(pending implementation)*
-
-Configurable utilization thresholds (50%, 75%, 90%, 100%), deduplicated alerts per budget period and threshold, integration with existing notification preferences. No real emails sent; isolated test data for scheduler testing.
-
-## 7. Step 7D — Savings goals
-
-*(pending implementation)*
-
-Create, edit, pause, resume, complete and archive goals. Progress percentage, remaining amount, estimated completion based on contribution history. Goal contributions are allocations, not ledger entries — no automatic income/expense transactions.
-
-## 8. Step 7E — Frontend implementation
-
-*(pending implementation)*
-
-Protected `/budgets` and `/goals` pages, responsive layouts (360/390/768/1024/1440px), light/dark themes, loading/error/retry/empty states, dashboard integration. Uses existing TanStack Query and Recharts patterns.
-
-## 9. Step 7F — verification status
-
-*(pending verification)*
-
-All mandatory local checks will pass. Dedicated Step 7 Playwright tests before full regression. No tests deleted, skipped or weakened.
-
-## 10. Backend API changes
-
-*(pending implementation)*
-
-New route families cover `/budgets`, `/budgets/{id}`, `/budgets/{id}/progress`, `/budgets/{id}/history`, `/budgets/{id}/allocations`, `/goals`, `/goals/{id}`, `/goals/{id}/contributions`, `/goals/{id}/progress`, `/goals/summary`. CORS permits `PUT` and exposes `Content-Disposition`.
-
-## 11. Financial reconciliation results
-
-*(pending)*
-
-Budget and goal allocation operations verified to not change account balances, income, expenses, net savings, savings rate, net worth, or existing ledger transaction totals.
-
-## 12. Backend test results
-
-*(pending)*
-
-From `backend/`: `pip check`, `ruff check`, `ruff format --check`, `pytest -v`, `alembic heads`, `alembic history`, `tests.postgres`, new Step 7 test suites, migration preservation tests. Actual counts and times recorded.
-
-## 13. Frontend unit test results
-
-*(pending)*
-
-From `frontend/`: `npm ls --depth=0`, `npm run lint`, `npm test`, `npm run build`. Production chunks recorded. Step 7 route chunks to be measured.
-
-## 14. Complete Playwright results
-
-*(pending)*
-
-Dedicated: `npm run test:e2e -- e2e/step7.spec.js`. Full: `npm run test:e2e`. No tests deleted, skipped or weakened.
-
-## 15. Responsive and accessibility results
-
-*(pending)*
-
-Browser checks at 360, 390, 768, 1024 and 1440 CSS pixels. Axe zero violations. Light/dark themes preserved. No horizontal overflow. Keyboard focus restored.
-
-## 16. Security and user isolation results
-
-*(pending)*
-
-Owner IDs never trusted from clients. Verified sessions, locked owners, owner-scoped repositories, exact `Origin`, CSRF headers, rate limits, strict CORS, redacted errors, no-store private responses, audit history and Decimal validation remain intact. Two-user tests confirm cross-user isolation.
-
-## 17. Performance measurements
-
-*(pending)*
-
-10,000 transactions in disposable PostgreSQL with bounded budgets and goals. Actual SQL counts, bytes and elapsed times recorded. All within test budgets.
-
-## 18. Local application service status
-
-*(pending)*
-
-HTTP 200 from `http://localhost:5174`, `http://localhost:5174/dashboard`, `http://localhost:5174/budgets`, `http://localhost:5174/goals`, `http://localhost:8001/docs`, `http://localhost:8001/api/v1/health`, `http://localhost:8001/api/v1/health/database`.
-
-## 19. Documentation and Git hygiene
-
-*(pending)*
-
-All documentation updated or verified. Final diff contains only the expected files. No secrets, backups, database files, generated reports, receipts, tokens or sensitive financial data tracked. `git diff --check` clean.
-
-## 20. Known limitations and final completion
-
-External work remains outside this local completion decision: live Neon authorization, production Google/SMTP/Upstash credentials, durable private receipt storage, production scheduler hosting and Vercel deployment. Local email verification works through captured private `.eml` messages; live SMTP delivery remains unverified. Excel reporting, Step 8+ roadmap items were not started.
-
-All mandatory local features and verification checks passed.
-
-**STEP 7 — LOCALLY COMPLETE AND VERIFIED**
+# Step 7 — Budget and Financial Goal Management (in progress)
+
+Status: **IN PROGRESS / INCOMPLETE** (backend foundation implemented and verified; frontend 7E, dedicated 7F tests, full browser/a11y/perf verification, and final docs still pending). Step 8 not started.
+
+## Baseline (verified before implementation)
+- Branch/SHA at start: `main` @ `a6ba26e` (synced with `origin/main`)
+- Remote: `https://github.com/Vinay9686803463/FinTrack-AI.git`
+- CI at baseline: no workflows/runs existed (GitHub Actions API `total_count: 0`); CI workflow added in `8f3b3ca`.
+- CI verification: commit `8f3b3ca` GitHub Actions run `50852742750` completed **success** (5m28s). Latest backend milestone commit `38bde8f` run `50859586778` was **in_progress** at report time (not claimed as passing).
+- Previous verified baseline (Step 6 report): backend 160 passed, frontend 23 passed, Playwright 14 passed, Alembic head `0005_ledger_workflows`, zero schema drift, 30 default categories preserved.
+- Working tree was clean before implementation; auto-sync paused for FinTrack-AI during implementation.
+
+## Phase checkpoints
+
+### 0. CI preparation
+- Completed: added `.github/workflows/ci.yml` (backend lint/format/pip-check/alembic heads+history+migration smoke+pytest; frontend lint/unit/build; browser e2e job with disposable Postgres/Playwright). Made `frontend/package.json` e2e script portable for CI.
+- Commit: `8f3b3ca` (`ci: add GitHub Actions workflow for backend and frontend`) pushed to `origin/main`.
+- Verification: YAML parsed; GitHub Actions run `50852742750` **success**.
+
+### 7A — Budget management (backend)
+- Completed: budget CRUD/list/get/archive/restore endpoints; owner-scoped service/repo usage; Decimal money; period types WEEKLY/MONTHLY/QUARTERLY/ANNUAL/CUSTOM with start/end validation; overall/category budgets; overlap prevention for active same-scope/currency/period window; spending calculated from eligible non-void EXPENSE transactions in same currency and period (category-filtered when applicable); transfers excluded by ledger model; remaining/utilization/overspending computed.
+- Files: `backend/app/api/v1/endpoints/budgets.py`, `backend/app/services/budget_service.py`, `backend/app/schemas/budgets.py`, `backend/app/models/budget.py`, `backend/app/api/v1/router.py`.
+
+### 7B — Category budgets and rollover (backend)
+- Completed: category allocation endpoints (`GET/PUT /budgets/{id}/allocations`) with overall-budget-only rule, duplicate-category prevention, total<=budget validation; period records (`GET /budgets/{id}/periods`) persisted/updated; deterministic/idempotent rollover endpoint (`POST /budgets/{id}/rollover`) creating next period record/rollover amount without duplicate allocations.
+- Remaining: richer comparison/trend API payloads and frontend charts; explicit historical rollover listing beyond period records.
+
+### 7C — Budget alerts and notifications (backend)
+- Completed: configurable thresholds stored per budget (`budget_thresholds`, default 50/75/90/100); budget alert generation deduped by notification `dedupe_key` (`budget:{id}:{period}:{threshold}`); integrated into `reminders.generate()` and existing scheduler/notification generation flow; `budget_alerts_enabled` added to notification preferences/schema/model/migration.
+- Remaining: dedicated budget-alert tests, scheduler retry/idempotency tests for budget alerts, frontend notification UX for budget alerts.
+
+### 7D — Savings goals (backend)
+- Completed: goal CRUD/archive/restore/pause/resume/complete endpoints; contribution/withdrawal endpoint with owner checks, linked-account currency consistency, per-account withdrawal guard (matches DB trigger), archived/active guards; progress/remaining/estimated completion (insufficient-history returns null); goal extensions for currency/linked account/archive timestamps.
+- Files: `backend/app/api/v1/endpoints/goals.py`, `backend/app/services/goal_service.py`, `backend/app/schemas/goals.py`, `backend/app/models/savings_goal.py`.
+- Remaining: idempotency key support for contribution replay protection (not added), richer audit events, frontend.
+
+### 7E — Frontend
+- Status: **NOT STARTED**. No `/budgets` or `/goals` pages/routes/nav/dashboard integration added yet.
+
+### 7F — Verification/docs
+- Status: **PARTIAL**.
+- Backend checks run (local):
+  - `.venv/bin/python -m pip check` — pass
+  - `.venv/bin/python -m ruff check .` — pass
+  - `.venv/bin/python -m ruff format --check .` — pass
+  - `.venv/bin/python -m pytest -q` — **160 passed in 63.94s** (includes existing tests + updated schema-count/head tests)
+  - `.venv/bin/alembic heads` — `0006_budget_goals (head)`
+  - `.venv/bin/alembic history` — linear to 0006
+  - migration round-trip test passed (`tests/test_database.py::test_round_trip_migration`)
+- Not run yet: `python -m tests.postgres` full smoke command (round-trip test passed directly), frontend lint/test/build, Playwright Step 7/full regression, a11y/responsive matrix, performance measurements, reconciliation fixture script, persistent DB backup/migration.
+- Docs not fully updated: README/roadmap/feature checklist/API/architecture/DB/ER/migrations/security/financial calculations/scheduler/testing/setup/deployment still need Step 7 updates.
+
+## Database/migration
+- Added forward migration `backend/alembic/versions/0006_budget_goals.py` (`0006_budget_goals`, revises `0005_ledger_workflows`).
+- Extends budgets (name/currency/period_type/start/end/rollover/archive fields), adds `budget_allocations`, `budget_period_records`, `budget_thresholds`, extends `savings_goals` and `notification_preferences`.
+- Disposable migration verified by pytest round-trip/downgrade/re-upgrade. No persistent DB migration applied. No Neon changes. No DB reset.
+
+## Commands executed (running log)
+- Baseline: `git fetch origin --quiet && git status -sb`, `gh api ...actions/runs` (0 runs), `gh run list ...`
+- CI: YAML parse, `git add/commit/push` for `8f3b3ca`
+- Backend: `ruff check --fix`, `ruff format`, `python -m pytest -q` (multiple runs during fixes), targeted tests for migration/budget/goal fixes, `pip check`, `alembic heads/history`
+- Git: `git push origin main` for `38bde8f`
+
+## Blockers / risks
+- Step 7 is not complete: frontend pages/components/routes/nav/dashboard, Step 7 tests (backend+frontend+Playwright), full verification matrix, performance measurements, reconciliation evidence, and full documentation updates remain.
+- Latest CI run for `38bde8f` was in progress at report time.
+- Existing DB trigger enforces INR-only goal allocations (`ft_check_allocation` from 0001); goal service currently respects this (currency match + per-account withdrawal check). Multi-currency goals beyond INR would require migration/trigger redesign.
+- Budget alert generation currently runs through reminders/scheduler generate flow (owner-scoped); no public all-user endpoint added.
+
+## Next continuation point
+1. Add frontend API/hooks/routes/nav/pages for `/budgets` and `/goals` + dashboard/analytics integration.
+2. Add Step 7 backend tests (budget CRUD/period/overlap/rollover/alerts/goals/contributions/isolation) and frontend/e2e tests.
+3. Run full verification (backend, tests.postgres, frontend lint/test/build, Playwright step7 then full suite, a11y/responsive/perf).
+4. Update docs (README/roadmap/checklist/API/architecture/DB/ER/migrations/security/calcs/scheduler/testing/setup/deployment/STEP_7_REPORT).
+5. Confirm CI green for latest pushed commit, then declare accurate final status.
