@@ -372,6 +372,17 @@ test('workspace navigation, forms, tables, receipts and themes at five widths; s
   await page.getByLabel(/^Upload receipt/).setInputFiles(await validImage(page))
   expect((await uploaded).status()).toBe(201)
   await expect(page.getByText('payment.png')).toBeVisible()
+  // Activate the newly visible button before the browser delivers the
+  // breakpoint change. Only the return to desktop should close the menu.
+  const desktop = page.viewportSize()
+  await page.locator('button[aria-label="Open menu"]').evaluate(open => {
+    window.addEventListener('resize', () => open.click(), { once: true })
+  })
+  await page.setViewportSize({ width: 360, height: 900 })
+  await expect(page.getByRole('dialog', { name: 'Workspace menu' })).toBeVisible()
+  await page.setViewportSize(desktop)
+  await expect(page.locator('dialog.workspace-menu')).toHaveJSProperty('open', false)
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible()
   for (const width of [360, 390, 768, 1024, 1440]) {
     await test.step(`${width}px`, async () => {
       await page.setViewportSize({ width, height: 900 })

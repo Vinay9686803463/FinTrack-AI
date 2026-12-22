@@ -47,9 +47,11 @@ export default function WorkspaceLayout() {
   const toggleTheme = useFinanceMutation(() => finance.updateSettings({ theme: light ? 'DARK' : 'LIGHT' }))
   useEffect(() => {
     const wide = matchMedia('(min-width: 861px)')
-    const close = () => menu.current?.close()
-    wide.addEventListener('change', close)
-    return () => wide.removeEventListener('change', close)
+    const closeOnDesktop = () => {
+      if (wide.matches) menu.current?.close()
+    }
+    wide.addEventListener('change', closeOnDesktop)
+    return () => wide.removeEventListener('change', closeOnDesktop)
   }, [])
   useEffect(() => {
     main.current.focus({ preventScroll: true })
