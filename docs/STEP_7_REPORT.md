@@ -18,6 +18,9 @@ commits are on `origin/main`:
 | `fe78811`, `539baaa` | Contribution keys and initial safeguards. Runs `50869285528` and `50870307546` failed backend lint. |
 | `69048f7` | Corrected backend safeguards, comparisons, summaries and dedicated tests. [50871384480](https://github.com/Vinay9686803463/FinTrack-AI/actions/runs/50871384480) passed Backend, Frontend and Browser E2E. |
 | `3374ae6` | Recovered frontend, browser coverage and documentation. [50875742627](https://github.com/Vinay9686803463/FinTrack-AI/actions/runs/50875742627) passed Backend and Frontend. Browser E2E detected an aborted inbox request. |
+| `702420c`, `35b95db` | Planning comparisons, monthly contribution trends, browser refresh handling and documentation. [50967983042](https://github.com/Vinay9686803463/FinTrack-AI/actions/runs/50967983042) passed all three jobs for `35b95db`; `50965187836` had caught the aborted inbox request. |
+| `70aecbd`, `97eac27`, `1aff995` | Measured refresh settling, 360px mobile menu race and independent inbox/preference invalidation. Runs `50971151576` and `50974923182` caught a mobile menu keyboard failure and an aborted unfiltered inbox read; [50977842037](https://github.com/Vinay9686803463/FinTrack-AI/actions/runs/50977842037) passed all three jobs for `1aff995`. |
+| `9297dfd` | Real content-box dimensions and `matchMedia` listener shims remove Recharts jsdom warnings while asserting four rendered charts with exact-decimal tables. See [section 19](#19-github-actions-and-exact-sha). |
 
 Recovery found `main`, `origin/main` and the live remote at
 `3374ae6398b14ec97cec1f900cf69c01596c3161`. An independent writer had
@@ -180,7 +183,7 @@ From `backend/` using `.venv`: `python -m pip check`, `python -m ruff check .`
 and `python -m ruff format --check .` passed (142 Python files formatted).
 `FINTRACK_BENCHMARK=1 .venv/bin/python -m pytest -q -s --log-disable=fintrack
 --tb=short tests/test_budgets_goals.py` passed **22 in 44.30s**.
-`python -m pytest -q` then passed **182 in 192.34s**, with no skips.
+`python -m pytest -q` then passed **182 in 134.61s**, with no skips.
 The expanded query test checks SQLAlchemy SELECT types, including analytics
 CTEs beginning with `WITH`, and retains the original planning SELECT checks
 and statement limits.
@@ -188,13 +191,15 @@ and statement limits.
 ## 12. Frontend tests and build
 
 From `frontend/`, `npm ls --depth=0`, `npm run lint`, `npm test --
-src/test/planning.test.jsx` (**13 passed**), `npm test` (**36 passed in six
-files**) and `npm run build` passed. Dedicated tests cover civil calendar
-dates, thresholds, precise edits, archived splits, compatible accounts,
-double submission, changed drafts, owner separation, safe inbox links, rollover
-history, goal lifecycle, authentication failure, cached summaries, error/retry,
-empty states and exact chart tables. The unit environment supplies dialog
-and layout shims; Chrome verifies native behavior.
+src/test/planning.test.jsx` (**14 passed**), `npm test` (**37 passed in six
+files**) and `npm run build` passed with no Recharts sizing warnings. Dedicated
+tests cover civil calendar dates, thresholds, precise edits, archived splits,
+compatible accounts, double submission, changed drafts, owner separation, safe
+inbox links, rollover history, goal lifecycle, authentication failure, cached
+summaries, error/retry, empty states and four rendered charts with exact-decimal
+data tables. The unit environment supplies dialog, content-box (`clientWidth`
+and `clientHeight`) and `matchMedia` listener shims; Chrome verifies native
+behavior.
 Chrome loaded the production Vite preview on a separate loopback port using
 the allowed application origin. The public entry and signed-out redirects
 for budgets, goals, dashboard and analytics passed with no console errors
@@ -202,7 +207,8 @@ or warnings.
 
 ## 13. Playwright
 
-`npm run test:e2e -- e2e/step7.spec.js` passed **6/6 in 4.6 minutes**.
+`npm run test:e2e -- e2e/step7.spec.js` passed **6/6 in 4.6 minutes**; the
+full browser regression passed **20/20** locally and in GitHub Actions.
 
 Before the expanded acceptance checks, the recovered version passed 4
 dedicated scenarios and 18 full-suite scenarios locally. Run `50875742627`
@@ -210,7 +216,11 @@ then caught `net::ERR_ABORTED` on `/api/v1/notifications` when filters
 changed while an inbox read was still in flight. The inbox now exposes
 its fetching state through `aria-busy`; the scenario waits for a settled
 read and verifies the unfiltered and filtered records. The failed-request,
-console and HTTP assertions remain enabled.
+console and HTTP assertions remain enabled. Preference saves invalidate
+only scoped inbox and alert queries, preventing unfiltered notification
+aborts (`50974923182`), measured benchmark circuits wait for background
+refreshes before navigation, and the workspace menu closes only on a return
+to desktop so the 360px keyboard test remains stable (`50971151576`).
 
 The expanded `e2e/step7.spec.js` covers:
 
@@ -320,23 +330,24 @@ and any stale-data refreshes. The backend regression had already finished.
 
 | View | Median ms | p95 ms |
 | --- | ---: | ---: |
-| Budgets | 125.4 | 188.7 |
-| Savings goals | 157.5 | 175.3 |
-| Analytics | 534.3 | 674.0 |
-| Dashboard | 325.0 | 456.1 |
+| Budgets | 77.8 | 125.6 |
+| Savings goals | 93.3 | 142.6 |
+| Analytics | 326.8 | 410.3 |
+| Dashboard | 159.1 | 276.5 |
 
-Vite production files, measured individually with Node `gzipSync`. Shared
-chunks are included in totals; the full set is not downloaded on each route.
+Vite production files, measured individually with Node `gzipSync` at level 9.
+Shared chunks are included in totals; the full set is not downloaded on each
+route.
 
 | Asset | Raw bytes | Gzip bytes |
 | --- | ---: | ---: |
-| Budgets | 10,952 | 3,644 |
+| Budgets | 10,952 | 3,637 |
 | Goals | 8,130 | 2,772 |
-| PlanningOverview | 82,042 | 22,837 |
-| PlanningPlot | 329,987 | 92,397 |
-| Entry plus five module preloads | 501,000 | 162,425 |
-| All 41 JS assets | 1,327,906 | 421,634 |
-| All three CSS assets | 47,221 | 13,069 |
+| PlanningOverview | 82,042 | 22,770 |
+| PlanningPlot | 329,987 | 92,217 |
+| Entry plus five module preloads | 501,000 | 162,173 |
+| All 41 JS assets | 1,328,018 | 421,014 |
+| All three CSS assets | 47,269 | 13,062 |
 
 ## 17. Documentation
 
@@ -354,14 +365,38 @@ mail, build output and browser artifacts are excluded from the release.
 
 ## 18. Git synchronization
 
-The repository-specific auto-sync pause was confirmed before editing.
-Publication uses the existing `origin/main` branch and fast-forward pushes.
+Repository-specific auto-sync was paused throughout development; the service
+remains enabled for other repositories. An independent writer pushed commits
+during the pause, including `9297dfd` with the staged chart-sizing test fix.
+No history was rewritten. Publication used the existing `origin/main` branch
+and fast-forward pushes only. Before publication, `HEAD`, `origin/main` and
+`git ls-remote origin refs/heads/main` were compared, and all changed files
+were checked for credentials, private keys, backups and financial artifacts.
+The single fixture credential pattern in `backend/tests/test_database.py` is
+the existing `example` URL used by tests.
 
 ## 19. GitHub Actions and exact SHA
 
 The [workflow](../.github/workflows/ci.yml) runs Backend and Frontend,
 then Browser E2E. [Exact-revision checks](TESTING.md#verify-a-published-revision)
 compare the live remote and `headSha` and check the conclusion of every job.
+
+For the final implementation revision `9297dfdc0c234de4f11c5ab433ac70e8c16c5a9d`,
+CI run [50995776257](https://github.com/Vinay9686803463/FinTrack-AI/actions/runs/50995776257)
+passed all three required jobs:
+
+| Job | Job ID | Conclusion |
+| --- | --- | --- |
+| Backend | 157436836793 | success |
+| Frontend | 157436821977 | success |
+| Browser E2E | 157438098361 | success |
+
+The preceding revision `1aff99583824e59bec4e602ac50d939d90e9dcfe` also passed
+all three jobs in run [50977842037](https://github.com/Vinay9686803463/FinTrack-AI/actions/runs/50977842037)
+(jobs `157378529174`, `157378529507`, `157379592187`). The final documentation
+commit has the same application tree as `9297dfd`; its exact head SHA is
+verified with the same workflow and exact-revision check before resuming
+repository-specific auto-sync.
 
 ## 20. Limitations and final status
 
@@ -371,3 +406,8 @@ possible. Eligibility is checked again at deposit time. Rollover is explicit;
 scheduled checks require invocation of the existing trusted worker. The
 verification scope was local and GitHub Actions. No deployment, Neon changes,
 persistent reset or downgrade, real email or Step 8 work was performed.
+
+**STEP 7 — COMPLETE, PUSHED AND CI VERIFIED.** All 20 sections, 182 backend
+tests, 37 frontend tests, 20 browser scenarios, migration rehearsals,
+financial reconciliation, 10,000-transaction benchmarks and accessibility
+checks passed on the published revision.
