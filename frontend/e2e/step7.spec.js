@@ -187,6 +187,7 @@ test('Step 7 · budgets, alerts, goals, retries and real ledger reconciliation',
   await button(budget, 'Archive').click()
   await submit(page, 'Archive')
   await button(page, 'Back to list').click()
+  await ready(page)
   await field(page, 'Show archived').check()
   await button(budget, 'Restore').click()
   await submit(page, 'Restore')
@@ -302,6 +303,13 @@ test('Step 7 · another verified owner cannot read private plans through saved l
 
 test('Step 7 · rendered planning views with 10,000 ledger entries', async ({ page }) => {
   test.setTimeout(120000)
+  const reads = new Set()
+  page.on('request', r => {
+    if (r.url().startsWith(api) && r.method() === 'GET') reads.add(r)
+  })
+  page.on('requestfinished', r => reads.delete(r))
+  page.on('requestfailed', r => reads.delete(r))
+  const settled = () => expect.poll(() => [...reads].map(r => new URL(r.url()).pathname)).toEqual([])
   await page.goto('/login')
   const { request, today, errors } = await session(page,
     [process.env.FINTRACK_SAMPLE_EMAIL, process.env.FINTRACK_SAMPLE_PASSWORD, 'Test Reader'])
@@ -325,6 +333,7 @@ test('Step 7 · rendered planning views with 10,000 ledger entries', async ({ pa
   expect(await request('finance/summary')).toMatchObject({ transaction_count: 10000, net_worth: '7500.00' })
   await page.reload()
   await ready(page)
+  await settled()
   const views = { Budgets: [], 'Savings Goals': [], Analytics: [], Dashboard: [] }
   const summary = page.getByRole('region', { name: 'Current financial plans' })
   for (let pass = 0; pass <= 20; pass++) {
@@ -346,6 +355,9 @@ test('Step 7 · rendered planning views with 10,000 ledger entries', async ({ pa
       const elapsed = await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() =>
         requestAnimationFrame(() => resolve(performance.measure('render', 'plan-start').duration)))))
       if (pass) samples.push(elapsed)
+      // Cached charts can be visible before a stale background read finishes.
+      // Finish that read outside the time-to-visible sample before leaving its route.
+      await settled()
     }
   }
   for (const [name, samples] of Object.entries(views)) {
