@@ -58,6 +58,7 @@ const pageTitles = {
   '/transfers': 'Transfers | FinTrack AI',
   '/analytics': 'Analytics | FinTrack AI',
   '/admin': 'Administrator | FinTrack AI',
+  '/account': 'Account | FinTrack AI',
   '/unauthorized': 'Access denied | FinTrack AI',
 }
 
@@ -83,7 +84,7 @@ export default function AppRoutes() {
   const home = pathname === '/'
   const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
     '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
-  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/unauthorized', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
+  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
 
   useEffect(() => { restoreAuth() }, [])
 
@@ -125,6 +126,7 @@ export default function AppRoutes() {
               <Route path="/budgets" element={<Budgets />} />
               <Route path="/goals" element={<Goals />} />
               <Route path="/exports" element={<Reports csv />} />
+              <Route path="/account" element={<AccountHome />} />
               <Route element={<AdminRoute />}>
                 <Route path="/admin" element={<AccountHome admin />} />
               </Route>

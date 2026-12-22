@@ -74,7 +74,7 @@ test('register, explicitly verify, sign in, restore, deny admin, sync logout and
   const other = await context.newPage()
   await other.goto('/dashboard')
   await expect(other.getByText(/Welcome, FinTrack Reader/)).toBeVisible()
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.locator('.workspace-header-actions').getByRole('button', { name: 'Sign out' }).click()
   await expect(other).toHaveURL('/login')
   await expect(page).toHaveURL('/login')
   await other.close()
@@ -88,7 +88,7 @@ test('register, explicitly verify, sign in, restore, deny admin, sync logout and
   await page.getByRole('button', { name: 'Reset password' }).click()
   await expect(page).toHaveURL('/login')
   await signIn(page, email, changed)
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.locator('.workspace-header-actions').getByRole('button', { name: 'Sign out' }).click()
   await page.goto('/dashboard')
   await expect(page).toHaveURL('/login')
   expect(errors.filter((message) => !message.includes('401 (Unauthorized)'))).toEqual([])
@@ -120,4 +120,50 @@ test('remote session revocation ends a protected tab without a broadcast', async
   })
   await expect(page).toHaveURL('/login')
   expect(errors.filter((message) => !message.includes('401 (Unauthorized)'))).toEqual([])
+})
+
+test('header sign out clears protected workspace access and stays responsive', async ({ page, context }) => {
+  const errors = []
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  const email = `signout-${randomUUID().slice(0, 8)}@example.com`
+  const password = randomUUID() + ' ₹'
+  await page.goto('/register')
+  await page.getByLabel('Full name').fill('FinTrack Reader')
+  await page.getByLabel('Email address').fill(email)
+  await passwordFields(page, password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await openMail(page, 'verify-email', email)
+  await page.getByRole('button', { name: 'Verify email' }).click()
+  await expect(page).toHaveURL('/login')
+  await signIn(page, email, password)
+
+  for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/dashboard')
+    await expect(page.locator('.workspace-header-actions').getByRole('button', { name: 'Sign out' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto('/dashboard')
+  const signOut = page.locator('.workspace-header-actions').getByRole('button', { name: 'Sign out' })
+  await signOut.focus()
+  await expect(signOut).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/login')
+  await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toBeVisible()
+
+  await page.goBack()
+  await expect(page).not.toHaveURL('/dashboard')
+  await page.goto('/dashboard')
+  await expect(page).toHaveURL('/login')
+
+  const protectedResponse = await page.evaluate(async (base) => fetch(`${base}/auth/me`, {
+    credentials: 'include',
+    headers: { 'X-FinTrack-CSRF': '1' },
+  }).then((result) => result.status), process.env.VITE_API_BASE_URL)
+  expect(protectedResponse).toBe(401)
+
+  const unexpected = errors.filter((message) => !message.includes('401 (Unauthorized)') && !message.includes('Failed to load resource'))
+  expect(unexpected).toEqual([])
 })

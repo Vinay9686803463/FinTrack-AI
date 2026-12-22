@@ -2,7 +2,7 @@ import { ArrowLeftRight, BarChart3, CircleDollarSign, LayoutDashboard, LineChart
 import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, ReceiptText, Repeat, Tag } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import NotificationBell from './NotificationBell'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
 import { QueryState } from '../common/FinanceControls'
 import toast from 'react-hot-toast'
@@ -36,6 +36,7 @@ const links = [
 export default function WorkspaceLayout() {
   const menu = useRef(null)
   const main = useRef(null)
+  const signingOut = useRef(false)
   const { pathname } = useLocation()
   const [leaving, setLeaving] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ft.sidebar') === 'collapsed')
@@ -66,13 +67,18 @@ export default function WorkspaceLayout() {
     })
   }
 
-  async function logout() {
+  async function logout(event) {
+    if (signingOut.current) return
+    signingOut.current = true
+    if (event?.currentTarget) event.currentTarget.disabled = true
     setLeaving(true)
     try {
       await authService.logout()
       navigate('/login', { replace: true })
       toast.success('Signed out.')
     } catch {
+      signingOut.current = false
+      if (event?.currentTarget) event.currentTarget.disabled = false
       setLeaving(false)
       toast.error('Sign out failed. Check your connection and try again.')
     }
@@ -130,11 +136,19 @@ export default function WorkspaceLayout() {
             <p className="workspace-eyebrow">FinTrack AI</p>
             <p className="workspace-greeting">Hello, {user?.full_name?.split(' ')[0] || 'there'}</p>
           </div>
-          <div className="workspace-user">
+          <Link to="/account" className="workspace-user workspace-user-link" title="Account settings">
             <span className="workspace-user-dot" aria-hidden="true" />
             <span className="workspace-user-name">{user?.email}</span>
+          </Link>
+          <div className="workspace-header-actions">
+            <NotificationBell />
+            <button className="btn btn-signout" type="button"
+              aria-label={leaving ? 'Signing out' : 'Sign Out'} aria-busy={leaving}
+              disabled={leaving} onClick={logout}>
+              <LogOut size={18} aria-hidden="true" />
+              <span className="btn-signout-text">{leaving ? 'Signing out…' : 'Sign Out'}</span>
+            </button>
           </div>
-          <NotificationBell />
         </header>
         <main id="main" tabIndex={-1} className="workspace-content" ref={main}>
           <QueryState query={settings} label="preferences" />

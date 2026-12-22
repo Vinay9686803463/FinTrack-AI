@@ -32,9 +32,16 @@ export const authService = {
     const { data: result } = await api.post('/auth/login', data)
     acceptSession(result)
   },
+  _logoutPending: false,
   async logout() {
-    await api.post('/auth/logout')
-    clearSession({ broadcast: true })
+    if (this._logoutPending) return
+    this._logoutPending = true
+    try {
+      await api.post('/auth/logout')
+      clearSession({ broadcast: true })
+    } finally {
+      this._logoutPending = false
+    }
   },
   async linkGoogle(data) {
     const { data: result } = await api.post('/auth/google/link', data, { private: true })
