@@ -129,7 +129,7 @@ PY
 - Eventify ports untouched.
 
 ## 18. Git commits and synchronization
-- Pending final verified commit/push after full e2e + doc finalization.
+- Final commit/push recorded in the execution report after exact-SHA CI verification.
 
 ## 19. Exact-SHA GitHub Actions results
 - Baseline run `50997272543` for `bdd74f0` — SUCCESS (Backend/Frontend/Browser E2E).
