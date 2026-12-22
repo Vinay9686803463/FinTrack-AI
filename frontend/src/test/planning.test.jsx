@@ -175,9 +175,10 @@ const goalSummary = { active_count: 1, completed_count: 0, goal_count: 1, total_
   contribution_trend: [{ month: '2024-02-01', deposits: '60.30', withdrawals: '10.05' }] }
 
 function mockReads(data) {
-  // jsdom has no layout. Recharts' text alternatives still render, with full decimal values.
+  // Recharts measures the content box, which jsdom leaves at zero.
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 480, 280))
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(480)
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(280)
   return vi.spyOn(api, 'get').mockImplementation(async path => {
     const key = path.split('?')[0]
     if (!Object.hasOwn(data, key)) throw new Error(`Unexpected request: ${key}`)
@@ -205,6 +206,7 @@ test('dashboard and analytics share reads, include alerts, and disclose exact ch
   result.rerender(view(true))
   for (const [title, value] of [['Category allocations vs spending', '₹140.00'], ['Limits and spending', '₹125.50'],
     ['Active savings targets', '₹50.25'], ['Contributions over six months', '₹10.05']]) {
+    expect(await screen.findByRole('application', { name: `${title} in INR. Use arrow keys to inspect values.` })).toBeVisible()
     fireEvent.click(await screen.findByText(`View ${title.toLowerCase()} data`))
     expect(screen.getByRole('table', { name: title })).toHaveTextContent(value)
   }
