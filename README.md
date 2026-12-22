@@ -32,7 +32,9 @@ AI and machine learning features remain planned.
   and advanced history. [Local verification](docs/STEP_6_REPORT.md).
 - **Step 7** — `/budgets` for limits, category allocations, alerts, comparisons
   and capped rollover; `/goals` for targets and reversible allocations of
-  existing funds. Planning does not post transactions. Schema head:
+  existing funds. Dashboard and analytics show spending against limits,
+  category splits, period changes, goal deadlines and six months of
+  contributions. Planning does not post transactions. Schema head:
   `0008_planning_integrity` (33 application tables, 30 global categories).
   [Verification and status](docs/STEP_7_REPORT.md).
 

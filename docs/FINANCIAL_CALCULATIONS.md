@@ -152,6 +152,13 @@ withdrawal must leave the particular goal/account nonnegative on that date
 and every subsequent day. Future entries are rejected. The account ledger
 continues to determine spendable balances independently.
 
+Dashboard totals include all non-archived goals in the selected currency,
+including paused and completed goals. The preview prioritizes upcoming
+deadlines, then past dates, then undated active goals. Its five-row limit
+does not affect the totals or the chart. Monthly bars show deposits and
+withdrawals separately for the current local calendar month and the five
+preceding months. Earlier activity still contributes to lifetime savings.
+
 Reaching the target completes the goal; falling below it reopens it. The
 in-app achievement is deduplicated per owner and goal. For active goals
 with remaining funds, take the inclusive window from today minus 90 days
@@ -165,3 +172,4 @@ fixture adds a budget, a split, a ₹50.25 deposit, a replay, a ₹5.25 withdraw
 and alerts. It leaves ₹45 allocated, five original transactions, one transfer
 and a byte-identical transaction CSV. Income ₹30,000, expenses ₹9,500, balance
 and net worth ₹30,500, net savings ₹20,500 and savings rate 68.33% are unchanged.
+The bank retains ₹25,500 and cash ₹5,000, including after archiving both plans.

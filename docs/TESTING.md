@@ -40,7 +40,7 @@ For the large-ledger measurements:
 
 ```bash
 .venv/bin/python -m pytest -q -s tests/test_workflows.py::test_large_workflow_budget
-.venv/bin/python -m pytest -q -s tests/test_budgets_goals.py::test_bounded_planning_queries
+FINTRACK_BENCHMARK=1 .venv/bin/python -m pytest -q -s --log-disable=fintrack tests/test_budgets_goals.py::test_bounded_planning_queries
 ```
 
 Each test inserts **10,000** transactions (365 days for workflows, 30 for planning)
@@ -52,6 +52,13 @@ and final balance. Wall time includes validation and serialization, excludes
 fixture generation and network latency and varies by host. See the
 [Step 6 measurements](STEP_6_REPORT.md#17-performance-measurements) and
 [Step 7 results](STEP_7_REPORT.md) for the measured requests.
+
+`FINTRACK_BENCHMARK=1` takes one warm-up plus 20 samples per endpoint,
+reports the median and nearest-rank p95, and runs captured aggregate reads
+with `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` in a read-only transaction.
+Writes alternate split amounts and advance distinct expired daily periods.
+The normal regression uses a warm-up and one measured request per operation
+and enforces the same read query counts and reconciliation checks.
 
 ## Frontend and browser
 
@@ -75,11 +82,16 @@ through real requests. Run browser jobs sequentially because they share 5184.
 
 `step7.spec.js` uses real authenticated fixture requests, planning dialogs,
 notification preferences and detail links, an exact contribution replay,
-rollover, dashboard totals and analytics. One deliberately injected 503
+rollover, dashboard totals, analytics and foreign links in a second session.
+An isolated benchmark owner has the same synthetic 10,000-row expense
+fixture as the API measurement. Playwright times 20 warm navigations per
+view, from link activation through the rendered content checks and two
+animation frames, after an untimed pass. One deliberately injected 503
 checks the loading/error/retry path. Two theme scenarios cover lists, charts,
 forms, confirmations, focus return, toast colors, responsive navigation,
-overflow and Axe at 360, 390, 768, 1024 and 1440 CSS pixels. The dedicated
-file must pass before running the complete browser regression.
+overflow and Axe at 320, 360, 375, 390, 768, 1024 and 1440 CSS pixels.
+The dashboard and analytics scans include the expanded contribution table.
+The dedicated file must pass before running the complete browser regression.
 
 The Step 6 browser scenarios cover payments and authorized replays, dashboard
 and analytics, downloads, mapping and explicit duplicate decisions, tags,

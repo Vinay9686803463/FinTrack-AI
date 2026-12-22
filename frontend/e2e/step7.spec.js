@@ -41,7 +41,13 @@ async function session(page, user) {
     if (['warning', 'error'].includes(msg.type())) errors.push(msg.text())
   })
   page.on('requestfailed', request => {
-    if (request.url().startsWith(api)) errors.push([new URL(request.url()).pathname, request.failure().errorText])
+    if (request.url().startsWith(api)) {
+      const url = new URL(request.url())
+      const view = new URL(page.url())
+      errors.push([url.pathname, request.failure().errorText, request.method(),
+        url.searchParams.get('kind') || (url.searchParams.has('unread_only') ? 'bell' : 'unfiltered'),
+        view.pathname, view.searchParams.get('kind')])
+    }
   })
   page.on('response', res => {
     if (res.url().startsWith(api) && !res.ok()) errors.push([new URL(res.url()).pathname, res.status()])
@@ -77,6 +83,32 @@ async function start(page, name) {
 async function submit(page, label) {
   await button(dialog(page), label).click()
   await expect(dialog(page)).toHaveCount(0)
+  await ready(page)
+}
+
+async function selectInbox(page, kind) {
+  // React Router may commit the new filter after selectOption resolves.
+  // Hold just its first read, then continue to the real authenticated API.
+  const matches = url => url.pathname === '/api/v1/notifications' && url.searchParams.get('kind') === kind
+  const gate = Promise.withResolvers()
+  await page.route(matches, async route => {
+    await gate.promise
+    await route.continue()
+  }, { times: 1 })
+  const response = page.waitForResponse(r => matches(new URL(r.url())))
+  try {
+    await combo(page, 'Notification type').selectOption(kind)
+    await expect(page.locator('main section[aria-busy=true]')).toBeVisible()
+    await expect(button(page, 'Check reminders')).toBeDisabled()
+    await expect(button(page, 'Mark all read')).toBeDisabled()
+  } finally {
+    gate.resolve()
+  }
+  const inbox = await response
+  expect(inbox.status()).toBe(200)
+  expect(inbox.headers()['cache-control']).toBe('no-store')
+  expect(await inbox.finished()).toBeNull()
+  await expect(button(page, 'Check reminders')).toBeEnabled()
   await ready(page)
 }
 
@@ -125,6 +157,7 @@ test('Step 7 · budgets, alerts, goals, retries and real ledger reconciliation',
   await page.getByText('View daily spending data').click()
   await expect(page.getByRole('table', { name: 'Daily spending' })).toContainText('₹9,500.00')
   await navigate(page, 'Notifications')
+  expect(errors).toEqual([])
   await page.getByText('Reminder preferences').click()
   await field(page, 'Budget alerts').uncheck()
   await button(page, 'Save preferences').click()
@@ -135,17 +168,19 @@ test('Step 7 · budgets, alerts, goals, retries and real ledger reconciliation',
   await field(page, 'Budget alerts').check()
   await button(page, 'Save preferences').click()
   await expect(button(page, 'Save preferences')).toBeEnabled()
-  await combo(page, 'Notification type').selectOption('BUDGET_ALERT')
-  await ready(page)
+  await selectInbox(page, 'BUDGET_ALERT')
+  expect(errors).toEqual([])
   for (let pass = 0; pass < 2; pass++) {
     await button(page, 'Check reminders').click()
     await expect(button(page, 'Check reminders')).toBeEnabled()
     await expect(page.getByRole('article')).toHaveCount(2)
+    expect(errors).toEqual([])
   }
   const note = page.getByRole('article').filter({ hasText: 'Budget reached 100%' })
   await button(note, 'Mark read').click()
   await expect(button(note, 'Mark unread')).toBeVisible()
   await ready(page)
+  expect(errors).toEqual([])
   await note.getByRole('link', { name: 'View details' }).click()
   await expect(page.getByRole('heading', { name: 'Period history' })).toBeVisible()
   await ready(page)
@@ -156,6 +191,7 @@ test('Step 7 · budgets, alerts, goals, retries and real ledger reconciliation',
   await button(budget, 'Restore').click()
   await submit(page, 'Restore')
   await navigate(page, 'Savings Goals')
+  expect(errors).toEqual([])
   await expect(page).toHaveTitle('Savings goals | FinTrack AI')
   await expect(page.getByText(/No goals yet/)).toBeVisible()
   await button(page, 'Add goal').click()
@@ -226,8 +262,7 @@ test('Step 7 · budgets, alerts, goals, retries and real ledger reconciliation',
   await ready(page)
   await navigate(page, 'Notifications')
   await expect(page.getByRole('article')).toHaveCount(3)
-  await combo(page, 'Notification type').selectOption('GOAL_ACHIEVEMENT')
-  await ready(page)
+  await selectInbox(page, 'GOAL_ACHIEVEMENT')
   await expect(page.getByRole('article')).toHaveCount(1)
   await expect(page.getByRole('article')).toContainText('Savings target reached')
   await page.getByRole('link', { name: 'View details' }).click()

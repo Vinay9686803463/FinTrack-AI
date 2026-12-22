@@ -13,7 +13,7 @@ const switches = {
 }
 const types = ['BILL_REMINDER', 'SUBSCRIPTION_RENEWAL', 'RECURRING_TRANSACTION', 'RECURRING_FAILED', 'BUDGET_ALERT', 'GOAL_ACHIEVEMENT']
 
-function Preferences() {
+function Preferences({ inboxBusy }) {
   const prefs = useWorkflow('/notifications/preferences')
   const save = useFinanceMutation(data => write('/notifications/preferences', data, 'put'), 'Preferences saved.')
   function submit(e) {
@@ -29,7 +29,7 @@ function Preferences() {
       {Object.entries(switches).map(([key, label]) => <label className="row" key={key}>
         <input name={key} type="checkbox" defaultChecked={prefs.data[key]} />{label}
       </label>)}
-      <div><button className="btn btn-primary" disabled={save.busy}>Save preferences</button></div>
+      <div><button className="btn btn-primary" disabled={inboxBusy || save.busy || prefs.isFetching}>Save preferences</button></div>
     </form>}
   </details>
 }
@@ -39,14 +39,15 @@ export default function Notifications() {
   const filters = Object.fromEntries(params)
   const inbox = useWorkflow('/notifications', filters)
   const update = useFinanceMutation(({ path, method }) => write(`/notifications/${path}`, null, method), 'Inbox updated.')
+  const busy = update.busy || inbox.isFetching
   return <div className="stack">
     <PageHead title="Notifications" description={`${inbox.data?.unread_count ?? '—'} unread`}>
       <div className="row">
-        <button className="btn btn-secondary" disabled={update.busy || !inbox.data?.unread_count} onClick={() => update.submit({ path: 'read-all' })}>Mark all read</button>
-        <button className="btn btn-primary" disabled={update.busy} onClick={() => update.submit({ path: 'generate' })}>Check reminders</button>
+        <button className="btn btn-secondary" disabled={busy || !inbox.data?.unread_count} onClick={() => update.submit({ path: 'read-all' })}>Mark all read</button>
+        <button className="btn btn-primary" disabled={busy} onClick={() => update.submit({ path: 'generate' })}>Check reminders</button>
       </div>
     </PageHead>
-    <Preferences />
+    <Preferences inboxBusy={busy} />
     <section className="panel stack" aria-busy={inbox.isFetching}>
       <div className="row">
         <Select label="Notification type" options={types} empty="All types" value={filters.kind || ''}
@@ -65,10 +66,10 @@ export default function Notifications() {
         <p>{item.message}</p>
         <div className="row">
           {noticePath(item) !== '/notifications' && <Link className="text-link" to={noticePath(item)}>View details</Link>}
-          <button className="btn btn-secondary" disabled={update.busy} onClick={() => update.submit({ path: `${item.id}/read?read=${!item.is_read}` })}>
+          <button className="btn btn-secondary" disabled={busy} onClick={() => update.submit({ path: `${item.id}/read?read=${!item.is_read}` })}>
             Mark {item.is_read ? 'unread' : 'read'}
           </button>
-          <button className="btn btn-secondary" disabled={update.busy} onClick={() => update.submit({ path: item.id, method: 'delete' })}>Dismiss</button>
+          <button className="btn btn-secondary" disabled={busy} onClick={() => update.submit({ path: item.id, method: 'delete' })}>Dismiss</button>
         </div>
       </article>)}
       {inbox.data && <Pagination data={inbox.data} go={page => setParams({ ...filters, page })} />}

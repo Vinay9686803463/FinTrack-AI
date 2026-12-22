@@ -113,9 +113,15 @@ and an active non-credit account. Withdrawals remain possible while paused
 or completed. Restore an archived goal before changing it. Archiving alone
 does not release an allocation.
 
-The dashboard and analytics link to current plans in the displayed currency.
-Historical report filters do not redefine a plan. Chart data is also available
-in tables. See [calculation examples](FINANCIAL_CALCULATIONS.md#planning).
+The dashboard and analytics show current plans in the displayed currency.
+Choose a budget under **Compare spending for** when several are active. The
+dates below the change identify the periods being compared. Check allocated
+amounts against category spending, review the next goal deadlines and inspect
+six months of deposits and withdrawals. Expand the data table below a chart
+for exact values. Historical report filters do not redefine a plan. Unread
+planning alerts come from the bell's latest four notices across currencies;
+**Budget alerts** and **Goal achievements** open the filtered inbox.
+See [calculation examples](FINANCIAL_CALCULATIONS.md#planning).
 
 ## Scheduled money
 

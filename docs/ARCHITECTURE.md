@@ -152,12 +152,16 @@ The verified `/budgets` and `/goals` API routers call `budget_service` and
 by owner, account currency, category and inclusive dates. A grouped query
 computes spending independently of threshold and allocation rows. Only an
 explicit rollover closes a period; dashboard and analytics reads are passive.
-Goal totals and estimates come from signed contribution aggregates. No
-planning operation calls a ledger posting service.
+Goal totals and estimates come from signed contribution aggregates. Window
+counts cover all non-archived goals before limiting the active preview. A
+grouped read buckets deposits and withdrawals by month and retains an older
+bucket for lifetime savings. No planning operation calls a ledger posting service.
 
 The React routes share `usePlanning` for owner-keyed lists, UUID detail links,
 archived records and currency summaries. `PlanningOverview` uses those same
-summaries on the dashboard and analytics. Account, date and category filters
+summaries on the dashboard and analytics. Both reuse the selected budget's
+comparison, the overall budget's splits and the bell's four-item unread
+preview. A detail link does not fetch a hidden list. Account, date and category filters
 on a historical report do not change the active plan window. Recharts uses
 numeric coordinates; tooltips and table alternatives retain decimal strings.
 The notification bell and inbox construct internal links from known entity

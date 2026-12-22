@@ -85,7 +85,7 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 7B. Category allocation actuals, rollover caps, snapshots and trends
 - [x] 7C. Threshold and overspending alerts in the inbox and scheduler
 - [x] 7D. Savings targets, lifecycle, estimates and replay-safe allocations
-- [x] 7E. Protected planning routes, overview links and accessible charts
+- [x] 7E. Protected planning routes, dashboard and analytics comparisons, goal deadlines, monthly contributions, alert links and accessible charts
 - [x] 7F. [Regression suites, data preservation, performance and documentation](STEP_7_REPORT.md)
 
 ### AI and machine learning

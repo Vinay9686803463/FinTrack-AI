@@ -67,7 +67,8 @@ See [verification and migration evidence](STEP_6_REPORT.md) for 6F.
 Owner-local overall and category budgets (7A), category allocations, comparisons,
 period history and capped rollover (7B), deduplicated budget alerts (7C),
 and savings targets with replay-safe deposits and withdrawals (7D). The
-protected workspace, dashboard, analytics and inbox share these records (7E).
+protected workspace, dashboard, analytics and inbox share these records,
+including upcoming deadlines and monthly contribution trends (7E).
 See [verification, migrations and measurements](STEP_7_REPORT.md) for 7F.
 
 ### Step 8 — Scheduled money and reminders (17–18, 31) — delivered in Step 6
