@@ -135,4 +135,4 @@ test('Google sign-in controls and callback wiring stay intact', async ({ page })
   await expect(page).toHaveURL('/dashboard')
   await page.getByRole('button', { name: /^sign out$/i }).press('Enter')
   await expect(page).toHaveURL('/login')
-}
+})
