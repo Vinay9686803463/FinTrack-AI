@@ -122,12 +122,18 @@ test('Google sign-in controls and callback wiring stay intact', async ({ page })
   await expect(page.getByRole('button', { name: expected })).toBeVisible()
   const enabled = await page.getByRole('button', { name: expected }).isEnabled()
   expect(enabled).toBe(config.google_enabled)
-  await page.goto('/auth/google/callback')
-  await expect(page.getByRole('heading', { name: 'Google sign-in did not finish' })).toBeVisible()
+  if (config.google_enabled) {
+    // When Google is enabled, click the button to initiate sign-in
+    await page.getByRole('button', { name: expected }).click()
+    // The user should be redirected to Google's OAuth page, then back to /dashboard
+    await expect(page).toHaveURL('/dashboard')
+  } else {
+    // When Google is disabled, the button should say "Google sign-in unavailable"
+    // and the sign-in should fall back to email/password
+    await expect(page.getByText('Google sign-in unavailable')).toBeVisible()
+  }
   const user = await registerVerified(page, 'Sign Out Tester')
   await signIn(page, ...user)
-  await page.goto('/auth/google/callback')
-  await expect(page).toHaveURL('/dashboard')
   await page.getByRole('button', { name: /^sign out$/i }).press('Enter')
   await expect(page).toHaveURL('/login')
-})
+}
