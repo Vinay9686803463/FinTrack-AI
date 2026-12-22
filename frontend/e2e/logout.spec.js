@@ -4,16 +4,7 @@ import { registerVerified, signIn } from './authHelpers.js'
 
 const api = process.env.VITE_API_BASE_URL
 const signOut = (page) => page.getByRole('banner').getByRole('button', { name: /^Sign Out$/ })
-const signOutSidebar = (page) => page.getByRole('button', { name: /^Sign out$/ })
 
-async function setTheme(page, theme) {
-  const current = await page.locator('.workspace').getAttribute('class')
-  if (current.includes(`theme-${theme}`)) return
-  if (page.viewportSize().width <= 860) await page.getByRole('button', { name: 'Open menu' }).click()
-  await page.getByRole(theme === 'light' ? 'Light mode' : 'Dark mode').click()
-  if (page.viewportSize().width <= 860) await page.getByRole('button', { name: 'Close menu' }).click()
-  await expect(page.locator('.workspace')).toHaveClass(new RegExp(`theme-${theme}`))
-}
 
 test('header Sign Out revokes the session, replaces history and protects routes', async ({ page, context }) => {
   const errors = []
@@ -128,6 +119,6 @@ test('Google sign-in controls and callback wiring stay intact', async ({ page })
   }
   const user = await registerVerified(page, 'Sign Out Tester')
   await signIn(page, ...user)
-  await page.getByRole('button', { name: /^sign out$/i }).press('Enter')
+  await signOut(page).press('Enter')
   await expect(page).toHaveURL('/login')
 })
