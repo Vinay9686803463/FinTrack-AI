@@ -122,7 +122,7 @@ test('remote session revocation ends a protected tab without a broadcast', async
   expect(errors.filter((message) => !message.includes('401 (Unauthorized)'))).toEqual([])
 })
 
-test('header sign out clears protected workspace access and stays responsive', async ({ page, context }) => {
+test('header sign out clears protected workspace access and stays responsive', async ({ page }) => {
   const errors = []
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   const email = `signout-${randomUUID().slice(0, 8)}@example.com`
