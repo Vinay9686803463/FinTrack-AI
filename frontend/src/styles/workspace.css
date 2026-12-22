@@ -150,8 +150,11 @@
 .plot-table summary { cursor:pointer; color:var(--ws-link); font-size:14px; }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 
-.category-plot { overflow:hidden; }
+.category-plot { container-type:inline-size; }
 .category-plot .ring-layout { display:grid; grid-template-columns:minmax(0,280px) minmax(0,1fr); gap:20px; align-items:center; min-width:0; }
+@container (max-width: 480px) {
+  .category-plot .ring-layout { grid-template-columns:minmax(0,1fr); }
+}
 .category-plot .ring-layout > * { min-width:0; max-width:100%; }
 .ring { position:relative; height:min(280px,72vw); width:min(100%,320px); min-width:0; max-width:100%; overflow:hidden; margin-inline:auto; }
 .ring .recharts-responsive-container { max-width:100% !important; min-width:0 !important; }

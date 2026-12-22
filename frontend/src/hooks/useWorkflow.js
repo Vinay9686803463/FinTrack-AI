@@ -15,3 +15,7 @@ export function useChoices() {
   const categories = useWorkflow('/categories', { include_archived: true })
   return { accounts, categories }
 }
+
+export function useUnreadPreview(options) {
+  return useWorkflow('/notifications', { unread_only: true, page_size: 4 }, options)
+}

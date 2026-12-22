@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Date, case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, joinedload
 
@@ -75,6 +75,10 @@ def _payloads(db, uid, stmt):
             Account, (Account.id == SavingsGoal.linked_account_id) & (Account.user_id == uid)
         )
     ).all()
+    return _with_progress(db, uid, goals, day)
+
+
+def _with_progress(db, uid, goals, day):
     if not goals:
         return []
     c = GoalContribution
@@ -123,24 +127,51 @@ def get_goal(db: Session, user_id: UUID, goal_id: UUID) -> dict:
     return found[0]
 
 
+def _contribution_months(db, uid, goals, day):
+    """Keep older allocations in the lifetime total, outside the six displayed months."""
+    c = GoalContribution
+    months = [schedules.advance(day.replace(day=1), day, "MONTHLY", i) for i in range(-5, 1)]
+    month = case(
+        (c.contribution_date >= months[0], func.date_trunc("month", c.contribution_date).cast(Date))
+    ).label("month")
+    rows = db.execute(
+        select(
+            month,
+            func.sum(c.amount).filter(c.contribution_type == "DEPOSIT"),
+            func.sum(c.amount).filter(c.contribution_type == "WITHDRAWAL"),
+        )
+        .where(c.user_id == uid, c.goal_id.in_(goals.with_only_columns(SavingsGoal.id)))
+        .group_by("month")
+    )
+    amounts = {key: (deposits or ZERO, withdrawals or ZERO) for key, deposits, withdrawals in rows}
+    total = sum((d - w for d, w in amounts.values()), ZERO)
+    trend = []
+    for key in months:
+        deposits, withdrawals = amounts.get(key, (ZERO, ZERO))
+        trend.append(dict(month=key, deposits=deposits, withdrawals=withdrawals))
+    return total, trend
+
+
 def summary(db, uid, currency):
     g = SavingsGoal
+    day = schedules.today(db, uid)
     query = owned(g, uid).where(~g.is_archived, g.currency == currency)
-    saved = (
-        select(GoalContribution.goal_id, func.sum(_signed()).label("saved"))
-        .where(GoalContribution.user_id == uid)
-        .group_by(GoalContribution.goal_id)
-        .subquery()
-    )
-    count, completed, active, target, total = db.execute(
-        query.outerjoin(saved, saved.c.goal_id == g.id).with_only_columns(
-            func.count(g.id),
-            func.count(g.id).filter(g.status == "COMPLETED"),
-            func.count(g.id).filter(g.status == "ACTIVE"),
-            func.sum(g.target_amount),
-            func.sum(saved.c.saved),
+    # Window totals cover all eligible goals before limiting the progress preview.
+    preview = db.execute(
+        query.add_columns(
+            Account.name,
+            func.count().over(),
+            func.count().filter(g.status == "COMPLETED").over(),
+            func.count().filter(g.status == "ACTIVE").over(),
+            func.sum(g.target_amount).over(),
         )
-    ).one()
+        .outerjoin(Account, (Account.id == g.linked_account_id) & (Account.user_id == uid))
+        .order_by(g.status != "ACTIVE", g.target_date < day, g.target_date, g.id)
+        .limit(5)
+    ).all()
+    count, completed, active, target = preview[0][2:] if preview else (0, 0, 0, ZERO)
+    goals = [(row[0], row[1]) for row in preview if row[0].status == "ACTIVE"]
+    total, trend = _contribution_months(db, uid, query, day) if count else (ZERO, [])
     return dict(
         currency=currency,
         goal_count=count,
@@ -148,9 +179,9 @@ def summary(db, uid, currency):
         active_count=active,
         total_saved=total or ZERO,
         total_target=target or ZERO,
-        active=_payloads(
-            db, uid, query.where(g.status == "ACTIVE").order_by(g.target_date, g.id).limit(5)
-        ),
+        active=_with_progress(db, uid, goals, day),
+        as_of=day,
+        contribution_trend=trend,
     )
 
 

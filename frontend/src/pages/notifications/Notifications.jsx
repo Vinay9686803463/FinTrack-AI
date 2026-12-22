@@ -47,7 +47,7 @@ export default function Notifications() {
       </div>
     </PageHead>
     <Preferences />
-    <section className="panel stack">
+    <section className="panel stack" aria-busy={inbox.isFetching}>
       <div className="row">
         <Select label="Notification type" options={types} empty="All types" value={filters.kind || ''}
           onChange={e => setParams({ ...filters, kind: e.target.value, page: 1 })} />

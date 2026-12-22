@@ -95,6 +95,12 @@ class ContributionResult(Response):
     goal: GoalResponse
 
 
+class ContributionMonth(Response):
+    month: date
+    deposits: DecimalText
+    withdrawals: DecimalText
+
+
 class GoalSummary(Response):
     currency: str
     goal_count: int
@@ -103,3 +109,5 @@ class GoalSummary(Response):
     total_saved: DecimalText
     total_target: DecimalText
     active: list[GoalResponse]
+    as_of: date
+    contribution_trend: list[ContributionMonth]

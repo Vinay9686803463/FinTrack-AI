@@ -11,14 +11,17 @@ from threading import Thread
 
 import uvicorn
 from alembic import command
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.core.logging import logger
 from app.db.seed import seed_categories
-from tests.auth_helpers import test_app
+from app.models import Account, Category
+from app.services.finance_service import local_date
+from tests.auth_helpers import EMAIL, PASSWORD, account, test_app
 from tests.conftest import alembic_config
+from tests.planning_data import sample_expenses
 from tests.postgres import fresh_database, private_cluster
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
@@ -37,6 +40,13 @@ def main() -> None:
             command.upgrade(alembic_config(conn), "head")
         with Session(engine) as db, db.begin():
             assert seed_categories(db) == 30
+        owner = account(engine)
+        with Session(engine) as db, db.begin():
+            bank = Account(user_id=owner, name="Bank", account_type="BANK", opening_balance=10000)
+            db.add(bank)
+            db.flush()
+            rent = db.scalar(select(Category.id).where(Category.name == "Rent"))
+            sample_expenses(db, owner, bank.id, rent, local_date("Asia/Kolkata"))
         sock.bind(("127.0.0.1", 0))
         api = f"http://127.0.0.1:{sock.getsockname()[1]}"
         web = "http://127.0.0.1:5184"
@@ -63,6 +73,8 @@ def main() -> None:
             env.update(
                 VITE_API_BASE_URL=f"{api}/api/v1",
                 FINTRACK_TEST_INBOX=inbox,
+                FINTRACK_SAMPLE_EMAIL=EMAIL,
+                FINTRACK_SAMPLE_PASSWORD=PASSWORD,
                 FINTRACK_CHROME=shutil.which("google-chrome") or "",
             )
             subprocess.run(

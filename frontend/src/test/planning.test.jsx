@@ -1,11 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
+import PlanningOverview from '../components/planning/PlanningOverview'
 import { usePlanningSummary } from '../hooks/usePlanning'
+import Budgets from '../pages/budgets/Budgets'
 import { BudgetForm, AllocationForm } from '../pages/budgets/BudgetForms'
+import Goals from '../pages/goals/Goals'
 import { ContributionForm } from '../pages/goals/GoalForms'
 import { api } from '../services/api'
-import { useAuthStore } from '../store/authStore'
+import { finance } from '../services/financeService'
+import { acceptSession, clearSession, queryClient, useAuthStore } from '../store/authStore'
 import { noticePath } from '../utils/notices'
 import { goalAccounts, parseThresholds, periodDates } from '../utils/planning'
 
@@ -32,6 +37,7 @@ beforeEach(() => { client = new QueryClient() })
 afterEach(() => {
   client.clear()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   useAuthStore.setState({ user: null })
 })
 
@@ -123,4 +129,138 @@ test('planning cache separates owners, currencies and resources', async () => {
 test('planning notifications ignore remote URLs and encode identifiers', () => {
   expect(noticePath({ entity_type: 'budget', entity_id: 'a&b', action_url: '//external' })).toBe('/budgets?id=a%26b')
   expect(noticePath({ entity_type: 'goal', entity_id: 'x' })).toBe('/goals?id=x')
+})
+
+const budget = {
+  id: crypto.randomUUID(), name: 'January', currency: 'INR', category_id: null, alert_thresholds: [75],
+  start_date: '2024-01-01', end_date: '2024-01-31', rollover_enabled: true, rollover_cap: '25.50',
+  amount: '125.50', effective_amount: '125.50', spent_amount: '140.00', remaining_amount: '-14.50',
+  utilization_percent: '111.55', is_overspent: true, unallocated_amount: '25.50',
+}
+const goal = { id: crypto.randomUUID(), title: 'Trip', currency: 'INR', status: 'ACTIVE',
+  target_amount: '500.00', saved_amount: '50.25', remaining_amount: '449.75', progress_percent: '10.05', target_date: '2024-03-01' }
+const budgetSummary = { active_count: 1, total_spent: '140.00', total_allocated: '125.50', total_remaining: '-14.50',
+  utilization_percent: '111.55', overspent_count: 1, items: [budget] }
+const goalSummary = { active_count: 1, completed_count: 0, goal_count: 1, total_saved: '50.25',
+  total_target: '500.00', active: [goal], as_of: plan.today,
+  contribution_trend: [{ month: '2024-02-01', deposits: '60.30', withdrawals: '10.05' }] }
+
+function mockReads(data) {
+  // jsdom has no layout. Recharts' text alternatives still render, with full decimal values.
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 480, 280))
+  return vi.spyOn(api, 'get').mockImplementation(async path => {
+    const key = path.split('?')[0]
+    if (!Object.hasOwn(data, key)) throw new Error(`Unexpected request: ${key}`)
+    return { data: data[key] }
+  })
+}
+
+test('dashboard and analytics share reads, include alerts, and disclose exact chart values', async () => {
+  const read = mockReads({
+    '/budgets/summary': budgetSummary, '/goals/summary': goalSummary,
+    '/notifications': { items: [{ id: 'n', notification_type: 'BUDGET_ALERT', entity_type: 'budget',
+      entity_id: budget.id, title: 'Budget overspent', message: 'Check January' }] },
+    [`/budgets/${budget.id}/comparison`]: { previous_start: '2023-12-01', previous_end: '2023-12-31',
+      previous_spent: '220.20', spending_change: '-80.20' },
+    [`/budgets/${budget.id}/allocations`]: [{ id: 'a', category_name: 'Rent', amount: '100.00', spent_amount: '140.00' }],
+  })
+  const view = charts => <MemoryRouter><PlanningOverview currency="INR" charts={charts} /></MemoryRouter>
+  const result = render(view(false), { wrapper })
+  expect(await screen.findByText(/Spending change: -₹80.20/)).toBeVisible()
+  expect(screen.getByText('Over budget: 1')).toBeVisible()
+  expect(screen.getByRole('progressbar', { name: 'Current budget utilization' })).toHaveAttribute('aria-valuetext', '111.55%')
+  expect(screen.getByText('Budget overspent').closest('a')).toHaveAttribute('href', `/budgets?id=${budget.id}`)
+  expect(screen.getByText('Trip')).toHaveAttribute('href', `/goals?id=${goal.id}`)
+  expect(screen.getByText('Due')).toHaveTextContent('1 Mar 2024')
+  result.rerender(view(true))
+  for (const [title, value] of [['Category allocations vs spending', '₹140.00'], ['Limits and spending', '₹125.50'],
+    ['Active savings targets', '₹50.25'], ['Contributions over six months', '₹10.05']]) {
+    fireEvent.click(await screen.findByText(`View ${title.toLowerCase()} data`))
+    expect(screen.getByRole('table', { name: title })).toHaveTextContent(value)
+  }
+  expect(read).toHaveBeenCalledTimes(5)
+})
+
+test('pending and failed summaries offer retry without reporting false empty plans', async () => {
+  const pending = Promise.withResolvers()
+  mockReads({ '/notifications': { items: [] } })
+  vi.spyOn(finance, 'budgetSummary').mockResolvedValue({ active_count: 0, items: [] })
+  const read = vi.spyOn(finance, 'goalSummary').mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce({ goal_count: 0, active: [] })
+  render(<MemoryRouter><PlanningOverview currency="INR" /></MemoryRouter>, { wrapper })
+  expect(await screen.findByText('No budgets cover today.')).toBeVisible()
+  expect(screen.getByText('Loading goal summary…')).toBeVisible()
+  pending.reject({ response: { status: 429 } })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests')
+  expect(screen.queryByText('No savings goals yet.')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('No savings goals yet.')).toBeVisible()
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+test('rollover confirmation keeps the original period end and shows immutable carry-out history', async () => {
+  const root = `/budgets/${budget.id}`
+  const reads = mockReads({
+    '/budgets/summary': budgetSummary, '/categories': [], [root]: budget,
+    [`${root}/allocations`]: [], [`${root}/comparison`]: { periods: [], trend: [] },
+    [`${root}/periods`]: [{ ...budget, id: 'old', start_date: '2023-12-01', end_date: '2023-12-31',
+      is_closed: true, allocated_amount: '200.00', rollover_in: '0.00', rollover_out: '25.50' }],
+  })
+  const save = vi.spyOn(api, 'request').mockResolvedValue({ data: {} })
+  render(<MemoryRouter initialEntries={[`/budgets?id=${budget.id}`]}><Budgets /></MemoryRouter>, { wrapper })
+  const history = await screen.findByRole('table', { name: 'Period history' })
+  expect(history).toHaveTextContent('Closed')
+  expect(history).toHaveTextContent('₹25.50')
+  expect(reads.mock.calls.some(([path]) => path.startsWith('/budgets?'))).toBe(false)
+  fireEvent.click(screen.getByText('Apply rollover'))
+  expect(screen.getByRole('dialog')).toHaveTextContent('snapshot will be final')
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm rollover' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ method: 'post', url: `${root}/rollover`,
+    private: true, data: { period_end: budget.end_date } }))
+})
+
+test('paused and completed goals permit release but prevent new deposits; archived goals require restore', async () => {
+  const data = { '/goals': [{ ...goal, status: 'PAUSED' }], '/accounts': accounts, '/goals/summary': goalSummary }
+  mockReads(data)
+  const save = vi.spyOn(api, 'request').mockImplementation(async () => {
+    data['/goals'] = [goal]
+    return { data: goal }
+  })
+  render(<MemoryRouter><Goals /></MemoryRouter>, { wrapper })
+  fireEvent.click(await screen.findByText('Resume'))
+  expect(screen.queryByText('Contribute')).not.toBeInTheDocument()
+  expect(screen.getByText('Withdraw')).toBeEnabled()
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Resume' }))
+  expect(await screen.findByText('Contribute')).toBeEnabled()
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({ url: `/goals/${goal.id}/resume` }))
+  for (const archived of [false, true]) {
+    data['/goals'] = [{ ...goal, status: 'COMPLETED', is_archived: archived }]
+    await act(() => client.invalidateQueries())
+    expect(await screen.findByText(archived ? 'Restore' : 'Archive')).toBeEnabled()
+    expect(screen.queryByText('Contribute')).not.toBeInTheDocument()
+    expect(Boolean(screen.queryByText('Withdraw'))).toBe(!archived)
+  }
+})
+
+test('a failed token rotation clears private planning data without replaying a contribution', async () => {
+  const original = api.defaults.adapter
+  const calls = []
+  api.defaults.adapter = async config => {
+    calls.push(config.url)
+    throw Object.assign(new Error('Session expired'), { config, response: { status: 401 } })
+  }
+  acceptSession({ user: { id: 'owner' }, access_token: crypto.randomUUID() })
+  const key = ['finance', 'owner', 'goal', 'summary', 'INR']
+  queryClient.setQueryData(key, goalSummary)
+  try {
+    await expect(finance.addGoalContribution(goal.id, { amount: '1.00' })).rejects.toThrow('Session expired')
+    expect(calls).toEqual([`/goals/${goal.id}/contributions`, '/auth/refresh'])
+    expect(useAuthStore.getState()).toMatchObject({ user: null, expired: true, access: null })
+    expect(queryClient.getQueryData(key)).toBeUndefined()
+  } finally {
+    api.defaults.adapter = original
+    clearSession()
+  }
 })

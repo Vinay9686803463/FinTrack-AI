@@ -5,7 +5,7 @@ import { PageHead } from '../../components/common/WorkflowControls'
 import { ConfirmPlan, MorePages, PlanList, PlanMeter } from '../../components/planning/PlanningControls'
 import PlanningPlot from '../../components/planning/PlanningPlot'
 import { useFinanceQuery } from '../../hooks/useFinance'
-import { usePlanning } from '../../hooks/usePlanning'
+import { useBudgetAllocations, useBudgetComparison, usePlanning } from '../../hooks/usePlanning'
 import { useWorkflow } from '../../hooks/useWorkflow'
 import { finance } from '../../services/financeService'
 import { civil, expenseLink, range } from '../../utils/analytics'
@@ -31,8 +31,7 @@ function PeriodHistory({ budget }) {
 }
 
 function Allocations({ budget, plan, categories }) {
-  const query = useFinanceQuery(['budget', budget.id, 'allocations'], ({ signal }) =>
-    finance.budgetAllocations(budget.id, signal))
+  const query = useBudgetAllocations(budget.id)
   const money = value => formatMoney(value, budget.currency)
   return <section className="plan-history">
     <div className="panel-head">
@@ -53,8 +52,7 @@ function Allocations({ budget, plan, categories }) {
 }
 
 function BudgetDetails({ budget, plan, categories }) {
-  const query = useFinanceQuery(['budget', budget.id, 'comparison'], ({ signal }) =>
-    finance.budgetComparison(budget.id, signal))
+  const query = useBudgetComparison(budget.id)
   const data = query.data
   const money = value => formatMoney(value, budget.currency)
   const expenses = expenseLink({ currency: budget.currency, start: budget.start_date, end: budget.end_date }, budget.category_id)

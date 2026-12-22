@@ -1,13 +1,13 @@
 import { Bell } from 'lucide-react'
 import { useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { useWorkflow } from '../../hooks/useWorkflow'
+import { useUnreadPreview } from '../../hooks/useWorkflow'
 import { QueryState } from '../common/FinanceControls'
 import { noticePath } from '../../utils/notices'
 
 export default function NotificationBell() {
   const panel = useRef(null)
-  const alerts = useWorkflow('/notifications', { unread_only: true, page_size: 4 }, { refetchInterval: 60000 })
+  const alerts = useUnreadPreview({ refetchInterval: 60000 })
   const count = alerts.data?.unread_count
   const close = () => panel.current.hidePopover()
   return <>

@@ -1,9 +1,11 @@
 import asyncio
+import os
 from datetime import date, timedelta
 from decimal import Decimal
+from statistics import median
 from time import perf_counter
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -28,6 +30,7 @@ from app.repositories.finance_repository import Conflict, FinanceError, NotFound
 from app.services import budget_service, goal_service
 from app.services.finance_service import local_date
 from app.services.financial_calculations import (
+    current_account_balance,
     net_savings,
     savings_percentage,
     total_balance,
@@ -37,6 +40,7 @@ from app.services.financial_calculations import (
 from tests import auth_helpers as auth
 from tests import postgres
 from tests.conftest import alembic_config
+from tests.planning_data import sample_expenses
 
 TODAY = local_date("Asia/Kolkata")
 
@@ -658,6 +662,81 @@ async def test_api_isolation_session_csrf_and_limits(plan):
 
 
 @pytest.mark.anyio
+async def test_goal_summary_months_deadlines_and_isolation(plan):
+    w, c = plan, plan.c
+    first = TODAY.replace(day=1)
+    previous = first - timedelta(days=1)
+    for i in range(7):
+        draft = w.goal | dict(title=f"Trip {i}", target_date=str(TODAY + timedelta(days=i - 1)))
+        g = (await c.post("goals", json=draft)).json()
+    url = f"goals/{g['id']}/contributions"
+    for day, amount, kind in (
+        (first - timedelta(days=190), "0.05", "DEPOSIT"),
+        (previous, "35.10", "DEPOSIT"),
+        (TODAY, "5.25", "WITHDRAWAL"),
+    ):
+        data = w.deposit | dict(
+            amount=amount,
+            contribution_date=str(day),
+            contribution_type=kind,
+            idempotency_key=str(uuid4()),
+        )
+        assert (await c.post(url, json=data)).is_success
+    summary = (await c.get("goals/summary")).json()
+    assert summary["active_count"] == summary["goal_count"] == 7
+    assert summary["total_saved"] == "29.90" and summary["total_target"] == "703.50"
+    assert [goal["title"] for goal in summary["active"]] == [f"Trip {i}" for i in range(1, 6)]
+    trend = summary["contribution_trend"]
+    assert len(trend) == 6 and summary["as_of"] == str(TODAY)
+    assert all(m["deposits"] == m["withdrawals"] == "0.00" for m in trend[:-2])
+    assert trend[-2:] == [
+        dict(month=str(previous.replace(day=1)), deposits="35.10", withdrawals="0.00"),
+        dict(month=str(first), deposits="0.00", withdrawals="5.25"),
+    ]
+    assert (await c.get("goals/summary?currency=USD")).json()["contribution_trend"] == []
+    email = "other@example.com"
+    auth.account(w.engine, email=email)
+    async with auth.client(w.app) as other:
+        await auth.login(other, email=email)
+        assert (await other.post("goals", json=w.goal)).is_success
+        assert (await other.get("goals/summary")).json()["total_saved"] == "0.00"
+    assert (await c.post(f"goals/{g['id']}/archive")).is_success
+    archived = (await c.get("goals/summary")).json()
+    assert archived["total_saved"] == "0.00"
+    assert all(m["deposits"] == m["withdrawals"] == "0.00" for m in archived["contribution_trend"])
+
+
+@pytest.mark.anyio
+async def test_reservations_survive_archive_and_protect_later_withdrawals(plan):
+    w, c = plan, plan.c
+    g, other = [
+        (await c.post("goals", json=w.goal | dict(target_amount="20000"))).json()["id"]
+        for _ in range(2)
+    ]
+
+    async def enter(goal, amount, days, kind="DEPOSIT"):
+        return await c.post(
+            f"goals/{goal}/contributions",
+            json=w.deposit
+            | dict(
+                amount=amount,
+                contribution_date=str(TODAY - timedelta(days=days)),
+                contribution_type=kind,
+                idempotency_key=str(uuid4()),
+            ),
+        )
+
+    assert (await enter(g, "100", 3)).is_success
+    assert (await enter(g, "90", 1, "WITHDRAWAL")).is_success
+    assert (await enter(g, "100", 0)).is_success
+    assert (await enter(g, "10.01", 2, "WITHDRAWAL")).status_code == 400
+    assert (await enter(g, "10", 2, "WITHDRAWAL")).is_success
+    assert (await c.post(f"goals/{g}/archive")).is_success
+    assert (await enter(other, "9900.01", 0)).status_code == 400
+    assert (await enter(other, "9900", 0)).is_success
+
+
+@pytest.mark.anyio
 async def test_step7_reconciliation(plan):
     w, c = plan, plan.c
     for flow, name, amount in [
@@ -721,6 +800,8 @@ async def test_step7_reconciliation(plan):
             )
         with Session(w.engine) as db:
             assert total_balance(db, w.uid) == 30500
+            assert current_account_balance(db, w.uid, UUID(w.bank)) == Decimal("25500.00")
+            assert current_account_balance(db, w.uid, UUID(w.wallet)) == Decimal("5000.00")
             assert db.scalar(select(func.count()).select_from(Transaction)) == 5
             assert db.scalar(select(func.count()).select_from(Transfer)) == 1
         return (await c.get("exports/transactions?currency=INR")).content
@@ -745,25 +826,72 @@ async def test_step7_reconciliation(plan):
     assert (await c.get("goals/summary")).json()["total_saved"] == "45.00"
     assert (await c.post("notifications/generate")).json()["updated"] == 3
     assert await reconcile() == before
+    for resource, item in (("budgets", b), ("goals", g)):
+        assert (await c.post(f"{resource}/{item['id']}/archive")).is_success
+    assert (await c.get("budgets/summary")).json()["active_count"] == 0
+    assert (await c.get("goals/summary")).json()["goal_count"] == 0
+    assert await reconcile() == before
+
+
+def inspect_plans(engine, statements):
+    """Explain only captured read-only aggregates against the disposable fixture."""
+    with engine.connect() as conn:
+        conn.exec_driver_sql("SET TRANSACTION READ ONLY")
+        for sql, params, is_select in statements:
+            if not is_select or not any(
+                table in sql for table in ("transactions.", "goal_contributions.")
+            ):
+                continue
+            plan = conn.exec_driver_sql(
+                "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, params
+            ).scalar()[0]
+            root = plan["Plan"]
+            indexes = sorted({s for s in str(plan).split("'") if s.startswith("ix_")})
+            print(
+                "plan",
+                root["Node Type"],
+                root["Actual Rows"],
+                "rows",
+                plan["Execution Time"],
+                "ms",
+                root["Shared Hit Blocks"],
+                "hits",
+                indexes,
+            )
+
+
+def timing(label, times, statements, size):
+    warm = sorted(times[1:])
+    print(
+        label,
+        len(statements),
+        "SQL",
+        size,
+        "bytes",
+        len(warm),
+        "warm",
+        round(median(warm), 2),
+        "median ms",
+        round(warm[(95 * len(warm) - 1) // 100], 2),
+        "p95 ms",
+    )
 
 
 @pytest.mark.anyio
 async def test_bounded_planning_queries(plan):
     w, c = plan, plan.c
     with Session(w.engine) as db, db.begin():
-        db.execute(
-            text("""
-            INSERT INTO transactions
-            (user_id,account_id,category_id,transaction_type,title,transaction_date,amount)
-            SELECT :uid,:bank,:cat,'EXPENSE','Sample '||n,:day-(n%30),0.25
-            FROM generate_series(1,10000) n
-        """),
-            dict(uid=w.uid, bank=w.bank, cat=w.cats["Rent"], day=TODAY),
-        )
-        db.execute(text("ANALYZE transactions"))
+        sample_expenses(db, w.uid, w.bank, w.cats["Rent"], TODAY)
     key = (await c.post("budgets", json=w.budget)).json()["id"]
+    splits = f"budgets/{key}/allocations"
+    assert (await c.get(splits)).json() == []
+    rent = dict(category_id=w.cats["Rent"], amount="3000")
+    assert (await c.put(splits, json=dict(allocations=[rent]))).is_success
+    category_ids = {}
     for name in ("Rent", "Food and Dining"):
-        assert (await c.post("budgets", json=w.budget | dict(category_id=w.cats[name]))).is_success
+        result = await c.post("budgets", json=w.budget | dict(category_id=w.cats[name]))
+        assert result.is_success
+        category_ids[name] = result.json()["id"]
     for i in range(10):
         g = (await c.post("goals", json=w.goal | dict(title=f"Trip {i}"))).json()
         assert (
@@ -776,34 +904,73 @@ async def test_bounded_planning_queries(plan):
     event.listen(
         w.app.state.database.session_factory.kw["bind"],
         "before_cursor_execute",
-        lambda *args: statements.append(args[2].split()[0]),
+        lambda conn, cursor, sql, params, ctx, many: statements.append(
+            (sql, params, ctx.compiled is not None and ctx.compiled.statement.is_select)
+        ),
     )
+    runs = 21 if os.getenv("FINTRACK_BENCHMARK") == "1" else 2
     for path, limit in [
         ("budgets", 6),
         ("budgets/summary", 7),
         (f"budgets/{key}/comparison", 7),
-        (f"budgets/{key}/allocations", 5),
+        (splits, 5),
         ("goals", 5),
         ("goals/summary", 6),
         (f"goals/{g['id']}/contributions", 4),
+        ("analytics/dashboard", 13),
+        ("analytics/overview?period=last_30_days", 9),
     ]:
-        statements.clear()
-        start = perf_counter()
-        response = await c.get(path)
-        ms = (perf_counter() - start) * 1000
-        print(
-            path.split("/")[-1],
-            len(statements),
-            "SQL",
-            len(response.content),
-            "bytes",
-            round(ms, 2),
-            "ms",
-        )
-        assert response.is_success and len(statements) <= limit and set(statements) == {"SELECT"}
-        assert len(response.content) < 50000
+        times = []
+        for _ in range(runs):
+            statements.clear()
+            start = perf_counter()
+            response = await c.get(path)
+            times.append((perf_counter() - start) * 1000)
+            assert response.is_success and len(statements) <= limit
+            assert statements and all(is_select for _, _, is_select in statements)
+            if not path.startswith("analytics/"):
+                assert {q.split()[0] for q, _, _ in statements} == {"SELECT"}
+            assert len(response.content) < 50000
         if path == "budgets/summary":
             assert response.json()["total_spent"] == "2500.00"
+        if path == splits:
+            assert response.json()[0]["remaining_amount"] == "500.00"
+        if path.startswith("analytics/"):
+            assert response.json()["current"]["net_worth"] == "7500.00"
+        timing(path.split("/")[-1], times, statements, len(response.content))
+        if runs == 21:
+            inspect_plans(w.engine, statements)
+
+    # Alternate amounts and advance distinct daily periods to measure real writes, not retries.
+    assert (await c.post(f"budgets/{category_ids['Rent']}/archive")).is_success
+    day = TODAY - timedelta(days=runs)
+    draft = w.budget | dict(
+        category_id=w.cats["Rent"],
+        start_date=str(day),
+        end_date=str(day),
+        rollover_enabled=True,
+        rollover_cap="10.25",
+    )
+    daily = (await c.post("budgets", json=draft)).json()["id"]
+    for action in ("allocate", "rollover"):
+        times = []
+        for i in range(runs):
+            statements.clear()
+            start = perf_counter()
+            if action == "allocate":
+                row = rent | dict(amount=str(3001 + i % 2))
+                response = await c.put(splits, json=dict(allocations=[row]))
+            else:
+                response = await c.post(f"budgets/{daily}/rollover", json=dict(period_end=str(day)))
+                day += timedelta(days=1)
+            times.append((perf_counter() - start) * 1000)
+            assert response.is_success
+            if action == "allocate":
+                assert response.json()[0]["spent_amount"] == "2500.00"
+            else:
+                assert response.json()["rollover_amount"] == "10.25"
+                assert response.json()["start_date"] == str(day)
+        timing(action, times, statements, len(response.content))
 
 
 def test_populated_0005_upgrade(pg_server):

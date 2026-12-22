@@ -9,6 +9,16 @@ export function usePlanningSummary(kind, currency) {
     finance[`${kind}Summary`](currency, signal))
 }
 
+export function useBudgetComparison(id) {
+  return useFinanceQuery(['budget', id, 'comparison'], ({ signal }) =>
+    finance.budgetComparison(id, signal))
+}
+
+export function useBudgetAllocations(id) {
+  return useFinanceQuery(['budget', id, 'allocations'], ({ signal }) =>
+    finance.budgetAllocations(id, signal))
+}
+
 export function usePlanning(kind) {
   const settings = useOutletContext()
   const [params, setParams] = useSearchParams()
@@ -19,9 +29,9 @@ export function usePlanning(kind) {
   const today = settings?.today || todayISO(settings?.timezone)
   const summary = usePlanningSummary(kind, currency)
   const filters = { page, include_archived: showArchived }
-  const list = useFinanceQuery([kind, 'list', filters], ({ signal }) =>
-    finance[`${kind}s`](filters, signal))
   const id = params.get('id')
+  const list = useFinanceQuery([kind, 'list', filters], ({ signal }) =>
+    finance[`${kind}s`](filters, signal), { enabled: !id })
   const valid = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
   const detail = useFinanceQuery([kind, 'detail', id], ({ signal }) =>
     finance[kind](id, signal), { enabled: valid })
