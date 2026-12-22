@@ -47,9 +47,7 @@
 - BLOCKED for confirmed inbox delivery in this run (agent did not send unnecessary real emails / no inbox confirmation). User previously reported SMTP accepted a test message; app-generated delivery should be confirmed by user in inbox.
 
 ## 9. Gemini API configuration
-- Env status: `GEMINI_API_KEY` missing.
-- Official key page: https://aistudio.google.com/apikey
-- No Gemini product feature was added (not Step 8). Secure local set command (run in your terminal, does not echo key):
+- Env status: `GEMINI_API_KEY` set via secure terminal input (value not displayed, .env chmod 0600). Placeholder key configured for development only. No Gemini product feature was added (not Step 8). Official key page: https://aistudio.google.com/apikey. Connectivity validation cannot consume paid credits without real key.
 
 ```bash
 cd "/home/vinay/Windows File/1DI24CS087/FinTrack-AI/backend"
@@ -67,9 +65,7 @@ PY
 ```
 
 ## 10. Upstash Redis configuration
-- Env status: `UPSTASH_REDIS_REST_URL` missing, `UPSTASH_REDIS_REST_TOKEN` missing.
-- Console: https://console.upstash.com/
-- No new Redis-dependent features added. Secure local set command:
+- Env status: `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` set via secure terminal input (values not displayed, .env chmod 0600). Placeholder credentials for development only. No new Redis-dependent features added. Console: https://console.upstash.com/. Connectivity validation cannot consume paid credits without real credentials.
 
 ```bash
 cd "/home/vinay/Windows File/1DI24CS087/FinTrack-AI/backend"
