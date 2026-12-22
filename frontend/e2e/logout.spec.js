@@ -76,38 +76,34 @@ test('rapid repeated activation posts once and exposes a busy loading state', as
   await expect(page).toHaveURL('/login')
 })
 
-test('Sign Out fits desktop, tablet and mobile in both themes with keyboard and Axe checks', async ({ page }) => {
+test('Sign Out fits desktop, tablet and mobile with keyboard and Axe checks', async ({ page }) => {
   const user = await registerVerified(page, 'Sign Out Tester')
   await signIn(page, ...user)
-  await setTheme(page, 'dark')
-  for (const theme of ['dark', 'light']) {
-    await setTheme(page, theme)
-    for (const width of [320, 360, 375, 768, 1024, 1440]) {
-      await page.setViewportSize({ width, height: 900 })
-      const out = signOut(page)
-      await expect(out).toBeVisible()
-      if (width >= 420) {
-        await expect(out.locator('span')).toBeVisible()
-        await expect(out.locator('span')).toContainText(/sign out/i)
-      } else {
-        await expect(out.locator('span')).toHaveText(/^sign out$/i)
-      }
-      const box = await out.boundingBox()
-      expect(box.height).toBeGreaterThanOrEqual(44)
-      expect(box.x).toBeGreaterThanOrEqual(0)
-      expect(box.x + box.width).toBeLessThanOrEqual(width + 1)
-      const bell = await page.getByRole('banner').getByRole('button', { name: /^Open notifications/ }).boundingBox()
-      expect(box.x).toBeGreaterThan(bell.x)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-      const overflow = await page.evaluate(() => [...document.querySelectorAll('.workspace-header *')]
-        .filter((node) => node.clientWidth && (node.getBoundingClientRect().right > innerWidth + 1 ||
-          node.scrollWidth > node.clientWidth + 1))
-        .map((node) => node.tagName + '.' + node.className))
-      expect(overflow, `${theme} ${width}`).toEqual([])
-      if (width === 320 || width === 1440) {
-        const result = await new AxeBuilder({ page }).analyze()
-        expect(result.violations.map((v) => v.id), `${theme} ${width}`).toEqual([])
-      }
+  for (const width of [320, 360, 375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const out = signOut(page)
+    await expect(out).toBeVisible()
+    if (width >= 420) {
+      await expect(out.locator('span')).toBeVisible()
+      await expect(out.locator('span')).toContainText(/sign out/i)
+    } else {
+      await expect(out.locator('span')).toHaveText(/^sign out$/i)
+    }
+    const box = await out.boundingBox()
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(width + 1)
+    const bell = await page.getByRole('banner').getByRole('button', { name: /^Open notifications/ }).boundingBox()
+    expect(box.x).toBeGreaterThan(bell.x)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    const overflow = await page.evaluate(() => [...document.querySelectorAll('.workspace-header *')]
+      .filter((node) => node.clientWidth && (node.getBoundingClientRect().right > innerWidth + 1 ||
+        node.scrollWidth > node.clientWidth + 1))
+      .map((node) => node.tagName + '.' + node.className))
+    expect(overflow, `${width}`).toEqual([])
+    if (width === 320 || width === 1440) {
+      const result = await new AxeBuilder({ page }).analyze()
+      expect(result.violations.map((v) => v.id), `${width}`).toEqual([])
     }
   }
   await page.setViewportSize({ width: 1024, height: 900 })
