@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test'
 import { registerVerified, signIn } from './authHelpers.js'
 
 const api = process.env.VITE_API_BASE_URL
-const signOut = (page) => page.getByRole('banner').getByRole('button', { name: /^sign out$/i })
+const signOut = (page) => page.getByRole('banner').getByRole('button', { name: /^Sign Out$/ })
+const signOutSidebar = (page) => page.getByRole('button', { name: /^Sign out$/ })
 
 async function setTheme(page, theme) {
   const current = await page.locator('.workspace').getAttribute('class')
