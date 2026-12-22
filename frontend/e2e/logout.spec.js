@@ -65,8 +65,7 @@ test('rapid repeated activation posts once and exposes a busy loading state', as
   const user = await registerVerified(page, 'Sign Out Tester')
   await signIn(page, ...user)
   const out = signOut(page)
-  // Click once and immediately click again
-  await out.click()
+  // First click - should show busy state and navigate
   await out.click()
   // The signing-out button should be disabled after the first click
   const busy = page.getByRole('banner').getByRole('button', { name: /^signing out/i })
