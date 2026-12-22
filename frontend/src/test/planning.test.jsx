@@ -8,6 +8,7 @@ import Budgets from '../pages/budgets/Budgets'
 import { BudgetForm, AllocationForm } from '../pages/budgets/BudgetForms'
 import Goals from '../pages/goals/Goals'
 import { ContributionForm } from '../pages/goals/GoalForms'
+import Notifications from '../pages/notifications/Notifications'
 import { api } from '../services/api'
 import { finance } from '../services/financeService'
 import { acceptSession, clearSession, queryClient, useAuthStore } from '../store/authStore'
@@ -129,6 +130,34 @@ test('planning cache separates owners, currencies and resources', async () => {
 test('planning notifications ignore remote URLs and encode identifiers', () => {
   expect(noticePath({ entity_type: 'budget', entity_id: 'a&b', action_url: '//external' })).toBe('/budgets?id=a%26b')
   expect(noticePath({ entity_type: 'goal', entity_id: 'x' })).toBe('/goals?id=x')
+})
+
+test('saving budget alerts and checking reminders refresh only the affected owner data', async () => {
+  const inbox = '/notifications'
+  const prefs = '/notifications/preferences'
+  useAuthStore.setState({ user: { id: 'one' } })
+  const reads = vi.spyOn(api, 'get').mockImplementation(async path => ({
+    data: path === prefs ? { budget_alerts_enabled: true } : { items: [], total: 0, page: 1, pages: 0, unread_count: 0 },
+  }))
+  const save = vi.spyOn(api, 'request').mockResolvedValue({ data: {} })
+  client.setQueryData(['finance', 'two', prefs, {}], { budget_alerts_enabled: false })
+  render(<MemoryRouter><Notifications /></MemoryRouter>, { wrapper })
+  fireEvent.click(screen.getByText('Reminder preferences'))
+  const submit = await screen.findByRole('button', { name: 'Save preferences' })
+  await waitFor(() => expect(submit).toBeEnabled())
+  reads.mockClear()
+  fireEvent.click(submit)
+  await waitFor(() => expect(reads).toHaveBeenCalled())
+  await waitFor(() => expect(submit).toBeEnabled())
+  expect(save).toHaveBeenCalledWith(expect.objectContaining({
+    method: 'put', url: prefs, data: expect.objectContaining({ budget_alerts_enabled: true }),
+  }))
+  expect(reads.mock.calls.map(([path]) => path)).toEqual([prefs])
+  expect(client.getQueryState(['finance', 'two', prefs, {}]).isInvalidated).toBe(false)
+  reads.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: 'Check reminders' }))
+  await waitFor(() => expect(reads).toHaveBeenCalled())
+  expect(reads.mock.calls.map(([path]) => path)).toEqual([inbox])
 })
 
 const budget = {

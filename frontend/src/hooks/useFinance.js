@@ -20,6 +20,10 @@ export function financeError(error) {
 }
 
 export function useFinanceMutation(mutationFn, message, onSaved) {
+  return useScopedFinanceMutation([], mutationFn, message, onSaved)
+}
+
+export function useScopedFinanceMutation(key, mutationFn, message, onSaved) {
   const client = useQueryClient()
   const generation = useAuthStore((state) => state.generation)
   const owner = useAuthStore((state) => state.user?.id)
@@ -29,7 +33,7 @@ export function useFinanceMutation(mutationFn, message, onSaved) {
     mutationFn, networkMode: 'always', retry: false,
     onSuccess: async (result) => {
       if (!current()) return
-      const scope = { queryKey: ['finance', owner] }
+      const scope = { queryKey: ['finance', owner, ...key] }
       // Invalidation alone can reuse a pending first read from before the write.
       await client.cancelQueries(scope)
       if (!current()) return

@@ -86,6 +86,25 @@ async function submit(page, label) {
   await ready(page)
 }
 
+async function saveAlerts(page, enabled) {
+  await field(page, 'Budget alerts').setChecked(enabled)
+  const saved = page.waitForResponse(r => r.url() === `${api}/notifications/preferences` && r.request().method() === 'PUT')
+  await button(page, 'Save preferences').click()
+  const response = await saved
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toMatchObject({ budget_alerts_enabled: enabled })
+  await expect(button(page, 'Save preferences')).toBeEnabled()
+}
+
+async function checkReminders(page, updated) {
+  const generated = page.waitForResponse(r => r.url() === `${api}/notifications/generate` && r.request().method() === 'POST')
+  await button(page, 'Check reminders').click()
+  const response = await generated
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toEqual({ updated })
+  await expect(button(page, 'Check reminders')).toBeEnabled()
+}
+
 async function selectInbox(page, kind) {
   // React Router may commit the new filter after selectOption resolves.
   // Hold just its first read, then continue to the real authenticated API.
@@ -159,20 +178,16 @@ test('Step 7 · budgets, alerts, goals, retries and real ledger reconciliation',
   await navigate(page, 'Notifications')
   expect(errors).toEqual([])
   await page.getByText('Reminder preferences').click()
-  await field(page, 'Budget alerts').uncheck()
-  await button(page, 'Save preferences').click()
+  await saveAlerts(page, false)
   await expect(page.getByText('Preferences saved.')).toBeVisible()
-  await button(page, 'Check reminders').click()
+  await checkReminders(page, 0)
   await expect(page.getByText('Inbox updated.')).toBeVisible()
   await expect(page.getByRole('article')).toHaveCount(0)
-  await field(page, 'Budget alerts').check()
-  await button(page, 'Save preferences').click()
-  await expect(button(page, 'Save preferences')).toBeEnabled()
+  await saveAlerts(page, true)
   await selectInbox(page, 'BUDGET_ALERT')
   expect(errors).toEqual([])
-  for (let pass = 0; pass < 2; pass++) {
-    await button(page, 'Check reminders').click()
-    await expect(button(page, 'Check reminders')).toBeEnabled()
+  for (const updated of [2, 0]) {
+    await checkReminders(page, updated)
     await expect(page.getByRole('article')).toHaveCount(2)
     expect(errors).toEqual([])
   }

@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom'
 import { Pagination, QueryState } from '../../components/common/FinanceControls'
 import { PageHead, Select } from '../../components/common/WorkflowControls'
-import { useFinanceMutation } from '../../hooks/useFinance'
+import { useScopedFinanceMutation } from '../../hooks/useFinance'
 import { useWorkflow } from '../../hooks/useWorkflow'
 import { write } from '../../services/workflows'
 import { noticePath } from '../../utils/notices'
@@ -12,14 +12,14 @@ const switches = {
   budget_alerts_enabled: 'Budget alerts',
 }
 const types = ['BILL_REMINDER', 'SUBSCRIPTION_RENEWAL', 'RECURRING_TRANSACTION', 'RECURRING_FAILED', 'BUDGET_ALERT', 'GOAL_ACHIEVEMENT']
+const preferencesPath = '/notifications/preferences'
 
-function Preferences({ inboxBusy }) {
-  const prefs = useWorkflow('/notifications/preferences')
-  const save = useFinanceMutation(data => write('/notifications/preferences', data, 'put'), 'Preferences saved.')
+function Preferences({ save, busy }) {
+  const prefs = useWorkflow(preferencesPath)
   function submit(e) {
     e.preventDefault()
     const values = new FormData(e.currentTarget)
-    save.submit(Object.fromEntries(Object.keys(switches).map(key => [key, values.has(key)])))
+    save(Object.fromEntries(Object.keys(switches).map(key => [key, values.has(key)])))
   }
   return <details className="panel">
     <summary className="panel-title">Reminder preferences</summary>
@@ -29,7 +29,7 @@ function Preferences({ inboxBusy }) {
       {Object.entries(switches).map(([key, label]) => <label className="row" key={key}>
         <input name={key} type="checkbox" defaultChecked={prefs.data[key]} />{label}
       </label>)}
-      <div><button className="btn btn-primary" disabled={inboxBusy || save.busy || prefs.isFetching}>Save preferences</button></div>
+      <div><button className="btn btn-primary" disabled={busy || prefs.isFetching}>Save preferences</button></div>
     </form>}
   </details>
 }
@@ -38,8 +38,13 @@ export default function Notifications() {
   const [params, setParams] = useSearchParams()
   const filters = Object.fromEntries(params)
   const inbox = useWorkflow('/notifications', filters)
-  const update = useFinanceMutation(({ path, method }) => write(`/notifications/${path}`, null, method), 'Inbox updated.')
-  const busy = update.busy || inbox.isFetching
+  // Preferences affect future reminders, not existing inbox rows. Inbox
+  // updates refresh every filter and the bell, but not the preferences form.
+  const save = useScopedFinanceMutation([preferencesPath],
+    data => write(preferencesPath, data, 'put'), 'Preferences saved.')
+  const update = useScopedFinanceMutation(['/notifications'],
+    ({ path, method }) => write(`/notifications/${path}`, null, method), 'Inbox updated.')
+  const busy = save.busy || update.busy || inbox.isFetching
   return <div className="stack">
     <PageHead title="Notifications" description={`${inbox.data?.unread_count ?? '—'} unread`}>
       <div className="row">
@@ -47,7 +52,7 @@ export default function Notifications() {
         <button className="btn btn-primary" disabled={busy} onClick={() => update.submit({ path: 'generate' })}>Check reminders</button>
       </div>
     </PageHead>
-    <Preferences inboxBusy={busy} />
+    <Preferences save={save.submit} busy={busy} />
     <section className="panel stack" aria-busy={inbox.isFetching}>
       <div className="row">
         <Select label="Notification type" options={types} empty="All types" value={filters.kind || ''}
