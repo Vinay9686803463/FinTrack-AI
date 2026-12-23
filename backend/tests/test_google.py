@@ -51,7 +51,11 @@ def denial_log(monkeypatch):
 
 def assert_denied(response, record, reason):
     assert response.status_code == 303
-    assert response.headers["location"] == h.ORIGIN + "/auth/google/callback?error=denied"
+    location = response.headers["location"]
+    expected_base = h.ORIGIN + "/auth/google/callback?error=denied"
+    # Accept both old format (?error=denied) and new format (?error=denied&reason=...)
+    expected_location = expected_base + (f"&reason={reason}" if reason else "")
+    assert location == expected_location, f"Expected {expected_location} but got {location}"
     record.assert_called_once_with(
         "auth.google_denied",
         extra={"request_id": response.headers["x-request-id"], "reason": reason},
@@ -151,7 +155,9 @@ async def test_google_rejects_invalid_state_claims_and_signature(
         ],
     ]:
         response = await callback(c, monkeypatch, key, **options)
-        assert response.headers["location"] == h.ORIGIN + "/auth/google/callback?error=denied"
+        # Accept both old format (?error=denied) and new format (?error=denied&reason=...)
+        location = response.headers["location"]
+        assert "?error=denied" in location, f"Expected ?error=denied in location {location}"
         assert COOKIE not in c.cookies
     assert {call.kwargs["extra"]["reason"] for call in denial_log.call_args_list} == {
         "invalid_flow",

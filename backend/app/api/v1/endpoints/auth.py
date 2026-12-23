@@ -217,13 +217,15 @@ def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code
         tokens.start_session(db, user, cfg, response)
     except Exception as exc:
         db.rollback()
+        reason = google.failure_category(exc)
         logger.warning(
             "auth.google_denied",
-            extra={"request_id": request.state.request_id, "reason": google.failure_category(exc)},
+            extra={"request_id": request.state.request_id, "reason": reason},
         )
         audit(db, None, "LOGIN", outcome="DENIED")
         db.commit()
-        response.headers["Location"] = destination + "?error=denied"
+        # Pass sanitized reason code (no secrets, cookies, or JWT values)
+        response.headers["Location"] = destination + f"?error=denied&reason={reason}"
     return response
 
 
