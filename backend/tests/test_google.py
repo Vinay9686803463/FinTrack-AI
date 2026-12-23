@@ -1,5 +1,6 @@
 from secrets import token_urlsafe
 from time import time
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -10,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import User
+from app.models import AuditLog, User
 from app.services import google_auth_service as google
 from app.services.token_service import COOKIE
 from tests import auth_helpers as h
@@ -39,6 +40,22 @@ async def c(app):
 @pytest.fixture(scope="module")
 def key():
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.fixture
+def denial_log(monkeypatch):
+    record = Mock()
+    monkeypatch.setattr("app.api.v1.endpoints.auth.logger.warning", record)
+    return record
+
+
+def assert_denied(response, record, reason):
+    assert response.status_code == 303
+    assert response.headers["location"] == h.ORIGIN + "/auth/google/callback?error=denied"
+    record.assert_called_once_with(
+        "auth.google_denied",
+        extra={"request_id": response.headers["x-request-id"], "reason": reason},
+    )
 
 
 async def callback(
@@ -116,7 +133,9 @@ async def test_google_code_flow_pkce_and_login(c, engine, monkeypatch, key):
     assert COOKIE in (await callback(c, monkeypatch, key)).cookies
 
 
-async def test_google_rejects_invalid_state_claims_and_signature(c, engine, monkeypatch, key):
+async def test_google_rejects_invalid_state_claims_and_signature(
+    c, engine, monkeypatch, key, denial_log
+):
     for options in [
         dict(invalid_state=True),
         dict(invalid_signature=True),
@@ -132,15 +151,24 @@ async def test_google_rejects_invalid_state_claims_and_signature(c, engine, monk
         ],
     ]:
         response = await callback(c, monkeypatch, key, **options)
-        assert "error=denied" in response.headers["location"] and COOKIE not in c.cookies
+        assert response.headers["location"] == h.ORIGIN + "/auth/google/callback?error=denied"
+        assert COOKIE not in c.cookies
+    assert {call.kwargs["extra"]["reason"] for call in denial_log.call_args_list} == {
+        "invalid_flow",
+        "invalid_token",
+        "invalid_claims",
+    }
     with Session(engine) as db:
         assert db.scalar(select(User)) is None
 
 
-async def test_google_link_requires_authenticated_confirmation(c, engine, monkeypatch, key):
+async def test_google_link_requires_authenticated_confirmation(
+    c, engine, monkeypatch, key, denial_log
+):
     h.account(engine)
     result = await callback(c, monkeypatch, key)
-    assert "error=denied" in result.headers["location"] and COOKIE not in c.cookies
+    assert_denied(result, denial_log, "denied")
+    assert COOKIE not in c.cookies
     with Session(engine) as db:
         assert h.get_user(db).google_id is None
     path = "auth/google/link"
@@ -153,3 +181,38 @@ async def test_google_link_requires_authenticated_confirmation(c, engine, monkey
     assert "error" not in result.headers["location"]
     with Session(engine) as db:
         assert h.get_user(db).google_id == "test-subject"
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [(httpx.ReadTimeout, "provider_timeout"), (httpx.ConnectError, "provider_error")],
+)
+async def test_google_provider_failure_is_redacted(c, monkeypatch, denial_log, error, reason):
+    start = await c.get("auth/google")
+    assert start.status_code == 303 and google.FLOW_COOKIE in c.cookies
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+
+    def fail_exchange(cfg, code, flow):
+        raise error(f"{code} {flow['verifier']} {h.EMAIL}")
+
+    monkeypatch.setattr(google, "exchange", fail_exchange)
+    response = await c.get("auth/google/callback", params={"state": state, "code": token_urlsafe()})
+    assert_denied(response, denial_log, reason)
+    assert google.FLOW_COOKIE not in c.cookies and COOKIE not in c.cookies
+
+
+async def test_google_session_failure_rolls_back_before_denial(
+    c, engine, monkeypatch, key, denial_log
+):
+    def fail_session(*args):
+        raise RuntimeError(token_urlsafe())
+
+    monkeypatch.setattr("app.services.token_service.start_session", fail_session)
+    response = await callback(c, monkeypatch, key)
+    assert_denied(response, denial_log, "unexpected")
+    assert COOKIE not in c.cookies
+    with Session(engine) as db:
+        assert db.scalar(select(User)) is None
+        entry = db.scalars(select(AuditLog)).one()
+        assert entry.action == "LOGIN" and entry.metadata_json == {"outcome": "DENIED"}
+        assert entry.actor_user_id is None and entry.entity_id is None

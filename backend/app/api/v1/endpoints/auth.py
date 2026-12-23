@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import RedirectResponse
 
 from app.api.dependencies import DB, Bearer, Config, Verified, csrf, require_admin
+from app.core.logging import logger
 from app.core.rate_limit import client_ip
 from app.core.security import read_access_token, unauthorized
 from app.models import PasswordResetToken, RefreshToken, User
@@ -23,7 +24,6 @@ from app.schemas.auth import (
 )
 from app.schemas.user import UserResponse
 from app.services import auth_service as auth
-from app.services import google_auth_service as gs
 from app.services import google_auth_service as google
 from app.services import token_service as tokens
 
@@ -206,46 +206,24 @@ def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code
     destination = f"{cfg.frontend_url}auth/google/callback"
     response = RedirectResponse(destination, status_code=303)
     response.delete_cookie(
-        gs.FLOW_COOKIE,
-        path=gs.CALLBACK_PATH,
+        google.FLOW_COOKIE,
+        path=google.CALLBACK_PATH,
         httponly=True,
         secure=cfg.cookie_secure,
         samesite="lax",
     )
     try:
-        user = gs.complete(db, cfg, state, code, request.cookies.get(gs.FLOW_COOKIE, ""))
-        from app.services import token_service as tokens
+        user = google.complete(db, cfg, state, code, request.cookies.get(google.FLOW_COOKIE, ""))
         tokens.start_session(db, user, cfg, response)
-    except ValueError as e:
-        # Map safe diagnostic reason codes — no secrets, cookies, or JWT values leaked
-        reason = str(e)
-        mapped = {
-            gs.PROVIDER_INVALID_CLIENT: "invalid_client",
-            gs.PROVIDER_INVALID_GRANT: "invalid_grant",
-            gs.PROVIDER_REDIRECT_URI_MISMATCH: "redirect_uri_mismatch",
-            gs.PROVIDER_INVALID_REQUEST: "invalid_request",
-            gs.PROVIDER_NETWORK_ERROR: "network_error",
-            gs.PROVIDER_TIMEOUT: "timeout",
-            gs.PROVIDER_TLS_FAILURE: "tls_failure",
-            gs.PROVIDER_PUBLIC_KEY_FAILURE: "public_key_failure",
-            gs.REASON_MISSING_FLOW_COOKIE: "missing_flow_cookie",
-            gs.REASON_INVALID_STATE: "invalid_state",
-            gs.REASON_EXPIRED_FLOW: "expired_flow",
-            gs.REASON_FAILED_TOKEN_EXCHANGE: "failed_token_exchange",
-            gs.REASON_INVALID_CLAIMS: "invalid_claims",
-            gs.REASON_EXISTING_ACCOUNT_CONFLICT: "existing_account_conflict",
-            gs.REASON_ACCOUNT_LINKING_FAILURE: "account_linking_failure",
-        }
-        code = mapped.get(reason, "provider")
+    except Exception as exc:
         db.rollback()
-        audit(db, None, "LOGIN", outcome=code)
+        logger.warning(
+            "auth.google_denied",
+            extra={"request_id": request.state.request_id, "reason": google.failure_category(exc)},
+        )
+        audit(db, None, "LOGIN", outcome="DENIED")
         db.commit()
-        response.headers["Location"] = destination + f"?error=denied&reason={code}"
-    except Exception:
-        db.rollback()
-        audit(db, None, "LOGIN", outcome="auth_error")
-        db.commit()
-        response.headers["Location"] = destination + "?error=denied&reason=provider"
+        response.headers["Location"] = destination + "?error=denied"
     return response
 
 

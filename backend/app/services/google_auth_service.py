@@ -9,7 +9,7 @@ import jwt
 from authlib.oauth2.rfc6749.parameters import prepare_grant_uri
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 from fastapi import HTTPException, Response
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,6 +26,31 @@ CALLBACK_PATH = "/api/v1/auth/google/callback"
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs"
+
+
+class InvalidFlow(ValueError):
+    """The callback does not match a pending authorization flow."""
+
+
+class InvalidClaims(ValueError):
+    """The signed identity does not meet the required claim checks."""
+
+
+def failure_category(exc: Exception) -> str:
+    """Log fixed categories only, never provider messages or individual account states."""
+    if isinstance(exc, InvalidFlow):
+        return "invalid_flow"
+    if isinstance(exc, (InvalidClaims, ValidationError)):
+        return "invalid_claims"
+    if isinstance(exc, jwt.PyJWTError):
+        return "invalid_token"
+    if isinstance(exc, httpx.TimeoutException):
+        return "provider_timeout"
+    if isinstance(exc, httpx.HTTPError):
+        return "provider_error"
+    if isinstance(exc, ValueError):
+        return "denied"
+    return "unexpected"
 
 
 def begin(
@@ -112,7 +137,7 @@ def exchange(cfg: Settings, code: str, flow: dict) -> dict:
         or not claims["sub"]
         or claims.get("azp", cfg.google_client_id) != cfg.google_client_id
     ):
-        raise ValueError("Invalid Google claims")
+        raise InvalidClaims("Invalid Google claims")
     return claims
 
 
@@ -125,7 +150,7 @@ def complete(db: Session, cfg: Settings, state: str, code: str, cookie: str) -> 
         options={"require": ["exp", "state", "nonce"]},
     )
     if not cfg.google_enabled or not code or not compare_digest(state, flow["state"]):
-        raise ValueError("Invalid Google flow")
+        raise InvalidFlow("Invalid Google flow")
     claims = exchange(cfg, code, flow)
     subject = claims["sub"]
     email = TypeAdapter(Email).validate_python(claims["email"])
