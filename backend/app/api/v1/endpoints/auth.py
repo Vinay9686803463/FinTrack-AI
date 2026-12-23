@@ -43,7 +43,7 @@ def configuration(request: Request, cfg: Config) -> dict[str, bool]:
 def register(data: Register, request: Request, cfg: Config, db: DB, tasks: BackgroundTasks):
     request.app.state.limiter.take("register", client_ip(request), cfg.register_ip_limit, 3600)
     auth.register(db, data, request.app.state.mail, tasks)
-    return ACCEPTED
+    return {"message": "Check your email to verify your account"}, 200
 
 
 @router.post("/login")

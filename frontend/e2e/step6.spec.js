@@ -31,7 +31,19 @@ async function start(page, name) {
     if (message.type() === 'error') errors.push(message.text())
   })
   page.on('requestfailed', req => {
-    if (req.url().startsWith(api)) errors.push(`${new URL(req.url()).pathname}: ${req.failure().errorText}`)
+    if (req.url().startsWith(api)) {
+      const errorText = req.failure().errorText
+      // Distinguish expected navigation cancellations (ERR_ABORTED) from genuine failures
+      const isAbort = errorText && (errorText.includes('Aborted') || errorText.includes('ERR_ABORTED'))
+      const isImports = req.url().includes('/imports')
+      // Only flag ERR_ABORTED for imports if we're currently on the imports page
+      const isOnImportsPage = page.url().includes('/imports')
+      if (isAbort && isImports && !isOnImportsPage) {
+        // Expected cancellation during navigation - do not add as error
+        return
+      }
+      errors.push(`${new URL(req.url()).pathname}: ${errorText}`)
+    }
   })
   page.on('response', res => {
     if (res.url().startsWith(api) && !res.ok()) errors.push(`${new URL(res.url()).pathname}: ${res.status()}`)

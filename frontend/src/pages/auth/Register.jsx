@@ -15,7 +15,10 @@ const schema = passwordSchema.safeExtend({
 export default function Register() {
   const navigate = useNavigate()
   const { form, submit } = useAuthForm(schema, async (data) => {
-    await authService.register(data)
+    const result = await authService.register(data)
+    if (result?.message) {
+      form.setError('root', { message: result.message })
+    }
     navigate('/check-email', { replace: true, state: { email: data.email } })
   })
   return (
@@ -27,6 +30,7 @@ export default function Register() {
         <NewPasswordFields form={form} />
         <Submit form={form}>Create account</Submit>
       </form>
+      {form.errors.root && <p role="alert">{form.errors.root.message}</p>}
       <p className="auth-bottom">Already have an account? <Link to="/login" className="text-link">Sign In</Link></p>
     </AuthLayout>
   )
