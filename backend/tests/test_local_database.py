@@ -163,7 +163,7 @@ def test_database_recovery_retries_only_connection_setup(engine, monkeypatch):
     database = Database(settings, recovery=lambda: (recoveries.append(1), True)[1])
     with database.session() as session:
         assert session.scalar(text("SELECT 1")) == 1
-    assert len(recoveries) == 1 and len(calls) >= 2
+    assert len(recoveries) == 1 and len(calls) == 2
     database.dispose()
 
 

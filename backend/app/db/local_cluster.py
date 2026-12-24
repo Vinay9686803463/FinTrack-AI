@@ -196,7 +196,7 @@ def initialize_new_cluster(root: Path = ROOT) -> tuple[URL, URL]:
         bindir = subprocess.check_output(["pg_config", "--bindir"], text=True, timeout=5).strip()
     except (OSError, subprocess.SubprocessError):
         raise LocalClusterError("PostgreSQL server tools are unavailable") from None
-    root.mkdir(mode=0o700)
+    root.mkdir(mode=0o700, parents=True)
     try:
         subprocess.run(
             [

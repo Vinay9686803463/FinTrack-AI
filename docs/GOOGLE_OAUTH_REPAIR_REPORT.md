@@ -46,6 +46,7 @@ Read-only DB confirmation (no personal data): the single existing user is verifi
 - No auto-link by email. Password confirmation required before linking.
 - Flow cookie cleared on callback; HttpOnly/SameSite=lax/secure-by-config.
 - Denials logged as sanitized categories only (`auth.google_denied` + request_id + fixed reason category); no tokens/codes/cookies/secrets logged.
+- Stale, expired or tampered flow cookies now raise `InvalidFlow` and are classified as `invalid_flow` rather than being misreported as `invalid_token` (ID-token validation). `GoogleCallback.jsx` renders a distinct, sanitized message for `invalid_flow` so the user is guided to restart sign-in or use their password. A regression test (`test_google_expired_flow_cookie_is_invalid_flow`) verifies the reason code and flow-cookie deletion.
 - No `.env`/secret files tracked. `backend/.env` and `backend/.env.save` are gitignored.
 
 ## 6. Automated verification

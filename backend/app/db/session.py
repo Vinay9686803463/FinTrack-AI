@@ -103,25 +103,22 @@ class Database:
         with self._lock:
             if self._factory is None:
                 url = normalize_url(self.settings.database_url)
-                self._engine = build_engine(url, self.settings)
-                self._factory = sessionmaker(self._engine, expire_on_commit=False)
+                engine = build_engine(url, self.settings)
+                # Validate reachability once per engine without adding SQL to requests.
+                with engine.connect() as conn:
+                    conn.exec_driver_sql("SELECT 1")
+                self._engine = engine
+                self._factory = sessionmaker(engine, expire_on_commit=False)
             return self._factory
 
-    def _probe(self) -> None:
-        """Verify the engine can reach PostgreSQL without touching the caller's Session."""
-        with self.session_factory() as probe:
-            with probe.bind.connect() as conn:
-                conn.exec_driver_sql("SELECT 1")
-
     def _open(self) -> Session:
-        """Check availability before handing a clean session to application code."""
+        """Return a clean session, retrying engine setup once after local recovery."""
         try:
-            self._probe()
+            return self.session_factory()
         except (DatabaseUnavailable, OperationalError):
             if not (self.recovery and self.recovery()):
                 raise
-            self._probe()
-        return self.session_factory()
+            return self.session_factory()
 
     @contextmanager
     def session(self) -> Iterator[Session]:

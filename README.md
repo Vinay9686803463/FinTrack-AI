@@ -60,12 +60,17 @@ cd backend
 .venv/bin/python -m app.db.local
 ```
 
-The launcher creates and reuses an ignored `backend/.local-pg/` socket-only
-cluster, migrates and seeds **new** clusters once, and serves the API on
-`127.0.0.1:8001` without access logs or proxy-header trust. It refuses to run
-when `DATABASE_URL` or `DIRECT_DATABASE_URL` is configured. Stop it with
-`Ctrl+C`; the cluster is shut down but its data is preserved. For an explicitly
-configured external database, start the API with
+Keep `DATABASE_URL` and `DIRECT_DATABASE_URL` blank in `.env`: the launcher
+programmatically resolves the canonical socket URLs for the ignored
+`backend/.local-pg/` socket-only cluster, starts or reuses it idempotently after
+verifying database/role/revision identity, and serves the API on
+`127.0.0.1:8001` without access logs or proxy-header trust. On a fresh checkout,
+run `.venv/bin/python -m app.db.local --init` once to initialize, migrate and
+seed a **new** cluster; existing clusters are never re-initialized or migrated
+automatically. Stop the API with `Ctrl+C`; the verified cluster stays available
+for the next run and for a one-shot local recovery on the next request. It
+refuses to run when `DATABASE_URL` or `DIRECT_DATABASE_URL` is configured. For
+an explicitly configured external database, start the API with
 `.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8001 --no-access-log --no-proxy-headers`
 instead. See [local setup](docs/SETUP.md) and [database setup](docs/DATABASE_SETUP.md).
 
