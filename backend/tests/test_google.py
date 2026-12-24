@@ -207,6 +207,25 @@ async def test_google_provider_failure_is_redacted(c, monkeypatch, denial_log, e
     assert google.FLOW_COOKIE not in c.cookies and COOKIE not in c.cookies
 
 
+async def test_google_expired_flow_cookie_is_invalid_flow(c, app, denial_log):
+    expired = jwt.encode(
+        {
+            "state": token_urlsafe(),
+            "nonce": token_urlsafe(),
+            "verifier": token_urlsafe(),
+            "aud": "fintrack-google-flow",
+            "exp": 1,
+        },
+        app.state.settings.signing_key,
+        algorithm=app.state.settings.jwt_algorithm,
+    )
+    await c.get("auth/google")
+    c.cookies.set(google.FLOW_COOKIE, expired, path=google.CALLBACK_PATH, domain="localhost.local")
+    response = await c.get("auth/google/callback", params={"state": "s", "code": token_urlsafe()})
+    assert_denied(response, denial_log, "invalid_flow")
+    assert google.FLOW_COOKIE not in c.cookies
+
+
 async def test_google_session_failure_rolls_back_before_denial(
     c, engine, monkeypatch, key, denial_log
 ):

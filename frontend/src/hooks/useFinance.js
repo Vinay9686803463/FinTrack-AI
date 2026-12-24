@@ -7,7 +7,8 @@ export function useFinanceQuery(key, queryFn, options) {
   const owner = useAuthStore((state) => state.user?.id)
   return useQuery({
     queryKey: ['finance', owner, ...key], queryFn, retry: false, staleTime: 15000,
-    networkMode: 'always', ...options,
+    // Focus refetches can detach in-progress editor controls and abort in-flight reads.
+    refetchOnWindowFocus: false, networkMode: 'always', ...options,
   })
 }
 

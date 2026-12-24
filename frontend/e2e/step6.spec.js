@@ -10,9 +10,11 @@ const field = (scope, name) => scope.getByLabel(name, { exact: true })
 const article = (page, name) => page.getByRole('article', { name, exact: true })
 const metric = (page, name) => page.locator('.stat-card').filter({ has: page.getByText(name, { exact: true }) })
 const pages = ['Recurring', 'Subscriptions', 'Bills', 'Notifications', 'Tags', 'Import CSV', 'Export CSV', 'Reports']
+const settledByPage = new WeakMap()
 test.use({ actionTimeout: 8000 })
 
 async function navigate(page, name) {
+  await settledByPage.get(page)?.()
   if (page.viewportSize().width <= 860) await button(page, 'Open menu').click()
   const link = page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name, exact: true })
   const href = await link.getAttribute('href')
@@ -30,24 +32,19 @@ async function start(page, name) {
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text())
   })
+  const pending = new Set()
+  page.on('request', req => {
+    if (req.url().startsWith(api) && req.method() === 'GET') pending.add(req)
+  })
+  page.on('requestfinished', req => pending.delete(req))
   page.on('requestfailed', req => {
-    if (req.url().startsWith(api)) {
-      const errorText = req.failure().errorText
-      // Distinguish expected navigation cancellations (ERR_ABORTED) from genuine failures
-      const isAbort = errorText && (errorText.includes('Aborted') || errorText.includes('ERR_ABORTED'))
-      const isImports = req.url().includes('/imports')
-      // Only flag ERR_ABORTED for imports if we're currently on the imports page
-      const isOnImportsPage = page.url().includes('/imports')
-      if (isAbort && isImports && !isOnImportsPage) {
-        // Expected cancellation during navigation - do not add as error
-        return
-      }
-      errors.push(`${new URL(req.url()).pathname}: ${errorText}`)
-    }
+    pending.delete(req)
+    if (req.url().startsWith(api)) errors.push(`${new URL(req.url()).pathname}: ${req.failure().errorText}`)
   })
   page.on('response', res => {
     if (res.url().startsWith(api) && !res.ok()) errors.push(`${new URL(res.url()).pathname}: ${res.status()}`)
   })
+  settledByPage.set(page, () => expect.poll(() => pending.size).toBe(0))
   return errors
 }
 

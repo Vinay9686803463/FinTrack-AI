@@ -15,7 +15,10 @@ export default function GoogleCallback() {
   let title = 'Google sign-in did not complete'
   let description = 'Try again, or sign in with your password to link an existing account.'
 
-  if (reason === 'invalid_token') {
+  if (reason === 'invalid_flow') {
+    title = 'Google sign-in did not complete'
+    description = 'Your Google sign-in request expired or was cancelled. Please start again or sign in with your password.'
+  } else if (reason === 'invalid_token') {
     title = 'Google sign-in failed'
     description = 'There was a problem validating your Google account. Please try again or sign in with your password.'
   } else if (reason === 'denied') {

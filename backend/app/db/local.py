@@ -1,105 +1,96 @@
-"""Explicit development launcher for a persistent, private PostgreSQL instance."""
+"""Idempotent development launcher for FinTrack AI and its private cluster."""
 
 import os
-import shlex
-import subprocess
-from contextlib import contextmanager
-from pathlib import Path
+from argparse import ArgumentParser
+from socket import SO_REUSEADDR, SOL_SOCKET, socket
 
+import httpx
 import uvicorn
-from alembic import command
-from alembic.config import Config
 from pydantic import SecretStr
-from sqlalchemy import URL, create_engine
-from sqlalchemy.orm import Session
 
+from app import __version__
 from app.core.config import Settings
-from app.db.seed import seed_categories
+from app.core.logging import logger
+from app.db.local_cluster import (
+    LIBPQ_OVERRIDES,
+    ROOT,
+    LocalClusterError,
+    ensure_cluster,
+    initialize_new_cluster,
+)
 from app.main import create_app
 
-BACKEND = Path(__file__).resolve().parents[2]
+PORT = 8001
+HOST = "127.0.0.1"
 
 
-def initialize(owner: URL) -> None:
-    server = create_engine(owner.set(database="postgres"), isolation_level="AUTOCOMMIT")
-    with server.connect() as conn:
-        conn.exec_driver_sql("CREATE DATABASE fintrack_dev")
-        conn.exec_driver_sql("CREATE ROLE fintrack_app LOGIN")
-    server.dispose()
-    engine = create_engine(owner, hide_parameters=True)
-    with engine.begin() as conn:
-        config = Config(str(BACKEND / "alembic.ini"))
-        config.attributes["connection"] = conn
-        command.upgrade(config, "head")
-        with Session(conn) as db, db.begin():
-            seed_categories(db)
-        conn.exec_driver_sql(
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO fintrack_app"
-        )
-        conn.exec_driver_sql("REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM fintrack_app")
-    engine.dispose()
+def port_available() -> bool:
+    with socket() as sock:
+        sock.setsockopt(SOL_SOCKET, SO_REUSEADDR, 1)
+        try:
+            sock.bind((HOST, PORT))
+        except OSError:
+            return False
+    return True
 
 
-@contextmanager
-def development_db():
-    if any(os.getenv(k) for k in ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS", "PGSERVICEFILE")):
-        raise SystemExit("Remove libpq connection overrides first.")
-    root = BACKEND / ".local-pg"
-    data = root / "data"
-    marker = root / "fintrack-initialized"
-    if root.is_symlink() or data.is_symlink() or len(os.fsencode(root)) > 90:
-        raise SystemExit("Use a short, private local path.")
-    new = not root.exists()
-    bindir = Path(subprocess.check_output(["pg_config", "--bindir"], text=True).strip())
-    if new:
-        root.mkdir(mode=0o700)
-        subprocess.run(
-            [
-                bindir / "initdb",
-                "-D",
-                data,
-                "--encoding=UTF8",
-                "--locale=C",
-                "--auth-local=trust",
-                "--auth-host=reject",
-                "-U",
-                "fintrack_owner",
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
-    elif not marker.is_file() or root.stat().st_mode & 0o077 or root.stat().st_uid != os.getuid():
-        raise SystemExit("Refusing to use an unknown or non-private local cluster.")
-    ctl = [bindir / "pg_ctl", "-D", data, "-w"]
-    options = (
-        f"-k {shlex.quote(str(root))} -c listen_addresses='' -c timezone=UTC "
-        "-c log_min_error_statement=panic -c log_error_verbosity=terse"
-    )
-    subprocess.run([*ctl, "-l", root / "postgres.log", "-o", options, "start"], check=True)
+def existing_fintrack_api() -> bool:
     try:
-        owner = URL.create(
-            "postgresql+psycopg",
-            username="fintrack_owner",
-            database="fintrack_dev",
-            query={"host": str(root)},
+        response = httpx.get(f"http://{HOST}:{PORT}/api/health", timeout=0.75, trust_env=False)
+        data = response.json()
+        return (
+            response.status_code == 200
+            and data.get("service") == "FinTrack AI API"
+            and data.get("version") == __version__
         )
-        if new:
-            initialize(owner)
-            marker.touch(mode=0o600)
-        yield owner.set(username="fintrack_app")
-    finally:
-        subprocess.run([*ctl, "-m", "fast", "stop"], check=True)
+    except (httpx.HTTPError, ValueError):
+        return False
 
 
 def main() -> None:
+    parser = ArgumentParser(
+        description="Start FinTrack AI with its private local PostgreSQL cluster."
+    )
+    parser.add_argument("--reload", action="store_true", help="Enable Uvicorn auto-reload.")
+    parser.add_argument(
+        "--init", action="store_true", help="Create a brand-new private cluster when none exists."
+    )
+    args = parser.parse_args()
+
     cfg = Settings()
     if cfg.app_env != "development" or cfg.database_url or cfg.direct_database_url:
-        raise SystemExit("This launcher requires development mode and blank application URLs.")
-    with development_db() as url:
-        cfg.database_url = SecretStr(url.render_as_string(hide_password=False))
-        uvicorn.run(
-            create_app(cfg), host="127.0.0.1", port=8001, access_log=False, proxy_headers=False
+        raise SystemExit("This launcher requires development mode and blank application DB URLs.")
+    if any(os.getenv(key) for key in LIBPQ_OVERRIDES):
+        raise SystemExit("Remove libpq connection overrides first.")
+
+    try:
+        if args.init and not ROOT.exists():
+            app_url, owner_url = initialize_new_cluster(ROOT)
+        else:
+            app_url, owner_url = ensure_cluster()
+    except LocalClusterError:
+        logger.warning("db.local.unavailable")
+        raise SystemExit("Private local database is unavailable or failed verification.") from None
+
+    if not port_available():
+        if existing_fintrack_api():
+            print("FinTrack AI is already serving this database on port 8001.")
+            return
+        raise SystemExit(
+            f"Port {PORT} is in use by another process. Stop only your own service and retry."
         )
+
+    cfg.database_url = SecretStr(app_url.render_as_string(hide_password=False))
+    cfg.direct_database_url = SecretStr(owner_url.render_as_string(hide_password=False))
+    print("FinTrack AI development stack ready; private PostgreSQL cluster left running on exit.")
+    uvicorn.run(
+        create_app(cfg),
+        host=HOST,
+        port=PORT,
+        reload=args.reload,
+        access_log=False,
+        proxy_headers=False,
+    )
 
 
 if __name__ == "__main__":

@@ -1,15 +1,16 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Lock
 
 from pydantic import SecretStr
 from sqlalchemy import URL, Engine, create_engine, event, make_url
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
 from app.core.logging import logger
+from app.db.local_cluster import LocalClusterError, resolve_development_urls
 
 
 class DatabaseUnavailable(Exception):
@@ -27,14 +28,38 @@ def normalize_url(secret: SecretStr | None) -> URL:
         raise DatabaseUnavailable("Expected a PostgreSQL database")
     # Work on the parsed URL: no interpolation or double decoding of passwords.
     url = url.set(drivername="postgresql+psycopg")
-    if url.host not in {"localhost", "127.0.0.1", "::1", None} or "host" in url.query:
+    host_override = url.query.get("host") or ""
+    is_unix_socket = host_override.startswith("/")
+    if not is_unix_socket and (
+        url.host not in {"localhost", "127.0.0.1", "::1", None} or "host" in url.query
+    ):
         if url.query.get("sslmode") not in ("require", "verify-ca", "verify-full"):
             url = url.update_query_dict({"sslmode": "require"})
     return url
 
 
+def runtime_url(settings: Settings) -> URL:
+    url = settings.database_url
+    if not url:
+        try:
+            resolved = resolve_development_urls(settings)
+        except LocalClusterError:
+            resolved = None
+        if resolved is not None:
+            url = SecretStr(resolved[0].render_as_string(hide_password=False))
+    return normalize_url(url)
+
+
 def migration_url(settings: Settings) -> URL:
-    url = normalize_url(settings.direct_database_url or settings.database_url)
+    direct = settings.direct_database_url
+    if not direct:
+        try:
+            resolved = resolve_development_urls(settings)
+        except LocalClusterError:
+            resolved = None
+        if resolved is not None:
+            direct = SecretStr(resolved[1].render_as_string(hide_password=False))
+    url = normalize_url(direct or settings.database_url)
     if "-pooler." in (url.host or "").lower():
         raise DatabaseUnavailable("Configure a direct migration connection")
     return url
@@ -66,8 +91,9 @@ def build_engine(url: URL, settings: Settings, *, direct: bool = False) -> Engin
 class Database:
     """One lazy engine and session factory per application, not per request."""
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, recovery: Callable[[], bool] | None = None):
         self.settings = settings
+        self.recovery = recovery
         self._lock = Lock()
         self._engine: Engine | None = None
         self._factory: sessionmaker[Session] | None = None
@@ -81,9 +107,25 @@ class Database:
                 self._factory = sessionmaker(self._engine, expire_on_commit=False)
             return self._factory
 
+    def _probe(self) -> None:
+        """Verify the engine can reach PostgreSQL without touching the caller's Session."""
+        with self.session_factory() as probe:
+            with probe.bind.connect() as conn:
+                conn.exec_driver_sql("SELECT 1")
+
+    def _open(self) -> Session:
+        """Check availability before handing a clean session to application code."""
+        try:
+            self._probe()
+        except (DatabaseUnavailable, OperationalError):
+            if not (self.recovery and self.recovery()):
+                raise
+            self._probe()
+        return self.session_factory()
+
     @contextmanager
     def session(self) -> Iterator[Session]:
-        with self.session_factory() as session:
+        with self._open() as session:
             try:
                 yield session
             except Exception:

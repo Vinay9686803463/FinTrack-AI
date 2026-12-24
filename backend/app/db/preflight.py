@@ -5,7 +5,7 @@ from argparse import ArgumentParser
 from sqlalchemy import URL, text
 
 from app.core.config import Settings
-from app.db.session import build_engine, migration_url, normalize_url
+from app.db.session import build_engine, migration_url, runtime_url
 
 
 def inspect_database(url: URL, expected_name: str, settings: Settings) -> tuple[str, int, str]:
@@ -50,7 +50,7 @@ def main() -> None:
     args = parser.parse_args()
     settings = Settings()
     try:
-        runtime = normalize_url(settings.database_url)
+        runtime = runtime_url(settings)
         direct = migration_url(settings)
         for label, url in (("runtime", runtime), ("direct", direct)):
             version, count, revision = inspect_database(url, args.expected_database, settings)

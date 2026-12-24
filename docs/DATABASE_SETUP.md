@@ -37,20 +37,50 @@ database or an application database as a test server.
 
 ## Persistent local development database
 
-For local development, `python -m app.db.local` from `backend/` starts a
-socket-only PostgreSQL 18 cluster in the ignored `backend/.local-pg/`
-directory (mode 0600/0700, UTC, trust local only, external TCP disabled).
-On first creation it initializes the cluster, creates `fintrack_dev` and a
-separate `fintrack_app` runtime role, applies migrations through
-`0008_planning_integrity` as `fintrack_owner`, grants runtime privileges and seeds
-default categories once. Restarts preserve the data directory. Existing
-clusters require the [authorized upgrade procedure](MIGRATIONS.md#existing-private-cluster).
+For local development, leave `DATABASE_URL` and `DIRECT_DATABASE_URL` blank in
+`backend/.env` and run one command from `backend/`:
+
+```bash
+python -m app.db.local           # add --reload for auto-reload
+```
+
+The launcher resolves the canonical URLs for the existing socket-only
+PostgreSQL 18 cluster in the ignored `backend/.local-pg/` directory (mode
+0600/0700, UTC, trust local only, external TCP disabled). It starts the cluster
+if it is stopped, reuses it if already running, waits with a bounded readiness
+check for `SELECT 1`, and verifies the database name (`fintrack_dev`), owner
+(`fintrack_owner`), runtime role (`fintrack_app`), socket directory, disabled TCP
+listener and Alembic revision (`0008_planning_integrity`) before accepting
+connections. Socket paths containing spaces are encoded programmatically via
+SQLAlchemy `URL.create` — no hand-written percent-encoded DSNs in `.env`, and
+no `pg_ctl -o` string splitting. The socket path never appears in logs.
+
+If no cluster exists yet, run `python -m app.db.local --init` once: it creates
+a brand-new private cluster, creates `fintrack_dev` and the `fintrack_app`
+runtime role, applies migrations through `0008_planning_integrity` as
+`fintrack_owner`, grants runtime privileges and seeds default categories once.
+It refuses to re-initialize an existing directory. Restarts preserve all data.
+Existing clusters with a different schema revision require the
+[authorized upgrade procedure](MIGRATIONS.md#existing-private-cluster), never
+an automatic migration on startup.
+
+The same canonical resolution runs when the ASGI app is created with
+`APP_ENV=development` and blank database URLs (for example with plain
+`uvicorn main:app`). Explicit URLs are never overridden. Resolution is strictly
+development-only: `staging`, `production` and `test` require configured
+database settings and fail safely with HTTP 503 on `/api/v1/health/database`
+when none are present. If the private cluster stops while the API is running,
+the next database request triggers one bounded local recovery; when recovery is
+not possible the API returns HTTP 503 with a redacted log instead of exposing
+driver errors or silently switching to another PostgreSQL instance.
 
 The launcher requires `APP_ENV=development` and blank `DATABASE_URL` and
 `DIRECT_DATABASE_URL`. If those URLs are configured, use the explicit Uvicorn
 command from [setup](SETUP.md) against that intended target instead. The
 launcher also refuses libpq override variables (`PGHOSTADDR`, `PGSERVICE`,
-`PGOPTIONS`, `PGSERVICEFILE`) and non-private local paths.
+`PGOPTIONS`, `PGSERVICEFILE`), non-private local paths and conflicting users
+of port 8001. It exits cleanly if FinTrack AI is already serving that port;
+otherwise it asks you to stop only your own service.
 
 ## Backend environment
 
@@ -61,8 +91,8 @@ Blank URL values mean unconfigured. No database setting belongs in Vite.
 | --- | --- | --- |
 | `APP_ENV` | `development` | `development`, `test`, `staging` or `production`; not a switch authorizing schema changes. |
 | `DEBUG` | `false` | Application log verbosity. |
-| `DATABASE_URL` | blank | Runtime and category seed connection; use the Neon pooled endpoint. |
-| `DIRECT_DATABASE_URL` | blank | Direct Alembic connection. Falls back to a non-pooler runtime endpoint. |
+| `DATABASE_URL` | blank | Runtime and category seed connection; in development, blank resolves to the canonical private local `fintrack_app` socket URL; use the Neon pooled endpoint when configured. |
+| `DIRECT_DATABASE_URL` | blank | Direct Alembic connection; in development, blank resolves to the canonical private local `fintrack_owner` socket URL. With configured URLs it falls back to a non-pooler runtime endpoint. |
 | `TEST_DATABASE_URL` | blank | Optional local provisioning target for Pytest only. |
 | `DB_NULL_POOL` | `true` | Close connections on return. `false` enables a process pool with pre-ping. |
 | `DB_ECHO` | `false` | Log only operation names, never SQL text or values. |

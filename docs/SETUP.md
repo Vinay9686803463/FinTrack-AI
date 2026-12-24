@@ -88,7 +88,7 @@ cp -n frontend/.env.example frontend/.env
 | Frontend | `VITE_API_BASE_URL` | Public API prefix, default `http://localhost:8001/api/v1`. Axios appends `/health`. |
 | Backend | `APP_NAME`, `APP_ENV`, `DEBUG` | Service name, environment (`development`, `test`, `staging`, `production`) and application log verbosity. |
 | Backend | `FRONTEND_URL`, `CORS_ORIGINS` | Explicit browser origins. A JSON list overrides the default based on `FRONTEND_URL` and the development loopback origin. |
-| Backend | `DATABASE_URL`, `DIRECT_DATABASE_URL` | Runtime/seed and direct migration endpoints; blank keeps local startup independent of PostgreSQL. |
+| Backend | `DATABASE_URL`, `DIRECT_DATABASE_URL` | Runtime/seed and direct migration endpoints; blank in development resolves to the canonical private local socket cluster. Production/staging require explicit URLs. |
 | Backend | `TEST_DATABASE_URL` | Optional local provisioning database. Leave blank for an isolated temporary cluster. |
 | Backend | `RECEIPT_STORAGE_BACKEND`, `RECEIPT_STORAGE_DIR` | `local` only; defaults to `backend/.receipts/` with private permissions. |
 | Backend | `DB_NULL_POOL`, `DB_ECHO`, `DB_CONNECT_TIMEOUT` | Serverless pooling option, sanitized operation logging and connection timeout. |
@@ -107,9 +107,10 @@ files or credentials. Restart the relevant server after changing its settings.
 
 ## Daily startup
 
-**Terminal A**, from the repository root. Use the explicit launcher when
-`DATABASE_URL` and `DIRECT_DATABASE_URL` are blank; it starts a private,
-socket-only PostgreSQL cluster and reuses its data on subsequent runs:
+**Terminal A**, from the repository root. Keep `DATABASE_URL` and
+`DIRECT_DATABASE_URL` blank in `backend/.env`; the single launcher resolves
+canonical local socket URLs, starts or reuses the verified private cluster and
+serves the API:
 
 ```bash
 cd backend
@@ -118,7 +119,11 @@ python -m app.core.dev_secret   # only if JWT_SECRET_KEY is blank
 python -m app.db.local
 ```
 
-If an external database is intentionally configured, use
+Add `--reload` for auto-reload. On a fresh checkout without a private cluster,
+run `python -m app.db.local --init` once to create and migrate it; that command
+never re-initializes an existing data directory. Do not copy DSNs into `.env`
+for the local cluster — the path contains spaces and is encoded
+programmatically. If an external database is intentionally configured, use
 `python -m uvicorn main:app --host 127.0.0.1 --port 8001 --no-access-log --no-proxy-headers`
 from `backend/` instead. Do not run both commands at once.
 

@@ -142,13 +142,18 @@ def exchange(cfg: Settings, code: str, flow: dict) -> dict:
 
 
 def complete(db: Session, cfg: Settings, state: str, code: str, cookie: str) -> User:
-    flow = jwt.decode(
-        cookie,
-        cfg.signing_key,
-        algorithms=[cfg.jwt_algorithm],
-        audience="fintrack-google-flow",
-        options={"require": ["exp", "state", "nonce"]},
-    )
+    try:
+        flow = jwt.decode(
+            cookie,
+            cfg.signing_key,
+            algorithms=[cfg.jwt_algorithm],
+            audience="fintrack-google-flow",
+            options={"require": ["exp", "state", "nonce"]},
+        )
+    except jwt.PyJWTError:
+        # An expired or stale flow cookie is a pending-flow problem, not a bad
+        # Google ID token; keep the sanitized reason category accurate.
+        raise InvalidFlow("Invalid Google flow cookie") from None
     if not cfg.google_enabled or not code or not compare_digest(state, flow["state"]):
         raise InvalidFlow("Invalid Google flow")
     claims = exchange(cfg, code, flow)
