@@ -149,7 +149,7 @@ other projects.
 | <http://localhost:8001/> | Health JSON |
 | <http://localhost:8001/api/health> | Unversioned health JSON |
 | <http://localhost:8001/api/v1/health> | Versioned health JSON |
-| <http://localhost:8001/api/v1/health/database> | Database connectivity, 503 when unconfigured |
+| <http://localhost:8001/api/v1/health/database> | Database connectivity, 503 with redacted logs when unconfigured or unreachable |
 | <http://localhost:8001/docs> | Swagger UI |
 | <http://localhost:8001/openapi.json> | OpenAPI schema |
 
@@ -217,8 +217,10 @@ root run `git status --short` and `git diff --check`.
 
 ## Troubleshooting
 
-- **Backend unavailable:** check the versioned URL above. Confirm the frontend
-  base URL ends in `/api/v1` and select **Retry** in the footer.
+- **Backend unavailable:** check the versioned URL above. If
+  `/api/v1/health/database` returns 503, restart `python -m app.db.local`, which
+  verifies and restarts the private cluster without manual DSNs. Confirm the
+  frontend base URL ends in `/api/v1` and select **Retry** in the footer.
 - **CORS blocked:** use an exact origin including the port, e.g.
   `CORS_ORIGINS=["http://localhost:5174","http://127.0.0.1:5174"]`.
   A path, wildcard or credentials are invalid.
@@ -227,8 +229,11 @@ root run `git status --short` and `git diff --check`.
 - **Wrong interpreter:** `python -V` should report 3.12 inside the activated
   environment. Activate `backend/.venv`, not a global installation.
 - **Local launcher refuses to start:** it requires development mode and blank
-  `DATABASE_URL`/`DIRECT_DATABASE_URL`. Use the explicit Uvicorn command only
-  when an external target was intentionally configured.
+  `DATABASE_URL`/`DIRECT_DATABASE_URL`, an initialized private cluster and no
+  libpq overrides (`PGHOSTADDR`, `PGSERVICE`, `PGOPTIONS`, `PGSERVICEFILE`). Use
+  the explicit Uvicorn command only when an external target was intentionally
+  configured. If port 8001 belongs to another process, stop only your own
+  FinTrack service before retrying.
 - **Google button disabled:** expected until `GOOGLE_CLIENT_ID` and
   `GOOGLE_CLIENT_SECRET` are set; `/api/v1/auth/config` reports this state.
 - **No verification email:** with no SMTP host, inspect `backend/.mail/` after
