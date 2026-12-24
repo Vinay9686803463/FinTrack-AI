@@ -1,4 +1,8 @@
+import os
+import shutil
+import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 import pytest
@@ -15,6 +19,8 @@ from app.db.local_cluster import (
     OWNER_ROLE,
     LocalClusterError,
     cluster_urls,
+    ensure_cluster,
+    initialize_new_cluster,
     resolve_development_urls,
     validate_private_cluster,
 )
@@ -64,6 +70,29 @@ def test_cluster_urls_encode_socket_path_with_spaces(tmp_path):
         assert parsed.username == role
         assert parsed.database == DB_NAME
         assert parsed.query["host"] == str(root)
+
+
+def test_private_cluster_lifecycle_starts_reuses_and_recovers(monkeypatch):
+    if not shutil.which("pg_config") or (hasattr(os, "getuid") and os.getuid() == 0):
+        pytest.skip("PostgreSQL 15+ server tools and a non-root user required")
+    bindir = Path(subprocess.check_output(["pg_config", "--bindir"], text=True).strip())
+    if not all((bindir / name).is_file() for name in ("initdb", "pg_ctl", "postgres")):
+        pytest.skip("PostgreSQL server tools are unavailable")
+    for key in local_cluster.LIBPQ_OVERRIDES:
+        monkeypatch.delenv(key, raising=False)
+    parent = "/tmp/opencode" if Path("/tmp/opencode").is_dir() else None
+    with TemporaryDirectory(prefix="ft-pg-", dir=parent) as tmp:
+        root = Path(tmp) / "Windows File" / ".local-pg"
+        data = root / "data"
+        app_url, owner_url = initialize_new_cluster(root)
+        assert app_url.query["host"] == str(root) and owner_url.username == OWNER_ROLE
+        assert " " not in app_url.render_as_string(hide_password=False)
+        assert ensure_cluster(root) == (app_url, owner_url)
+        subprocess.run([str(bindir / "pg_ctl"), "-D", str(data), "-m", "fast", "stop"], check=True)
+        assert ensure_cluster(root) == (app_url, owner_url)
+        with pytest.raises(LocalClusterError):
+            initialize_new_cluster(root)
+        subprocess.run([str(bindir / "pg_ctl"), "-D", str(data), "-m", "fast", "stop"], check=True)
 
 
 def test_validate_private_cluster_rejects_unknown_paths(tmp_path):

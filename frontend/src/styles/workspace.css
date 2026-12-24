@@ -32,7 +32,7 @@
 .workspace-user-link { text-decoration:none; border-radius:8px; }
 .workspace-user-link:hover, .workspace-user-link:focus-visible { color:var(--ws-text); }
 .workspace-user-dot { width:10px; height:10px; border-radius:999px; background:var(--ws-success); flex:none; }
-.workspace-user-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:35vw; }
+.workspace-user-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; max-width:min(28vw, 18rem); }
 .workspace-header-actions { display:flex; align-items:center; gap:10px; flex:none; }
 .workspace .btn-signout { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 14px; flex:none; white-space:nowrap; background:transparent; color:var(--ws-danger); border:1px solid currentColor; border-radius:12px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
 .workspace .btn-signout:hover:not(:disabled) { background:rgba(239,68,68,.12); }

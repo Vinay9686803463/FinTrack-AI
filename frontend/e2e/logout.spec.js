@@ -56,12 +56,19 @@ test('header Sign Out revokes the session, replaces history and protects routes'
 test('rapid repeated activation posts once and exposes a busy loading state', async ({ page }) => {
   const user = await registerVerified(page, 'Sign Out Tester')
   await signIn(page, ...user)
+  let releaseLogout
+  const holdLogout = new Promise((resolve) => { releaseLogout = resolve })
+  await page.route('**/api/v1/auth/logout', async (route) => {
+    await holdLogout
+    await route.continue()
+  })
   const out = signOut(page)
   await out.click()
   const busy = page.getByRole('banner').getByRole('button', { name: /^signing out/i })
   await expect(busy).toBeDisabled({ timeout: 3000 })
   await expect(busy).toHaveAttribute('aria-busy', 'true', { timeout: 3000 })
   await expect(busy).toContainText('Signing out…', { timeout: 3000 })
+  releaseLogout()
   await expect(page).toHaveURL('/login')
 })
 
