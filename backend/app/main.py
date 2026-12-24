@@ -15,6 +15,7 @@ from app.core.rate_limit import RateLimiter
 from app.db import Database
 from app.db.local_cluster import LocalClusterError, ensure_cluster, resolve_development_urls
 from app.middleware.request_log import log_request
+from app.services.ai_service import AIService
 from app.services.email_service import Mailer
 from app.services.receipt_storage import LocalReceiptStorage
 
@@ -85,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.limiter = RateLimiter(settings)
     app.state.mail = Mailer(settings)
     app.state.receipts = LocalReceiptStorage(settings.receipt_storage_dir)
+    app.state.ai = AIService(settings)
     app.middleware("http")(log_request)
     app.add_middleware(
         CORSMiddleware,

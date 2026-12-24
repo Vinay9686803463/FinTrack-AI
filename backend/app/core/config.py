@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr | None = None
     google_redirect_uri: AnyHttpUrl | None = None
     gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-2.0-flash", min_length=1)
+    gemini_timeout_seconds: int = Field(default=20, ge=5, le=120)
+    gemini_max_retries: int = Field(default=2, ge=0, le=5)
+    ai_daily_request_limit: PositiveInt = 50
+    ai_max_input_chars: int = Field(default=12000, ge=500, le=50000)
     upstash_redis_rest_url: Origin | None = None
     upstash_redis_rest_token: SecretStr | None = None
     login_limit: PositiveInt = 5
