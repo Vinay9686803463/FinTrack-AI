@@ -124,8 +124,17 @@ def account_balances(
     user: Verified,
     months: Months = 6,
     currency: Currency = "INR",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ):
-    result = fs.forecast_account_balance(db, user.id, months=months, currency=currency.upper())
+    result = fs.forecast_account_balance(
+        db,
+        user.id,
+        months=months,
+        currency=currency.upper(),
+        account_id=account_id,
+        category_id=category_id,
+    )
     return {
         "forecast": {str(k): str(v) for k, v in result.items()},
         "months": months,
@@ -159,7 +168,15 @@ def backtest(
     currency: Currency = "INR",
     method: Method = "weighted_ma",
     window: Window = 3,
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ):
     return fs.backtest_expenses(
-        db, user.id, currency=currency.upper(), method=method, window=window
+        db,
+        user.id,
+        currency=currency.upper(),
+        method=method,
+        window=window,
+        account_id=account_id,
+        category_id=category_id,
     )
