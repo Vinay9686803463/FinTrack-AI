@@ -75,7 +75,7 @@ def _add_months(d: date, n: int) -> date:
 # ---------------------------------------------------------------------------
 
 def _monthly_spending_history(
-    db: Session, user_id: UUID, *, currency: str = "INR", months: int = 24
+    db: Session, user_id: UUID, *, currency: str = "INR", months: int = 24, account_id: UUID | None = None, category_id: UUID | None = None
 ) -> dict[date, Decimal]:
     """Return a dict of {date (month start): expense_total} for the last N months."""
     first = date.today().replace(day=1) - timedelta(days=365 * 2)
@@ -98,6 +98,8 @@ def _monthly_spending_history(
             Transaction.transaction_date >= first,
             Transaction.transaction_date <= last,
             Transaction.is_void.is_(False),
+            *([Transaction.account_id == account_id] if account_id else []),
+            *([Transaction.category_id == category_id] if category_id else []),
         )
         .group_by(month)
         .order_by(month)
@@ -109,7 +111,7 @@ def _monthly_spending_history(
 
 
 def _monthly_income_history(
-    db: Session, user_id: UUID, *, currency: str = "INR", months: int = 24
+    db: Session, user_id: UUID, *, currency: str = "INR", months: int = 24, account_id: UUID | None = None, category_id: UUID | None = None
 ) -> dict[date, Decimal]:
     """Return a dict of {date (month start): income_total} for the last N months."""
     first = date.today().replace(day=1) - timedelta(days=365 * 2)
@@ -132,6 +134,8 @@ def _monthly_income_history(
             Transaction.transaction_date >= first,
             Transaction.transaction_date <= last,
             Transaction.is_void.is_(False),
+            *([Transaction.account_id == account_id] if account_id else []),
+            *([Transaction.category_id == category_id] if category_id else []),
         )
         .group_by(month)
         .order_by(month)
