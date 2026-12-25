@@ -277,3 +277,9 @@ Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CS
 
 ## Exact next unfinished task
 Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage + tests, harden remaining service edge cases, add frontend Vitest + Playwright for forecast page, then run targeted lint/build/tests and mark 8E complete. Then continue 8F→8G→8H→8I→8J→Step 9→Step 10→Batch 5.
+
+## Batch 4 / 8E progress update (continued - still NOT complete)
+- Backend: added category projections to forecast summary (`category_projections`), kept cashflow/backtest/summary endpoints. Forecast backend tests: **6 passed** (`tests/test_forecasting_service.py`, `tests/test_forecast_api.py`) including savings-goal forecast endpoint coverage.
+- Frontend: Forecast page now renders category projections table; route/allowlist/sidebar/title wired. Frontend Vitest: **61 passed** (12 files) including `src/test/forecast.test.jsx` (1 passed). Frontend lint PASS. Frontend build PASS.
+- Still missing for Step 8E completion: budget utilization projections, recurring income/expense integration, savings-goal projections in UI, income/expense/cash-flow/balance charts (visual), full uncertainty/backtesting explanation completeness, MAE/WAPE zero-denominator explicit tests, transfer/refund/void/month-boundary/currency-separation parameterized tests, owner-isolation API test, dedicated Forecast Playwright workflow, forecasting docs, and final 8E signoff.
+- 8F-8J, Step 9, Step 10, Batch 5 remain not started.
