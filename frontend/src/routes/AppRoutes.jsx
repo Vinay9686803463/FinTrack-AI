@@ -86,7 +86,7 @@ export default function AppRoutes() {
   const home = pathname === '/'
   const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
     '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
-  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
+  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
 
   useEffect(() => { restoreAuth() }, [])
 

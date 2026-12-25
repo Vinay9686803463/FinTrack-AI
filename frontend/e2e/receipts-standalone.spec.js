@@ -21,7 +21,7 @@ test('standalone receipt upload review confirm creates one transaction', async (
   await expect(page.getByText('Account created.')).toBeVisible()
 
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Receipts' }).click()
-  await expect(page.getByRole('heading', { name: 'Receipts' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Receipts', level: 1 })).toBeVisible()
   const receiptSection = page.getByRole('region', { name: 'Receipts' })
   await receiptSection.getByLabel('Choose file').setInputFiles({
     name: 'receipt.png',
