@@ -26,6 +26,11 @@ class ImportLine(Response):
     description: str
     tags: str = ""
     reference: str = ""
+    suggested_category_id: UUID | None = None
+    suggested_category_name: str | None = None
+    suggestion_confidence: str | None = None
+    suggestion_explanation: str | None = None
+    suggestion_source: str | None = None
 
 
 class Preview(Response):
@@ -39,6 +44,7 @@ class Preview(Response):
 class Confirm(Input):
     import_possible: list[int] = Field(default_factory=list, max_length=500)
     skip: list[int] = Field(default_factory=list, max_length=500)
+    category_overrides: dict[int, UUID] = Field(default_factory=dict, max_length=500)
 
 
 class Batch(Response):

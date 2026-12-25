@@ -236,9 +236,12 @@ def suggest_for_text(
     *,
     merchant_name: str | None,
     description: str | None,
+    category_type: str | None = None,
 ) -> Suggestion | None:
     """Preview suggestion for unsaved transaction text (no DB mutation)."""
     categories = _user_categories(db, user_id)
+    if category_type:
+        categories = {cid: c for cid, c in categories.items() if c.category_type == category_type}
     categories_by_name = {category.name: category for category in categories.values()}
     merchant_key = normalize_merchant(merchant_name)
     if not merchant_key:

@@ -103,3 +103,13 @@ Run full backend pytest, pip check, frontend lint/unit/build, dedicated Step 8B+
 - Verified so far: `python -m ruff check .` PASS; `python -m ruff format --check .` PASS; `python -m pytest tests/test_categorization.py tests/test_categorization_api.py -q` PASS (15 + 3 = 18 tests); frontend `npm test` PASS (47/47); frontend `npm run lint` PASS.
 - Not yet verified in this turn: full backend pytest, pip check, frontend build, dedicated Step 8C browser run, full Playwright regression, git diff --check.
 - No live Gemini calls; no DB reset; no secrets changed; auto-sync remains paused.
+
+## Step 8C gap-closure checkpoint (this slice)
+
+- Full regression (completed after 8C): **27 passed, 1 failed** — only `e2e/categorization.spec.js` failed in full run due to strict locator collision (`Categories` matched sidebar + "Review categories"). Fixed by scoping to workspace nav; dedicated rerun **1/1 passed**. Full regression not rerun after that spec fix.
+- Import categorization integration (implemented): `backend/app/services/imports.py` adds deterministic category suggestions to preview rows (`suggested_category_*`, via `categorization_service.suggest_for_text`, type-filtered, no AI). `POST /imports/{id}/confirm` accepts `category_overrides` (owner-scoped, active, type-matched) and applies only explicitly selected overrides; no silent import mutation. Schema updated (`ImportLine` suggestion fields, `Confirm.category_overrides`).
+- Frontend import UI (`frontend/src/pages/reports/Imports.jsx`): shows suggestion/confidence/source/explanation per row, per-row "Use suggestion" override, bulk "Apply N suggestion(s)" with confirmation, overrides sent only for selected rows.
+- Tests added: `backend/tests/test_import_categorization.py` (2 passed: preview suggestion field + confirm applies explicit category override). `frontend/src/test/categorization.test.jsx` (1 passed: BulkCategorize preview + explicit apply confirmation).
+- Targeted checks this slice: `python -m pytest tests/test_categorization.py tests/test_categorization_api.py tests/test_import_categorization.py -q` **20 passed**; frontend lint PASS; frontend tests **48 passed**.
+- Still pending for full 8C closure: full Playwright regression rerun after spec fix; dedicated browser coverage for import categorization workflow; broader frontend unit coverage for transaction-form suggestion accept/reject/persistence and import-review interactions.
+- Step 8D: **not started**. Next safe slice: extend existing receipt infra (no duplicate model/endpoints), add extraction provider abstraction + deterministic mock provider + consent/quota-gated Gemini extraction path, editable review/explicit atomic idempotent confirmation, frontend receipt workflow, tests, docs.

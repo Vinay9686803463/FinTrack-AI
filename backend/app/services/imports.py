@@ -23,6 +23,7 @@ from app.models import (
 from app.repositories import finance_repository as repo
 from app.repositories.ownership import owned
 from app.schemas.finance import TransactionCreate
+from app.services import categorization_service as categorization
 from app.services import duplicates
 from app.services import finance_service as finance
 
@@ -185,6 +186,23 @@ def preview(db, uid, raw, filename, mapping):
         keys.add(key)
         if draft.reference_number:
             refs.add(draft.reference_number)
+        suggestion = categorization.suggest_for_text(
+            db,
+            uid,
+            merchant_name=None,
+            description=row["description"],
+            category_type=row["type"].upper(),
+        )
+        if (
+            suggestion
+            and suggestion.category_id
+            and str(suggestion.category_id) != str(draft.category_id)
+        ):
+            row["suggested_category_id"] = str(suggestion.category_id)
+            row["suggested_category_name"] = suggestion.category_name
+            row["suggestion_confidence"] = suggestion.confidence
+            row["suggestion_explanation"] = suggestion.explanation
+            row["suggestion_source"] = suggestion.source
     batch = ImportBatch(
         user_id=uid,
         file_name=filename,
@@ -215,13 +233,29 @@ def confirm(db, user, key, decisions):
     ):
         raise repo.FinanceError("Invalid duplicate decisions.")
     selected = []
+    overrides = decisions.category_overrides or {}
+    if set(overrides) - {r["number"] for r in rows}:
+        raise repo.FinanceError("Invalid category override.")
     for row in rows:
         n = row["number"]
         status = row["status"]
         if status in ("POSSIBLE", "EXACT", "INVALID") and n not in skipped | accepted:
             raise repo.FinanceError("Review all errors and duplicates before confirmation.")
         if n not in skipped:
-            selected.append((row, TransactionCreate.model_validate(row["draft"])))
+            draft_data = dict(row["draft"])
+            if n in overrides:
+                category = db.scalar(
+                    select(Category).where(
+                        Category.id == overrides[n],
+                        Category.user_id == user.id,
+                        Category.is_active.is_(True),
+                        Category.category_type == draft_data["transaction_type"],
+                    )
+                )
+                if category is None:
+                    raise repo.FinanceError("Invalid category override.")
+                draft_data["category_id"] = str(category.id)
+            selected.append((row, TransactionCreate.model_validate(draft_data)))
     keys, refs = duplicates.matches(db, user.id, [(d, r["currency"]) for r, d in selected])
     needed = {UUID(k) for r, _ in selected for k in r["tag_ids"]}
     if needed != set(

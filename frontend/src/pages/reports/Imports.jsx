@@ -29,28 +29,49 @@ function Mappings({ result, accounts, categories, mapping }) {
 
 function Review({ result, onComplete }) {
   const [choices, setChoices] = useState({})
+  const [overrides, setOverrides] = useState({})
   const counts = Object.groupBy(result.rows, row => row.status)
   const confirmBatch = useFinanceMutation(data => write(`/imports/${result.id}/confirm`, data), 'Import confirmed.', onComplete)
   const pick = r => choices[r.number] || (r.status === 'READY' ? 'import' : ['INVALID', 'EXACT'].includes(r.status) ? 'skip' : '')
   const pending = result.rows.some(r => !pick(r))
   const selected = result.rows.filter(r => pick(r) === 'import')
+  const suggested = result.rows.filter(r => r.suggested_category_id && !r.error)
+  function applyAllSuggestions() {
+    if (!confirm(`Apply ${suggested.length} category suggestion(s)? You can still change decisions before import.`)) return
+    const next = { ...overrides }
+    for (const row of suggested) next[row.number] = row.suggested_category_id
+    setOverrides(next)
+  }
   function submit() {
     if (!confirm(`Record ${selected.length} entries and skip ${result.rows.length - selected.length}? This changes your balances.`)) return
+    const category_overrides = {}
+    for (const row of selected) if (overrides[row.number]) category_overrides[row.number] = overrides[row.number]
     confirmBatch.submit({
       skip: result.rows.filter(r => pick(r) === 'skip').map(r => r.number),
       import_possible: selected.filter(r => r.status === 'POSSIBLE').map(r => r.number),
+      category_overrides,
     })
   }
   return <section className="panel stack">
     <h2 className="panel-title">Review {result.rows.length} rows</h2>
     {result.seen_file && <p role="alert">You previously confirmed this file. Check for repeated entries.</p>}
     <p className="muted">{Object.entries(counts).map(([key, rows]) => `${rows.length} ${key.toLowerCase()}`).join(' · ')}</p>
-    <p>Errors and matching references will be skipped. Decide whether to include each possible duplicate.</p>
+    <p>Errors and matching references will be skipped. Category suggestions are deterministic and never applied automatically.</p>
+    {suggested.length > 0 && <div className="row">
+      <button className="btn btn-secondary" type="button" onClick={applyAllSuggestions}>Apply {suggested.length} suggestion(s)</button>
+      <span className="muted">Review each suggestion before confirming.</span>
+    </div>}
     <div className="import-preview" tabIndex={0} role="region" aria-label="Preview entries">
       <RecordTable label="CSV preview" rows={result.rows.map(r => ({ ...r, id: r.number }))}
-        columns={['Row', 'Date', 'Details', 'Amount', 'Account', 'Review', 'Action']} cells={r => [
+        columns={['Row', 'Date', 'Details', 'Amount', 'Account', 'Suggestion', 'Review', 'Action']} cells={r => [
           r.number, r.date, [r.description, r.reference, r.tags].filter(Boolean).join(' · '),
-          `${r.type} ${r.currency} ${r.amount}`, `${r.account} · ${r.category}`, r.error || r.status,
+          `${r.type} ${r.currency} ${r.amount}`, `${r.account} · ${r.category}`,
+          r.suggested_category_name ? <div>
+            <div>{r.suggested_category_name} ({r.suggestion_confidence}, {r.suggestion_source})</div>
+            <div className="muted">{r.suggestion_explanation}</div>
+            <label className="row"><input type="checkbox" checked={overrides[r.number] === r.suggested_category_id} onChange={(e) => setOverrides({ ...overrides, [r.number]: e.target.checked ? r.suggested_category_id : undefined })} /> Use suggestion</label>
+          </div> : '—',
+          r.error || r.status,
           ['INVALID', 'EXACT'].includes(r.status) ? 'Skip' :
             <select aria-label={`Decision for row ${r.number}`} className="select" disabled={confirmBatch.busy}
               value={pick(r)} onChange={e => setChoices({ ...choices, [r.number]: e.target.value })}>
