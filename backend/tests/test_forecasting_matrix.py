@@ -114,8 +114,15 @@ def test_void_archived_and_foreign_owner_excluded(db, ledger):
     _add_transaction(db, ledger, amount="100.00", when=date(2026, 1, 10))
     _add_transaction(db, ledger, amount="900.00", when=date(2026, 1, 11), is_void=True)
     _add_transaction(db, ledger, amount="700.00", when=date(2026, 1, 12), account_id=archived.id)
-    _add_transaction(db, ledger, amount="500.00", when=date(2026, 1, 13), user_id=ledger.admin,
-                     account_id=ledger.foreign, category_id=ledger.private)
+    _add_transaction(
+        db,
+        ledger,
+        amount="500.00",
+        when=date(2026, 1, 13),
+        user_id=ledger.admin,
+        account_id=ledger.foreign,
+        category_id=ledger.private,
+    )
 
     owner = fs.forecast_monthly_expenses(db, ledger.user, months=1)
     other = fs.forecast_monthly_expenses(db, ledger.admin, months=1)
@@ -147,12 +154,8 @@ def test_category_filter_and_transfer_exclusion(db, ledger):
         date(2026, 1, 1): Decimal("125.00")
     }
 
-    books_only = fs.forecast_monthly_expenses(
-        db, ledger.user, months=1, category_id=books.id
-    )
-    travel_only = fs.forecast_monthly_expenses(
-        db, ledger.user, months=1, category_id=other_cat.id
-    )
+    books_only = fs.forecast_monthly_expenses(db, ledger.user, months=1, category_id=books.id)
+    travel_only = fs.forecast_monthly_expenses(db, ledger.user, months=1, category_id=other_cat.id)
     assert next(iter(books_only.values())) == Decimal("100.00")
     assert next(iter(travel_only.values())) == Decimal("40.00")
 
@@ -178,12 +181,8 @@ def test_summary_filters_propagate_to_all_projections(db, ledger):
     db.flush()
     _add_transaction(db, ledger, amount="100.00", when=date(2026, 1, 10))
     _add_transaction(db, ledger, amount="100.00", when=date(2026, 2, 10))
-    _add_transaction(
-        db, ledger, amount="25.00", when=date(2026, 1, 11), category_id=other_cat.id
-    )
-    _add_transaction(
-        db, ledger, amount="25.00", when=date(2026, 2, 11), category_id=other_cat.id
-    )
+    _add_transaction(db, ledger, amount="25.00", when=date(2026, 1, 11), category_id=other_cat.id)
+    _add_transaction(db, ledger, amount="25.00", when=date(2026, 2, 11), category_id=other_cat.id)
 
     summary = fs.forecast_summary(
         db,
@@ -195,7 +194,9 @@ def test_summary_filters_propagate_to_all_projections(db, ledger):
     assert summary["filters"]["category_id"] == str(other_cat.id)
     assert all(v == "25.00" for v in summary["expenses"].values())
     assert all(row["category_id"] == str(other_cat.id) for row in summary["category_projections"])
-    assert all(v == "25.00" for v in summary["cashflow"].values() for k, v in v.items() if k == "expenses")
+    assert all(
+        v == "25.00" for v in summary["cashflow"].values() for k, v in v.items() if k == "expenses"
+    )
 
 
 @pytest.mark.parametrize(

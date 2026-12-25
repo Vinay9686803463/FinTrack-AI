@@ -880,14 +880,10 @@ def forecast_summary(
         account_id=account_id,
         category_id=category_id,
     )
-    budgets = forecast_budget_utilization(
-        db, user_id, currency=currency, account_id=account_id
-    )
+    budgets = forecast_budget_utilization(db, user_id, currency=currency, account_id=account_id)
     if category_id:
         budgets = [b for b in budgets if b.get("category_id") in (None, str(category_id))]
-    recurring = forecast_recurring_impact(
-        db, user_id, currency=currency, account_id=account_id
-    )
+    recurring = forecast_recurring_impact(db, user_id, currency=currency, account_id=account_id)
     goals = forecast_savings_goals(db, user_id, months=months)
     return {
         "currency": currency,
