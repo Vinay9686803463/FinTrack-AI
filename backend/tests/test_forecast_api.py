@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, Transaction, User
+from app.models import Account, Category, SavingsGoal, Transaction, User
 from tests import auth_helpers as h
 
 pytestmark = pytest.mark.anyio
@@ -88,3 +88,20 @@ async def test_forecast_requires_auth_and_validates_params(app, engine):
         assert bad.status_code == 422
         bad2 = await c.get("forecast/summary?months=0")
         assert bad2.status_code == 422
+
+async def test_savings_goal_forecast_owner_scoped(app, engine):
+    h.account(engine)
+    # create goal directly
+    with Session(engine) as db:
+        user = db.query(User).filter(User.email == h.EMAIL).one()
+        goal = SavingsGoal(user_id=user.id, name="Trip", target_amount=Decimal("1000.00"), current_amount=Decimal("0.00"), currency="INR", target_date=date(2027, 1, 1), status="ACTIVE")
+        db.add(goal)
+        db.commit()
+        goal_id = goal.id
+    async with h.client(app) as c:
+        await h.login(c)
+        r = await c.get(f"forecast/savings-goal/{goal_id}?months=3")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["goal_id"] == str(goal_id)
+        assert len(body["forecast"]) == 3

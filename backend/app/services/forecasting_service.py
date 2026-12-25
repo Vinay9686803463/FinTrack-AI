@@ -443,6 +443,36 @@ def backtest_expenses(
     return {"mae": str(mae), "wape": str(wape) if wape is not None else None, "samples": len(actuals), "insufficient_data": False}
 
 
+def forecast_category_spending(
+    db: Session, user_id: UUID, *, months: int = 6, currency: str = "INR", method: str = "weighted_ma"
+) -> list[dict[str, object]]:
+    # average recent monthly spend per category (last 3 complete months)
+    from datetime import date as _date
+    end = _month_start(_date.today()) - timedelta(days=1)
+    start = _add_months(_month_start(end), -2)
+    rows = db.execute(
+        select(Category.id, Category.name, func.coalesce(func.sum(Transaction.amount), ZERO).label("total"))
+        .join(Account, Transaction.account_id == Account.id)
+        .outerjoin(Category, Transaction.category_id == Category.id)
+        .where(
+            Transaction.user_id == user_id,
+            Account.user_id == user_id,
+            Account.currency == currency,
+            Transaction.transaction_type == "EXPENSE",
+            Transaction.is_void.is_(False),
+            Transaction.transaction_date >= start,
+            Transaction.transaction_date <= end,
+        )
+        .group_by(Category.id, Category.name)
+        .order_by(func.sum(Transaction.amount).desc())
+    ).all()
+    out = []
+    for cid, name, total in rows:
+        monthly_avg = (Decimal(total) / Decimal(3)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        out.append({"category_id": str(cid) if cid else None, "category_name": name or "Uncategorized", "average_monthly": str(monthly_avg), "projected_next_month": str(monthly_avg)})
+    return out[:10]
+
+
 def forecast_summary(
     db: Session,
     user_id: UUID,
@@ -474,8 +504,10 @@ def forecast_summary(
     else:
         explanation.append(f"Forecast uses {method.replace('_', ' ')} over available owner-scoped history.")
         explanation.append("Voided transactions and archived accounts are excluded; transfers are not counted as income/expense.")
+        explanation.append("Category projections use recent 3-month average spending per category.")
         if backtest.get("samples", 0):
             explanation.append(f"Backtest on recent months: MAE={backtest['mae']}, WAPE={backtest['wape']}% ({backtest['samples']} samples).")
+    categories = forecast_category_spending(db, user_id, months=months, currency=currency, method=method)
     return {
         "currency": currency,
         "months": months,
@@ -487,5 +519,6 @@ def forecast_summary(
         "expenses": {str(k): str(v) for k, v in expenses.items()},
         "cashflow": {str(k): {kk: str(vv) for kk, vv in v.items()} for k, v in cashflow.items()},
         "account_balance": {str(k): str(v) for k, v in balances.items()},
+        "category_projections": categories,
         "backtest": backtest,
     }
