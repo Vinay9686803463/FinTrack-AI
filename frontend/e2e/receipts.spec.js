@@ -30,23 +30,23 @@ test('receipt upload extract review and explicit confirm', async ({ page }) => {
   await form.getByRole('button', { name: 'Save transaction' }).click()
   await expect(page.getByText('Transaction saved.')).toBeVisible({ timeout: 10000 })
 
-  await page.getByRole('button', { name: 'Details' }).first().click()
+  await page.getByRole('link', { name: 'Lunch' }).click()
+  await expect(page.getByRole('heading', { name: 'Transaction details' })).toBeVisible()
   const receiptSection = page.getByRole('region', { name: 'Receipts' })
   await expect(receiptSection).toBeVisible()
   await receiptSection.getByLabel('Choose file').setInputFiles({
     name: 'receipt.png',
     mimeType: 'image/png',
-    buffer: Buffer.from('89504e470d0a1a0a' + '00'.repeat(200), 'hex'),
+    buffer: Buffer.from('89504e470d0a1a0a0000000d494844520000000a0000000a0802000000025058ea0000001549444154789c63fcffff3f036ec084476e044b0300a5e303117d92a66a0000000049454e44ae426082', 'hex'),
   })
   await expect(page.getByText('Receipt uploaded.')).toBeVisible()
 
-  await receiptSection.getByRole('button', { name: 'Extract receipt' }).click()
+  await receiptSection.getByRole('button', { name: 'Extract receipt', exact: true }).click()
   await expect(page.getByText('Receipt extraction completed.')).toBeVisible()
-  await receiptSection.getByRole('button', { name: 'Review' }).click()
-  await receiptSection.getByLabel('Total').fill('120')
-  await receiptSection.getByLabel('Date').fill('2026-01-02')
-  await receiptSection.getByLabel('Account').selectOption({ label: /Wallet/ })
-  await receiptSection.getByLabel('Category').selectOption({ label: /Food/ })
+  await receiptSection.getByRole('button', { name: 'Review', exact: true }).click()
+  await receiptSection.getByLabel('Total', { exact: true }).fill('120')
+  await receiptSection.getByLabel('Date', { exact: true }).fill('2026-01-02')
+  await receiptSection.getByRole('combobox', { name: 'Category', exact: true }).selectOption('Food (EXPENSE)')
   await receiptSection.getByRole('button', { name: 'Save review' }).click()
   await expect(page.getByText('Receipt review saved.')).toBeVisible()
 
