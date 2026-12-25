@@ -95,3 +95,69 @@ async def test_receipt_upload_extract_review_confirm_flow(app, engine):
         conf2 = await c.post(f"receipts/{rid}/confirm", json=payload)
         assert conf2.status_code == 200
         assert conf2.json()["transaction_id"] == tx_id
+
+
+async def test_receipt_extract_requires_consent_for_ai_provider(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        token = c.cookies.get("csrf_token")
+        if token:
+            c.headers["X-CSRF-Token"] = token
+        png = _png_bytes()
+        up = await c.post("receipts/upload", files={"file": ("r.png", png, "image/png")})
+        rid = up.json()["id"]
+        # force non-mock provider path via use_ai; with no key/config consent missing -> 403/503
+        ex = await c.post(f"receipts/{rid}/extract?use_ai=true")
+        assert ex.status_code in (403, 503)
+        body = ex.json()
+        assert "detail" in body
+
+
+async def test_receipt_confirm_rejects_other_user_account(app, engine):
+    from sqlalchemy.orm import Session
+
+    from app.core.security import hasher
+    from app.models import Account, User
+
+    h.account(engine)
+    with Session(engine) as db:
+        other = User(
+            full_name="O",
+            email="o@example.com",
+            password_hash=hasher.hash("Str0ng!Pass99"),
+            is_verified=True,
+        )
+        db.add(other)
+        db.flush()
+        other_acc = Account(
+            user_id=other.id,
+            name="Other",
+            account_type="BANK",
+            opening_balance=100,
+            currency="INR",
+        )
+        db.add(other_acc)
+        db.commit()
+        other_acc_id = str(other_acc.id)
+    async with h.client(app) as c:
+        await h.login(c)
+        token = c.cookies.get("csrf_token")
+        if token:
+            c.headers["X-CSRF-Token"] = token
+        cat = (await c.post("categories", json={"name": "Food", "category_type": "EXPENSE"})).json()
+        png = _png_bytes()
+        up = await c.post("receipts/upload", files={"file": ("r.png", png, "image/png")})
+        rid = up.json()["id"]
+        conf = await c.post(
+            f"receipts/{rid}/confirm",
+            json={
+                "account_id": other_acc_id,
+                "category_id": cat["id"],
+                "title": "x",
+                "amount": "1.00",
+                "transaction_date": "2026-01-02",
+                "currency": "INR",
+            },
+        )
+        assert conf.status_code == 404
