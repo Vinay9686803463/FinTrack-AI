@@ -189,21 +189,23 @@ async def test_forecast_invalid_goal_id_and_params(app, engine):
         missing = await c.get("forecast/savings-goal/00000000-0000-0000-0000-000000000000")
         assert missing.status_code == 404
 
+
 async def test_forecast_summary_account_filter_and_invalid_uuid(app, engine):
     h.account(engine)
     _seed(engine)
     async with h.client(app) as c:
         await h.login(c)
         # invalid UUID
-        bad = await c.get('forecast/summary?account_id=not-a-uuid')
+        bad = await c.get("forecast/summary?account_id=not-a-uuid")
         assert bad.status_code == 422
         # unknown but valid UUID should not leak data; returns insufficient/empty
         r = await c.get(
-            'forecast/summary?months=3&currency=INR&account_id=00000000-0000-0000-0000-000000000000'
+            "forecast/summary?months=3&currency=INR&account_id=00000000-0000-0000-0000-000000000000"
         )
         assert r.status_code == 200
         body = r.json()
-        assert body['expenses'] == {}
+        assert body["expenses"] == {}
+
 
 async def test_forecast_summary_positive_filter_and_cross_owner_account(app, engine):
     h.account(engine)
@@ -211,28 +213,122 @@ async def test_forecast_summary_positive_filter_and_cross_owner_account(app, eng
     # get own account id
     with Session(engine) as db:
         from app.core.security import hasher
+
         user = db.query(User).filter(User.email == h.EMAIL).one()
         own_account = db.query(Account).filter(Account.user_id == user.id).first()
         # other user + their account
-        other = User(email='other2@example.com', hashed_password=hasher.hash(h.PASSWORD), full_name='Other2', is_active=True, is_verified=True)
-        db.add(other); db.flush()
-        other_acc = Account(user_id=other.id, name='OtherAcc', account_type='BANK', opening_balance=Decimal('0.00'), currency='INR')
-        other_cat = Category(user_id=other.id, name='OtherCat', category_type='EXPENSE')
-        db.add_all([other_acc, other_cat]); db.flush()
-        db.add(Transaction(user_id=other.id, account_id=other_acc.id, category_id=other_cat.id, transaction_type='EXPENSE', title='x', amount=Decimal('999.00'), transaction_date=date(2026, 1, 10)))
+        other = User(
+            email="other2@example.com",
+            hashed_password=hasher.hash(h.PASSWORD),
+            full_name="Other2",
+            is_active=True,
+            is_verified=True,
+        )
+        db.add(other)
+        db.flush()
+        other_acc = Account(
+            user_id=other.id,
+            name="OtherAcc",
+            account_type="BANK",
+            opening_balance=Decimal("0.00"),
+            currency="INR",
+        )
+        other_cat = Category(user_id=other.id, name="OtherCat", category_type="EXPENSE")
+        db.add_all([other_acc, other_cat])
+        db.flush()
+        db.add(
+            Transaction(
+                user_id=other.id,
+                account_id=other_acc.id,
+                category_id=other_cat.id,
+                transaction_type="EXPENSE",
+                title="x",
+                amount=Decimal("999.00"),
+                transaction_date=date(2026, 1, 10),
+            )
+        )
         db.commit()
         own_account_id = own_account.id
         other_account_id = other_acc.id
 
     async with h.client(app) as c:
         await h.login(c)
-        ok = await c.get(f'forecast/summary?months=3&currency=INR&account_id={own_account_id}')
+        ok = await c.get(f"forecast/summary?months=3&currency=INR&account_id={own_account_id}")
         assert ok.status_code == 200
-        assert ok.json()['insufficient_data'] is False
+        assert ok.json()["insufficient_data"] is False
 
-        cross = await c.get(f'forecast/summary?months=3&currency=INR&account_id={other_account_id}')
+        cross = await c.get(f"forecast/summary?months=3&currency=INR&account_id={other_account_id}")
         assert cross.status_code == 200
         body = cross.json()
         # must not leak other user's data
-        assert body['expenses'] == {}
-        assert body['insufficient_data'] is True
+        assert body["expenses"] == {}
+        assert body["insufficient_data"] is True
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "forecast/summary?months=0",
+        "forecast/summary?months=25",
+        "forecast/summary?currency=IN",
+        "forecast/monthly-expenses?method=unknown",
+        "forecast/cashflow?method=unknown",
+        "forecast/backtest?window=0",
+        "forecast/backtest?window=13",
+        "forecast/monthly-expenses?account_id=not-a-uuid",
+        "forecast/monthly-expenses?category_id=not-a-uuid",
+        "forecast/account-balances?months=99",
+    ],
+)
+async def test_forecast_invalid_query_params(app, engine, query):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        r = await c.get(query)
+        assert r.status_code == 422
+
+
+async def test_forecast_api_account_and_category_filters(app, engine):
+    h.account(engine)
+    _seed(engine)
+    with Session(engine) as db:
+        user = db.query(User).filter(User.email == h.EMAIL).one()
+        accounts = db.query(Account).filter(Account.user_id == user.id).all()
+        bank = (
+            next(a for a in accounts if a.name == "Bank")
+            if any(a.name == "Bank" for a in accounts)
+            else accounts[0]
+        )
+        categories = db.query(Category).filter(Category.user_id == user.id).all()
+        expense = next(c for c in categories if c.category_type == "EXPENSE")
+        other = Category(user_id=user.id, name="Travel", category_type="EXPENSE")
+        db.add(other)
+        db.flush()
+        for month in (1, 2):
+            db.add(
+                Transaction(
+                    user_id=user.id,
+                    account_id=bank.id,
+                    category_id=other.id,
+                    transaction_type="EXPENSE",
+                    title="Travel",
+                    amount=Decimal("20.00"),
+                    transaction_date=date(2026, month, 5),
+                )
+            )
+        db.commit()
+        cat_id, acc_id = str(other.id), str(bank.id)
+
+    async with h.client(app) as c:
+        await h.login(c)
+        r = await c.get(
+            f"forecast/summary?months=2&currency=INR&account_id={acc_id}&category_id={cat_id}"
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["filters"] == {"account_id": acc_id, "category_id": cat_id}
+        assert all(v == "20.00" for v in body["expenses"].values())
+        assert all(row["category_id"] == cat_id for row in body["category_projections"])
+        bt = await c.get(f"forecast/backtest?currency=INR&account_id={acc_id}&category_id={cat_id}")
+        assert bt.status_code == 200
+        assert bt.json()["insufficient_data"] is True
