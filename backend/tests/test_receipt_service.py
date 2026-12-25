@@ -385,33 +385,68 @@ def test_extract_non_mock_requires_consent(tmp_path, db, ledger):
             ai=ai,
         )
 
+
 def test_upload_accepts_jpeg_webp_pdf_and_rejects_signature_mismatch(tmp_path, db, ledger):
-    import pytest
     from io import BytesIO
+
+    import pytest
     from PIL import Image
+    from pypdf import PdfWriter
+
     from app.repositories.finance_repository import FinanceError
 
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
 
     def jpeg():
-        b = BytesIO(); Image.new("RGB", (10, 10), color=(1, 2, 3)).save(b, format="JPEG"); return b.getvalue()
-    def webp():
-        b = BytesIO(); Image.new("RGB", (10, 10), color=(1, 2, 3)).save(b, format="WEBP"); return b.getvalue()
-    def pdf():
-        return b"%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << >> >> endobj\n4 0 obj << /Length 0 >> stream\nendstream endobj\nxref\n0 5\n0000000000 65535 f \n0000000010 00000 n \n0000000060 00000 n \n0000000117 00000 n \n0000000210 00000 n \ntrailer << /Root 1 0 R /Size 5 >>\nstartxref\n260\n%%EOF"
+        b = BytesIO()
+        Image.new("RGB", (10, 10), color=(1, 2, 3)).save(b, format="JPEG")
+        return b.getvalue()
 
-    for ct, name, data in [("image/jpeg", "r.jpg", jpeg()), ("image/webp", "r.webp", webp()), ("application/pdf", "r.pdf", pdf())]:
-        r, _ = receipt_service.upload_receipt(db, actor, transaction_id=None, content_type=ct, filename=name, data=data, storage=storage)
+    def webp():
+        b = BytesIO()
+        Image.new("RGB", (10, 10), color=(1, 2, 3)).save(b, format="WEBP")
+        return b.getvalue()
+
+    def pdf():
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        b = BytesIO()
+        writer.write(b)
+        return b.getvalue()
+
+    for ct, name, data in [
+        ("image/jpeg", "r.jpg", jpeg()),
+        ("image/webp", "r.webp", webp()),
+        ("application/pdf", "r.pdf", pdf()),
+    ]:
+        r, _ = receipt_service.upload_receipt(
+            db,
+            actor,
+            transaction_id=None,
+            content_type=ct,
+            filename=name,
+            data=data,
+            storage=storage,
+        )
         assert r.id
 
     with pytest.raises(FinanceError):
-        receipt_service.upload_receipt(db, actor, transaction_id=None, content_type="image/png", filename="r.png", data=jpeg(), storage=storage)
+        receipt_service.upload_receipt(
+            db,
+            actor,
+            transaction_id=None,
+            content_type="image/png",
+            filename="r.png",
+            data=jpeg(),
+            storage=storage,
+        )
 
 
 def test_storage_path_traversal_rejected(tmp_path):
     import pytest
-    from app.services.receipt_storage import LocalReceiptStorage, InvalidReceipt
+
+    from app.services.receipt_storage import InvalidReceipt, LocalReceiptStorage
 
     storage = LocalReceiptStorage(tmp_path)
     with pytest.raises(InvalidReceipt):
@@ -422,11 +457,23 @@ def test_storage_path_traversal_rejected(tmp_path):
 
 def test_extract_provider_unavailable_sets_failed_and_can_retry(tmp_path, db, ledger):
     import pytest
-    from app.services.receipt_extraction import ReceiptExtractionUnavailable, MockReceiptExtractionProvider
+
+    from app.services.receipt_extraction import (
+        MockReceiptExtractionProvider,
+        ReceiptExtractionUnavailable,
+    )
 
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
-    receipt, _ = receipt_service.upload_receipt(db, actor, transaction_id=None, content_type="image/png", filename="r.png", data=_png_bytes(), storage=storage)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
 
     class FailProvider:
         name = "mock"
@@ -435,32 +482,69 @@ def test_extract_provider_unavailable_sets_failed_and_can_retry(tmp_path, db, le
             raise ReceiptExtractionUnavailable("temporary")
 
     with pytest.raises(ReceiptExtractionUnavailable):
-        receipt_service.extract_receipt(db, actor=actor, receipt_id=receipt.id, storage=storage, provider=FailProvider())
+        receipt_service.extract_receipt(
+            db,
+            actor=actor,
+            receipt_id=receipt.id,
+            storage=storage,
+            provider=FailProvider(),
+        )
     db.refresh(receipt)
     assert receipt.processing_status == "FAILED"
     assert "temporary" in (receipt.extracted_data or {}).get("error", "")
 
-    receipt_service.extract_receipt(db, actor=actor, receipt_id=receipt.id, storage=storage, provider=MockReceiptExtractionProvider())
+    receipt_service.extract_receipt(
+        db,
+        actor=actor,
+        receipt_id=receipt.id,
+        storage=storage,
+        provider=MockReceiptExtractionProvider(),
+    )
     db.refresh(receipt)
     assert receipt.processing_status == "COMPLETED"
 
 
 def test_confirm_rejects_invalid_amount_and_category_type(tmp_path, db, ledger):
     import pytest
-    from pydantic import ValidationError
-    from app.repositories.finance_repository import FinanceError
 
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
-    receipt, _ = receipt_service.upload_receipt(db, actor, transaction_id=None, content_type="image/png", filename="r.png", data=_png_bytes(), storage=storage)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
     account = db.get(Account, ledger.bank)
     income_cat = Category(user_id=ledger.user, name="SalaryX", category_type="INCOME")
-    db.add(income_cat); db.flush()
+    db.add(income_cat)
+    db.flush()
 
-    # schema rejects zero/negative
     with pytest.raises(Exception):
-        ReceiptConfirmRequest(account_id=account.id, category_id=income_cat.id, title="x", amount=Decimal("0.00"), transaction_date=__import__("datetime").date(2026,1,1), currency="INR")
+        ReceiptConfirmRequest(
+            account_id=account.id,
+            category_id=income_cat.id,
+            title="x",
+            amount=Decimal("0.00"),
+            transaction_date=__import__("datetime").date(2026, 1, 1),
+            currency="INR",
+        )
 
-    # but if amount positive, category type is allowed by service mapping (income category => INCOME tx) - ensure it works
-    ok = receipt_service.confirm_receipt_transaction(db, actor, receipt.id, ReceiptConfirmRequest(account_id=account.id, category_id=income_cat.id, title="Income receipt", amount=Decimal("5.00"), transaction_date=__import__("datetime").date(2026,1,1), currency="INR", idempotency_key="income-r1"))
+    ok = receipt_service.confirm_receipt_transaction(
+        db,
+        actor,
+        receipt.id,
+        ReceiptConfirmRequest(
+            account_id=account.id,
+            category_id=income_cat.id,
+            title="Income receipt",
+            amount=Decimal("5.00"),
+            transaction_date=__import__("datetime").date(2026, 1, 1),
+            currency="INR",
+            idempotency_key="income-r1",
+        ),
+    )
     assert ok.transaction_id is not None
