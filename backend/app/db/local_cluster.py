@@ -24,7 +24,7 @@ MARKER = ROOT / "fintrack-initialized"
 DB_NAME = "fintrack_dev"
 OWNER_ROLE = "fintrack_owner"
 APP_ROLE = "fintrack_app"
-EXPECTED_REVISION = "0010_ai_merchant_preferences"
+EXPECTED_REVISION = "0011_receipt_hash_and_extraction"
 LIBPQ_OVERRIDES = ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS", "PGSERVICEFILE")
 
 

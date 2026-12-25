@@ -32,6 +32,7 @@ class Receipt(Owned, Timestamps, Base):
     original_filename: Mapped[str] = mapped_column(String(255))
     content_type: Mapped[str] = mapped_column(String(100))
     size_bytes: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    file_hash: Mapped[str | None] = mapped_column(String(64))
     merchant_name: Mapped[str | None] = mapped_column(String(200))
     extracted_amount: Mapped[Decimal | None]
     extracted_date: Mapped[date | None]
