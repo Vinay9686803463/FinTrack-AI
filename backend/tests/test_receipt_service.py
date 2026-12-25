@@ -754,3 +754,40 @@ def test_upload_rolls_back_db_when_storage_save_fails(tmp_path, db, ledger, monk
     assert count == 0
 
 
+def test_upload_rejects_unsafe_image_dimensions(monkeypatch):
+
+    import pytest
+
+    from app.services.receipt_storage import InvalidReceipt, validate_receipt
+
+    class FakeImage:
+        format = "PNG"
+        width = 6000
+        height = 5000
+        is_animated = False
+
+        def load(self):
+            return None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_open(*args, **kwargs):
+        return FakeImage()
+
+    monkeypatch.setattr("app.services.receipt_storage.Image.open", fake_open)
+    with pytest.raises(InvalidReceipt):
+        validate_receipt("image/png", b"\x89PNG\r\n\x1a\nfake")
+
+
+def test_upload_rejects_pdf_with_javascript():
+    import pytest
+
+    from app.services.receipt_storage import InvalidReceipt, validate_receipt
+
+    bad_pdf = b"%PDF-1.4\n%evil\n1 0 obj<< /OpenAction 2 0 R >>endobj\n%%EOF"
+    with pytest.raises(InvalidReceipt):
+        validate_receipt("application/pdf", bad_pdf)
