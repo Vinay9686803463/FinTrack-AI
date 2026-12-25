@@ -16,28 +16,23 @@ Anomaly types:
 """
 
 from __future__ import annotations
-from dataclasses import dataclass
 
-from collections import defaultdict
-from datetime import date, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Category, Transaction, Transfer, UserSettings
+from app.models import Category, Transaction
 from app.services.financial_calculations import (
     ZERO,
-    budget_utilization,
-    remaining_budget,
-    savings_percentage,
 )
-
 
 # ---------------------------------------------------------------------------
 # Anomaly result model
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class Anomaly:
@@ -46,9 +41,9 @@ class Anomaly:
     severity: str  # "low", "medium", "high"
     explanation: str
     historical_comparison: str
-    relevant_transaction: Optional[dict] = None
-    detection_date: Optional[date] = None
-    suggested_review_action: Optional[str] = None
+    relevant_transaction: dict | None = None
+    detection_date: date | None = None
+    suggested_review_action: str | None = None
     acknowledged: bool = False  # User has acknowledged/seen this anomaly
     dismissed: bool = False  # User has dismissed this anomaly as false positive
 
@@ -82,10 +77,12 @@ ANOMALY_TYPES = [
 # Helper: compute normalized merchant key
 # ---------------------------------------------------------------------------
 
+
 def normalize_merchant(value: str | None) -> str:
     if not value:
         return ""
     import re
+
     cleaned = re.sub(r"[^a-z0-9\s]", " ", value.lower())
     return " ".join(cleaned.split())
 
@@ -94,13 +91,14 @@ def normalize_merchant(value: str | None) -> str:
 # Core detection functions
 # -------------------------------------------------------------------------__
 
+
 def detect_large_expense(
     db: Session,
     user_id: UUID,
     transaction: Transaction,
     *,
     threshold_multiplier: float = 2.0,
-) -> Optional[Anomaly]:
+) -> Anomaly | None:
     """Detect if a single transaction is unusually large compared to user's history.
 
     A transaction is flagged if its amount exceeds (mean + multiplier * stddev)
@@ -119,8 +117,7 @@ def detect_large_expense(
             Transaction.transaction_type == "EXPENSE",
             Transaction.is_void.is_(False),
             Transaction.id != transaction.id,
-            Transaction.transaction_date
-            >= date.today() - timedelta(days=365),
+            Transaction.transaction_date >= date.today() - timedelta(days=365),
         )
         .limit(30)
         .all()
@@ -176,7 +173,7 @@ def detect_spending_increase(
     *,
     window_months: int = 3,
     threshold_percentage: float = 50.0,
-) -> List[Anomaly]:
+) -> list[Anomaly]:
     """Detect if user's spending rate has suddenly increased vs. historical trend.
 
     Compares the most recent window_months to the prior window_months.
@@ -262,7 +259,7 @@ def detect_unusual_merchant(
     transaction: Transaction,
     *,
     months: int = 12,
-) -> Optional[Anomaly]:
+) -> Anomaly | None:
     """Detect if a merchant is unusual for the user (rare or first-time)."""
 
     # Get historical merchant counts
@@ -320,8 +317,7 @@ def detect_unusual_merchant(
                 f"({similar_count} previous transactions)"
             ),
             historical_comparison=(
-                f"Your most common merchants: "
-                f"{', '.join(name for name, _ in historical[:5])}"
+                f"Your most common merchants: {', '.join(name for name, _ in historical[:5])}"
             ),
             relevant_transaction={
                 "id": str(transaction.id),
@@ -346,7 +342,7 @@ def detect_potential_duplicate(
     transaction: Transaction,
     *,
     window_days: int = 30,
-) -> Optional[Anomaly]:
+) -> Anomaly | None:
     """Detect if this transaction is potentially a duplicate of a recent one."""
 
     from sqlalchemy import select as sa_select
@@ -360,8 +356,7 @@ def detect_potential_duplicate(
             Transaction.transaction_type == transaction.transaction_type,
             Transaction.is_void.is_(False),
             Transaction.id != transaction.id,
-            Transaction.transaction_date
-            >= date.today() - timedelta(days=window_days),
+            Transaction.transaction_date >= date.today() - timedelta(days=window_days),
             Transaction.merchant_name.ilike(f"%{transaction.merchant_name}%")
             if transaction.merchant_name
             else Transaction.description.ilike(f"%{transaction.description}%"),
@@ -381,8 +376,7 @@ def detect_potential_duplicate(
                 f"Found {len(recent)} matching transactions in the last {window_days} days."
             ),
             historical_comparison=(
-                f"Recent matching transactions in last {window_days} days: "
-                f"{len(recent)} found"
+                f"Recent matching transactions in last {window_days} days: {len(recent)} found"
             ),
             relevant_transaction={
                 "id": str(transaction.id),
@@ -407,7 +401,7 @@ def detect_unusual_frequency(
     *,
     window_days: int = 30,
     threshold: int = 10,
-) -> List[Anomaly]:
+) -> list[Anomaly]:
     """Detect if user has an unusually high number of transactions in a period."""
 
     count = db.execute(
@@ -463,7 +457,7 @@ def detect_category_spending_spike(
     current_amount: Decimal,
     window_months: int = 6,
     threshold_percentage: float = 100.0,
-) -> Optional[Anomaly]:
+) -> Anomaly | None:
     """Detect if spending in a category has spiked vs. historical average."""
 
     from statistics import mean
@@ -511,6 +505,7 @@ def detect_category_spending_spike(
 
         # Get category name
         from app.models import Category
+
         cat = db.get(Category, category_id)
         cat_name = cat.name if cat else "unknown"
 
@@ -523,8 +518,7 @@ def detect_category_spending_spike(
                 f"historical average of {historical_avg:.2f}"
             ),
             historical_comparison=(
-                f"Historical average: {historical_avg:.2f}/month "
-                f"(based on {len(amounts)} months)"
+                f"Historical average: {historical_avg:.2f}/month (based on {len(amounts)} months)"
             ),
             relevant_transaction={
                 "id": None,
@@ -546,15 +540,17 @@ def detect_budget_deviation(
     user_id: UUID,
     *,
     threshold_percentage: float = 80.0,
-) -> List[Anomaly]:
+) -> list[Anomaly]:
     """Detect if any category's spending has exceeded its budget threshold."""
 
     from app.models import Budget
 
     # Get user's budgets
-    budgets = db.execute(
-        select(Budget).where(Budget.user_id == user_id, Budget.is_active.is_(True))
-    ).scalars().all()
+    budgets = (
+        db.execute(select(Budget).where(Budget.user_id == user_id, Budget.is_active.is_(True)))
+        .scalars()
+        .all()
+    )
 
     anomalies = []
     for budget in budgets:
@@ -602,8 +598,7 @@ def detect_budget_deviation(
                             f"is {pct:.1f}% of your {budget_amount} budget"
                         ),
                         historical_comparison=(
-                            f"Budget: {budget_amount}, "
-                            f"Current 30-day spending: {recent_spending}"
+                            f"Budget: {budget_amount}, Current 30-day spending: {recent_spending}"
                         ),
                         detection_date=date.today(),
                         suggested_review_action=(
@@ -620,14 +615,15 @@ def detect_budget_deviation(
 # Public API: run all detections for a transaction
 # ---------------------------------------------------------------------------
 
+
 def detect_anomalies_for_transaction(
     db: Session,
     user_id: UUID,
     transaction: Transaction,
-) -> List[Anomaly]:
+) -> list[Anomaly]:
     """Run all anomaly detection rules against a transaction and return findings."""
 
-    findings: List[Anomaly] = []
+    findings: list[Anomaly] = []
 
     # 1. Large expense
     large = detect_large_expense(db, user_id, transaction)
@@ -662,18 +658,19 @@ def detect_anomalies_for_transaction(
 # Aggregated detection: spending increase and budget deviation (user-level)
 # ---------------------------------------------------------------------------
 
+
 def get_user_anomalies(
     db: Session,
     user_id: UUID,
     *,
     include_spending_increase: bool = True,
     include_budget_deviation: bool = True,
-) -> Dict[str, List[Anomaly]]:
+) -> dict[str, list[Anomaly]]:
     """Get all user-level anomalies.
 
     Returns a dict mapping anomaly type to list of anomalies.
     """
-    results: Dict[str, List[Anomaly]] = {}
+    results: dict[str, list[Anomaly]] = {}
 
     # Spending increase
     if include_spending_increase:
@@ -694,27 +691,32 @@ def get_user_anomalies(
 # Convenience: detect all anomalies for a user (aggregated)
 # ---------------------------------------------------------------------------
 
-def detect_all_user_anomalies(db: Session, user_id: UUID) -> Dict[str, List[Anomaly]]:
+
+def detect_all_user_anomalies(db: Session, user_id: UUID) -> dict[str, list[Anomaly]]:
     """Detect all possible anomalies for a user.
 
     This is a comprehensive but potentially slow operation; use selectively.
     """
-    from app.models import Category, Budget
+    from app.models import Category
 
-    results: Dict[str, List[Anomaly]] = {}
+    results: dict[str, list[Anomaly]] = {}
 
     # Get all user transactions (non-void)
-    transactions = db.execute(
-        select(Transaction)
-        .join(Account, Transaction.account_id == Account.id)
-        .where(
-            Transaction.user_id == user_id,
-            Account.user_id == user_id,
-            Transaction.is_void.is_(False),
+    transactions = (
+        db.execute(
+            select(Transaction)
+            .join(Account, Transaction.account_id == Account.id)
+            .where(
+                Transaction.user_id == user_id,
+                Account.user_id == user_id,
+                Transaction.is_void.is_(False),
+            )
+            .order_by(Transaction.transaction_date.desc())
+            .limit(50)
         )
-        .order_by(Transaction.transaction_date.desc())
-        .limit(50)
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     # Per-transaction detections
     for tx in transactions:
@@ -765,8 +767,10 @@ def detect_all_user_anomalies(db: Session, user_id: UUID) -> Dict[str, List[Anom
         if recent_total and recent_total > ZERO:
             # Get historical average for this category
             hist = db.execute(
-                select(func.DATE_TRUNC("month", Transaction.transaction_date).label("m"),
-                       func.coalesce(func.sum(Transaction.amount), ZERO).label("total"))
+                select(
+                    func.DATE_TRUNC("month", Transaction.transaction_date).label("m"),
+                    func.coalesce(func.sum(Transaction.amount), ZERO).label("total"),
+                )
                 .join(Account, Transaction.account_id == Account.id)
                 .where(
                     Transaction.user_id == user_id,

@@ -52,26 +52,30 @@ def test_forecast_monthly_expenses_excludes_voids(db, ledger):
     # should be based on 100 only
     assert next(iter(result.values())) == Decimal("100.00")
 
+
 def test_forecast_summary_smoke(db, ledger):
-    _add_expense(db, ledger, amount='100.00', when=date(2026, 1, 10))
-    _add_expense(db, ledger, amount='200.00', when=date(2026, 2, 10))
-    result = fs.forecast_summary(db, ledger.user, months=3, currency='INR', method='moving_average')
-    assert result['insufficient_data'] is False
-    assert len(result['expenses']) == 3
+    _add_expense(db, ledger, amount="100.00", when=date(2026, 1, 10))
+    _add_expense(db, ledger, amount="200.00", when=date(2026, 2, 10))
+    result = fs.forecast_summary(db, ledger.user, months=3, currency="INR", method="moving_average")
+    assert result["insufficient_data"] is False
+    assert len(result["expenses"]) == 3
+
 
 def test_backtest_insufficient_data_and_zero_denominator(db, ledger):
     # no history
-    result = fs.backtest_expenses(db, ledger.user, currency='INR', method='moving_average', window=3)
-    assert result['insufficient_data'] is True
-    assert result['mae'] is None
-    assert result['wape'] is None
+    result = fs.backtest_expenses(
+        db, ledger.user, currency="INR", method="moving_average", window=3
+    )
+    assert result["insufficient_data"] is True
+    assert result["mae"] is None
+    assert result["wape"] is None
 
 
 def test_forecast_summary_insufficient_data(db, ledger):
-    result = fs.forecast_summary(db, ledger.user, months=3, currency='INR', method='moving_average')
-    assert result['insufficient_data'] is True
-    assert result['expenses'] == {}
-    assert result['income'] == {}
+    result = fs.forecast_summary(db, ledger.user, months=3, currency="INR", method="moving_average")
+    assert result["insufficient_data"] is True
+    assert result["expenses"] == {}
+    assert result["income"] == {}
 
 
 def test_forecast_ignores_non_expense_types(db, ledger):
@@ -80,12 +84,14 @@ def test_forecast_ignores_non_expense_types(db, ledger):
         user_id=ledger.user,
         account_id=ledger.bank,
         category_id=ledger.income,
-        transaction_type='INCOME',
-        title='salary',
-        amount=Decimal('999.00'),
+        transaction_type="INCOME",
+        title="salary",
+        amount=Decimal("999.00"),
         transaction_date=date(2026, 1, 10),
     )
     db.add(t)
     db.flush()
-    result = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency='INR', method='moving_average')
+    result = fs.forecast_monthly_expenses(
+        db, ledger.user, months=1, currency="INR", method="moving_average"
+    )
     assert result == {}

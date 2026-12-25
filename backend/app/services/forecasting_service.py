@@ -14,27 +14,23 @@ internal transfers from income/expense calculations.
 
 from __future__ import annotations
 
-from collections import deque
-from datetime import date, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Optional
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, GoalContribution, SavingsGoal, Transaction, Transfer
+from app.models import Account, Category, GoalContribution, SavingsGoal, Transaction
 from app.services.financial_calculations import (
     ZERO,
-    category_breakdown,
     current_account_balance,
-    total_balance,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _month_start(d: date) -> date:
     return date(d.year, d.month, 1)
@@ -42,6 +38,7 @@ def _month_start(d: date) -> date:
 
 def _month_end(d: date) -> date:
     from calendar import monthrange
+
     return date(d.year, d.month, monthrange(d.year, d.month)[1])
 
 
@@ -62,6 +59,7 @@ def _is_void(transaction: Transaction) -> bool:
 def _is_internal_transfer(transaction: Transaction) -> bool:
     return transaction.transaction_type in ("TRANSFER_OUT", "TRANSFER_IN")
 
+
 def _add_months(d: date, n: int) -> date:
     month = d.month - 1 + n
     year = d.year + month // 12
@@ -69,13 +67,19 @@ def _add_months(d: date, n: int) -> date:
     return date(year, month, 1)
 
 
-
 # ---------------------------------------------------------------------------
 # Moving-average / weighted-average forecasting
 # ---------------------------------------------------------------------------
 
+
 def _monthly_spending_history(
-    db: Session, user_id: UUID, *, currency: str = "INR", months: int = 24, account_id: UUID | None = None, category_id: UUID | None = None
+    db: Session,
+    user_id: UUID,
+    *,
+    currency: str = "INR",
+    months: int = 24,
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Return a dict of {date (month start): expense_total} for the last N months."""
     first = date.today().replace(day=1) - timedelta(days=365 * 2)
@@ -111,7 +115,13 @@ def _monthly_spending_history(
 
 
 def _monthly_income_history(
-    db: Session, user_id: UUID, *, currency: str = "INR", months: int = 24, account_id: UUID | None = None, category_id: UUID | None = None
+    db: Session,
+    user_id: UUID,
+    *,
+    currency: str = "INR",
+    months: int = 24,
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Return a dict of {date (month start): income_total} for the last N months."""
     first = date.today().replace(day=1) - timedelta(days=365 * 2)
@@ -155,9 +165,7 @@ def _moving_average(values: list[Decimal], window: int) -> Decimal:
     return sum(slice_vals) / window
 
 
-def _weighted_moving_average(
-    values: list[Decimal], weights: list[float]
-) -> Decimal:
+def _weighted_moving_average(values: list[Decimal], weights: list[float]) -> Decimal:
     """Weighted moving average. Weights should sum to 1 (or be normalized)."""
     if not values:
         return ZERO
@@ -184,13 +192,18 @@ def _linear_trend(values: list[Decimal]) -> Decimal:
     sum_xy = sum(i * v for i, v in enumerate(values))
     sum_x2 = sum(i * i for i in range(n))
     n_f = Decimal(str(n))
-    b = (Decimal(str(sum_xy)) - sum_y * sum_x / n_f) / (Decimal(str(sum_x2)) - sum_x * sum_x / n_f) if n_f != 0 else Decimal("0")
+    b = (
+        (Decimal(str(sum_xy)) - sum_y * sum_x / n_f) / (Decimal(str(sum_x2)) - sum_x * sum_x / n_f)
+        if n_f != 0
+        else Decimal("0")
+    )
     return b.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
 
 def forecast_monthly_expenses(
     db: Session,
@@ -209,7 +222,14 @@ def forecast_monthly_expenses(
     - 'weighted_ma': weighted MA giving more recent months higher weight
     - 'trend': linear trend extrapolation
     """
-    history = _monthly_spending_history(db, user_id, currency=currency, months=max(months + 6, 24), account_id=account_id, category_id=category_id)
+    history = _monthly_spending_history(
+        db,
+        user_id,
+        currency=currency,
+        months=max(months + 6, 24),
+        account_id=account_id,
+        category_id=category_id,
+    )
     if not history:
         return {}
 
@@ -260,7 +280,14 @@ def forecast_monthly_income(
     category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Forecast monthly income for the next N months."""
-    history = _monthly_income_history(db, user_id, currency=currency, months=max(months + 6, 24), account_id=account_id, category_id=category_id)
+    history = _monthly_income_history(
+        db,
+        user_id,
+        currency=currency,
+        months=max(months + 6, 24),
+        account_id=account_id,
+        category_id=category_id,
+    )
     if not history:
         return {}
 
@@ -344,19 +371,25 @@ def forecast_savings_goal_progress(
         return {}
 
     five_ago = date.today() - timedelta(days=180)
-    contributions = db.execute(
-        select(func.coalesce(func.sum(GoalContribution.amount), ZERO))
-        .where(
-            GoalContribution.user_id == user_id,
-            GoalContribution.goal_id == goal_id,
-            GoalContribution.contribution_date >= five_ago,
-        )
-    ).scalar() or ZERO
+    contributions = (
+        db.execute(
+            select(func.coalesce(func.sum(GoalContribution.amount), ZERO)).where(
+                GoalContribution.user_id == user_id,
+                GoalContribution.goal_id == goal_id,
+                GoalContribution.contribution_date >= five_ago,
+            )
+        ).scalar()
+        or ZERO
+    )
 
-    current = db.execute(
-        select(func.coalesce(func.sum(GoalContribution.amount), ZERO))
-        .where(GoalContribution.user_id == user_id, GoalContribution.goal_id == goal_id)
-    ).scalar() or ZERO
+    current = (
+        db.execute(
+            select(func.coalesce(func.sum(GoalContribution.amount), ZERO)).where(
+                GoalContribution.user_id == user_id, GoalContribution.goal_id == goal_id
+            )
+        ).scalar()
+        or ZERO
+    )
 
     avg_monthly = (contributions / Decimal("6")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     target = goal.target_amount
@@ -365,25 +398,42 @@ def forecast_savings_goal_progress(
 
     if avg_monthly <= ZERO:
         if goal.target_date:
-            months_remaining = max((goal.target_date.year - start.year) * 12 + goal.target_date.month - start.month, 1)
-            monthly_needed = (target / Decimal(months_remaining)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else ZERO
+            months_remaining = max(
+                (goal.target_date.year - start.year) * 12 + goal.target_date.month - start.month, 1
+            )
+            monthly_needed = (
+                (target / Decimal(months_remaining)).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                if target > ZERO
+                else ZERO
+            )
         else:
             monthly_needed = ZERO
         for i in range(1, months + 1):
             m = _add_months(start, i)
             projected = (monthly_needed * i) if monthly_needed > ZERO else current
-            result[m] = min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            result[m] = (
+                min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if target > ZERO
+                else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            )
         return result
 
     for i in range(1, months + 1):
         m = _add_months(start, i)
         projected = current + avg_monthly * i
-        result[m] = min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        result[m] = (
+            min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if target > ZERO
+            else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        )
     return result
 
 
 # Alias for import compatibility
 forecast = forecast_monthly_expenses
+
 
 def _series_stats(values: list[Decimal]) -> dict[str, Decimal]:
     if not values:
@@ -402,14 +452,32 @@ def forecast_cashflow(
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ) -> dict[date, dict[str, Decimal]]:
-    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id)
-    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id)
+    income = forecast_monthly_income(
+        db,
+        user_id,
+        months=months,
+        currency=currency,
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
+    )
+    expenses = forecast_monthly_expenses(
+        db,
+        user_id,
+        months=months,
+        currency=currency,
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
+    )
     keys = sorted(set(income.keys()) | set(expenses.keys()))
     return {
         m: {
             "income": income.get(m, ZERO),
             "expenses": expenses.get(m, ZERO),
-            "net": (income.get(m, ZERO) - expenses.get(m, ZERO)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            "net": (income.get(m, ZERO) - expenses.get(m, ZERO)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            ),
         }
         for m in keys[:months]
     }
@@ -453,82 +521,151 @@ def backtest_expenses(
     errors = [abs(a - p) for a, p in zip(actuals, preds)]
     mae = (sum(errors) / Decimal(len(errors))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     denom = sum(actuals)
-    wape = ((sum(errors) / denom) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if denom > 0 else None
-    return {"mae": str(mae), "wape": str(wape) if wape is not None else None, "samples": len(actuals), "insufficient_data": False}
+    wape = (
+        ((sum(errors) / denom) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if denom > 0
+        else None
+    )
+    return {
+        "mae": str(mae),
+        "wape": str(wape) if wape is not None else None,
+        "samples": len(actuals),
+        "insufficient_data": False,
+    }
 
 
-def forecast_budget_utilization(db: Session, user_id: UUID, *, currency: str = "INR") -> list[dict[str, object]]:
+def forecast_budget_utilization(
+    db: Session, user_id: UUID, *, currency: str = "INR"
+) -> list[dict[str, object]]:
     from app.models import Budget
+
     today = date.today()
     start = _month_start(today)
     end = _month_end(today)
-    budgets = db.scalars(select(Budget).where(Budget.user_id == user_id, Budget.is_archived.is_(False))).all()
+    budgets = db.scalars(
+        select(Budget).where(Budget.user_id == user_id, Budget.is_archived.is_(False))
+    ).all()
     out = []
     for b in budgets:
         # sum expenses for budget scope
-        q = select(func.coalesce(func.sum(Transaction.amount), ZERO)).join(Account, Transaction.account_id == Account.id).where(
-            Transaction.user_id == user_id,
-            Account.user_id == user_id,
-            Account.currency == currency,
-            Transaction.transaction_type == "EXPENSE",
-            Transaction.is_void.is_(False),
-            Transaction.transaction_date >= start,
-            Transaction.transaction_date <= end,
+        q = (
+            select(func.coalesce(func.sum(Transaction.amount), ZERO))
+            .join(Account, Transaction.account_id == Account.id)
+            .where(
+                Transaction.user_id == user_id,
+                Account.user_id == user_id,
+                Account.currency == currency,
+                Transaction.transaction_type == "EXPENSE",
+                Transaction.is_void.is_(False),
+                Transaction.transaction_date >= start,
+                Transaction.transaction_date <= end,
+            )
         )
-        if getattr(b, 'category_id', None):
+        if getattr(b, "category_id", None):
             q = q.where(Transaction.category_id == b.category_id)
         spent = db.execute(q).scalar() or ZERO
-        limit = Decimal(getattr(b, 'amount', ZERO) or ZERO)
+        limit = Decimal(getattr(b, "amount", ZERO) or ZERO)
         remaining = (limit - spent).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        pct = ((spent / limit) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if limit > 0 else None
-        out.append({
-            "budget_id": str(b.id),
-            "name": getattr(b, "name", "Budget"),
-            "currency": currency,
-            "limit": str(limit),
-            "spent_this_month": str(Decimal(spent).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-            "remaining": str(remaining),
-            "utilization_percent": str(pct) if pct is not None else None,
-            "projected_exhausted": bool(limit > 0 and spent >= limit),
-        })
+        pct = (
+            ((spent / limit) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if limit > 0
+            else None
+        )
+        out.append(
+            {
+                "budget_id": str(b.id),
+                "name": getattr(b, "name", "Budget"),
+                "currency": currency,
+                "limit": str(limit),
+                "spent_this_month": str(
+                    Decimal(spent).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                ),
+                "remaining": str(remaining),
+                "utilization_percent": str(pct) if pct is not None else None,
+                "projected_exhausted": bool(limit > 0 and spent >= limit),
+            }
+        )
     return out
 
 
-def forecast_recurring_impact(db: Session, user_id: UUID, *, currency: str = "INR") -> dict[str, object]:
+def forecast_recurring_impact(
+    db: Session, user_id: UUID, *, currency: str = "INR"
+) -> dict[str, object]:
     from app.models import RecurringTransaction
-    rows = db.scalars(select(RecurringTransaction).where(RecurringTransaction.user_id == user_id, RecurringTransaction.is_active.is_(True))).all()
+
+    rows = db.scalars(
+        select(RecurringTransaction).where(
+            RecurringTransaction.user_id == user_id, RecurringTransaction.is_active.is_(True)
+        )
+    ).all()
     income = ZERO
     expense = ZERO
     items = []
     for r in rows:
-        amt = Decimal(getattr(r, 'amount', ZERO) or ZERO)
-        ttype = getattr(r, 'transaction_type', '')
-        if ttype == 'INCOME':
+        amt = Decimal(getattr(r, "amount", ZERO) or ZERO)
+        ttype = getattr(r, "transaction_type", "")
+        if ttype == "INCOME":
             income += amt
-        elif ttype == 'EXPENSE':
+        elif ttype == "EXPENSE":
             expense += amt
-        items.append({"id": str(r.id), "title": getattr(r, 'title', ''), "type": ttype, "amount": str(amt), "frequency": getattr(r, 'frequency', None)})
-    return {"monthly_income": str(income.quantize(Decimal('0.01'))), "monthly_expense": str(expense.quantize(Decimal('0.01'))), "items": items[:10]}
+        items.append(
+            {
+                "id": str(r.id),
+                "title": getattr(r, "title", ""),
+                "type": ttype,
+                "amount": str(amt),
+                "frequency": getattr(r, "frequency", None),
+            }
+        )
+    return {
+        "monthly_income": str(income.quantize(Decimal("0.01"))),
+        "monthly_expense": str(expense.quantize(Decimal("0.01"))),
+        "items": items[:10],
+    }
 
 
-def forecast_savings_goals(db: Session, user_id: UUID, *, months: int = 6) -> list[dict[str, object]]:
-    goals = db.scalars(select(SavingsGoal).where(SavingsGoal.user_id == user_id, SavingsGoal.is_archived.is_(False))).all()
+def forecast_savings_goals(
+    db: Session, user_id: UUID, *, months: int = 6
+) -> list[dict[str, object]]:
+    goals = db.scalars(
+        select(SavingsGoal).where(
+            SavingsGoal.user_id == user_id, SavingsGoal.is_archived.is_(False)
+        )
+    ).all()
     out = []
     for g in goals:
         proj = forecast_savings_goal_progress(db, user_id, goal_id=g.id, months=months)
-        out.append({"goal_id": str(g.id), "title": g.title, "target_amount": str(g.target_amount), "currency": g.currency, "projection": {str(k): str(v) for k, v in proj.items()}})
+        out.append(
+            {
+                "goal_id": str(g.id),
+                "title": g.title,
+                "target_amount": str(g.target_amount),
+                "currency": g.currency,
+                "projection": {str(k): str(v) for k, v in proj.items()},
+            }
+        )
     return out
 
 
 def forecast_category_spending(
-    db: Session, user_id: UUID, *, months: int = 6, currency: str = "INR", method: str = "weighted_ma"
+    db: Session,
+    user_id: UUID,
+    *,
+    months: int = 6,
+    currency: str = "INR",
+    method: str = "weighted_ma",
 ) -> list[dict[str, object]]:
     # average recent monthly spend per category (last 3 complete months)
     from datetime import date as _date
+
     end = _month_start(_date.today()) - timedelta(days=1)
     start = _add_months(_month_start(end), -2)
     rows = db.execute(
-        select(Category.id, Category.name, func.coalesce(func.sum(Transaction.amount), ZERO).label("total"))
+        select(
+            Category.id,
+            Category.name,
+            func.coalesce(func.sum(Transaction.amount), ZERO).label("total"),
+        )
         .join(Account, Transaction.account_id == Account.id)
         .outerjoin(Category, Transaction.category_id == Category.id)
         .where(
@@ -545,8 +682,17 @@ def forecast_category_spending(
     ).all()
     out = []
     for cid, name, total in rows:
-        monthly_avg = (Decimal(total) / Decimal(3)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        out.append({"category_id": str(cid) if cid else None, "category_name": name or "Uncategorized", "average_monthly": str(monthly_avg), "projected_next_month": str(monthly_avg)})
+        monthly_avg = (Decimal(total) / Decimal(3)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        out.append(
+            {
+                "category_id": str(cid) if cid else None,
+                "category_name": name or "Uncategorized",
+                "average_monthly": str(monthly_avg),
+                "projected_next_month": str(monthly_avg),
+            }
+        )
     return out[:10]
 
 
@@ -560,13 +706,53 @@ def forecast_summary(
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ) -> dict[str, object]:
-    expense_hist = _monthly_spending_history(db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id)
-    income_hist = _monthly_income_history(db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id)
+    expense_hist = _monthly_spending_history(
+        db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id
+    )
+    income_hist = _monthly_income_history(
+        db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id
+    )
     min_months = 2
     insufficient = len(expense_hist) < min_months and len(income_hist) < min_months
-    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id) if len(expense_hist) >= min_months else {}
-    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id) if len(income_hist) >= min_months else {}
-    cashflow = forecast_cashflow(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id) if not insufficient else {}
+    expenses = (
+        forecast_monthly_expenses(
+            db,
+            user_id,
+            months=months,
+            currency=currency,
+            method=method,
+            account_id=account_id,
+            category_id=category_id,
+        )
+        if len(expense_hist) >= min_months
+        else {}
+    )
+    income = (
+        forecast_monthly_income(
+            db,
+            user_id,
+            months=months,
+            currency=currency,
+            method=method,
+            account_id=account_id,
+            category_id=category_id,
+        )
+        if len(income_hist) >= min_months
+        else {}
+    )
+    cashflow = (
+        forecast_cashflow(
+            db,
+            user_id,
+            months=months,
+            currency=currency,
+            method=method,
+            account_id=account_id,
+            category_id=category_id,
+        )
+        if not insufficient
+        else {}
+    )
     balances = forecast_account_balance(db, user_id, months=months, currency=currency)
     backtest = backtest_expenses(db, user_id, currency=currency, method=method)
     exp_vals = list(expenses.values())
@@ -579,14 +765,24 @@ def forecast_summary(
     }
     explanation = []
     if insufficient:
-        explanation.append("Insufficient historical data (need at least 2 months of income or expense history).")
+        explanation.append(
+            "Insufficient historical data (need at least 2 months of income or expense history)."
+        )
     else:
-        explanation.append(f"Forecast uses {method.replace('_', ' ')} over available owner-scoped history.")
-        explanation.append("Voided transactions and archived accounts are excluded; transfers are not counted as income/expense.")
+        explanation.append(
+            f"Forecast uses {method.replace('_', ' ')} over available owner-scoped history."
+        )
+        explanation.append(
+            "Voided transactions and archived accounts are excluded; transfers are not counted as income/expense."
+        )
         explanation.append("Category projections use recent 3-month average spending per category.")
         if backtest.get("samples", 0):
-            explanation.append(f"Backtest on recent months: MAE={backtest['mae']}, WAPE={backtest['wape']}% ({backtest['samples']} samples).")
-    categories = forecast_category_spending(db, user_id, months=months, currency=currency, method=method)
+            explanation.append(
+                f"Backtest on recent months: MAE={backtest['mae']}, WAPE={backtest['wape']}% ({backtest['samples']} samples)."
+            )
+    categories = forecast_category_spending(
+        db, user_id, months=months, currency=currency, method=method
+    )
     budgets = forecast_budget_utilization(db, user_id, currency=currency)
     recurring = forecast_recurring_impact(db, user_id, currency=currency)
     goals = forecast_savings_goals(db, user_id, months=months)

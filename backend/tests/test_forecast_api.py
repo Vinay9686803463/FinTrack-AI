@@ -26,12 +26,26 @@ def _seed(engine):
     with Session(engine) as db:
         user = db.query(User).filter(User.email == h.EMAIL).one()
         account = db.query(Account).filter(Account.user_id == user.id).first()
-        expense = db.query(Category).filter(Category.user_id == user.id, Category.category_type == "EXPENSE").first()
-        income = db.query(Category).filter(Category.user_id == user.id, Category.category_type == "INCOME").first()
+        expense = (
+            db.query(Category)
+            .filter(Category.user_id == user.id, Category.category_type == "EXPENSE")
+            .first()
+        )
+        income = (
+            db.query(Category)
+            .filter(Category.user_id == user.id, Category.category_type == "INCOME")
+            .first()
+        )
         if not account or not expense or not income:
             # create minimal fixtures
             if not account:
-                account = Account(user_id=user.id, name="Bank", account_type="BANK", opening_balance=Decimal("0.00"), currency="INR")
+                account = Account(
+                    user_id=user.id,
+                    name="Bank",
+                    account_type="BANK",
+                    opening_balance=Decimal("0.00"),
+                    currency="INR",
+                )
                 db.add(account)
                 db.flush()
             if not expense:
@@ -42,12 +56,46 @@ def _seed(engine):
                 income = Category(user_id=user.id, name="Salary", category_type="INCOME")
                 db.add(income)
                 db.flush()
-        db.add_all([
-            Transaction(user_id=user.id, account_id=account.id, category_id=expense.id, transaction_type="EXPENSE", title="Jan", amount=Decimal("100.00"), transaction_date=date(2026, 1, 10)),
-            Transaction(user_id=user.id, account_id=account.id, category_id=expense.id, transaction_type="EXPENSE", title="Feb", amount=Decimal("200.00"), transaction_date=date(2026, 2, 10)),
-            Transaction(user_id=user.id, account_id=account.id, category_id=income.id, transaction_type="INCOME", title="Salary", amount=Decimal("500.00"), transaction_date=date(2026, 1, 1)),
-            Transaction(user_id=user.id, account_id=account.id, category_id=income.id, transaction_type="INCOME", title="Salary2", amount=Decimal("500.00"), transaction_date=date(2026, 2, 1)),
-        ])
+        db.add_all(
+            [
+                Transaction(
+                    user_id=user.id,
+                    account_id=account.id,
+                    category_id=expense.id,
+                    transaction_type="EXPENSE",
+                    title="Jan",
+                    amount=Decimal("100.00"),
+                    transaction_date=date(2026, 1, 10),
+                ),
+                Transaction(
+                    user_id=user.id,
+                    account_id=account.id,
+                    category_id=expense.id,
+                    transaction_type="EXPENSE",
+                    title="Feb",
+                    amount=Decimal("200.00"),
+                    transaction_date=date(2026, 2, 10),
+                ),
+                Transaction(
+                    user_id=user.id,
+                    account_id=account.id,
+                    category_id=income.id,
+                    transaction_type="INCOME",
+                    title="Salary",
+                    amount=Decimal("500.00"),
+                    transaction_date=date(2026, 1, 1),
+                ),
+                Transaction(
+                    user_id=user.id,
+                    account_id=account.id,
+                    category_id=income.id,
+                    transaction_type="INCOME",
+                    title="Salary2",
+                    amount=Decimal("500.00"),
+                    transaction_date=date(2026, 2, 1),
+                ),
+            ]
+        )
         db.commit()
 
 
@@ -89,12 +137,20 @@ async def test_forecast_requires_auth_and_validates_params(app, engine):
         bad2 = await c.get("forecast/summary?months=0")
         assert bad2.status_code == 422
 
+
 async def test_savings_goal_forecast_owner_scoped(app, engine):
     h.account(engine)
     # create goal directly
     with Session(engine) as db:
         user = db.query(User).filter(User.email == h.EMAIL).one()
-        goal = SavingsGoal(user_id=user.id, title="Trip", target_amount=Decimal("1000.00"), currency="INR", target_date=date(2027, 1, 1), status="ACTIVE")
+        goal = SavingsGoal(
+            user_id=user.id,
+            title="Trip",
+            target_amount=Decimal("1000.00"),
+            currency="INR",
+            target_date=date(2027, 1, 1),
+            status="ACTIVE",
+        )
         db.add(goal)
         db.commit()
         goal_id = goal.id

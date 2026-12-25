@@ -1,20 +1,18 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.api.dependencies import DB, Verified
-from app.services import anomaly_detection as ad
-from app.services.ai_service import AIUnavailable
 from app.models import Transaction
-
+from app.services import anomaly_detection as ad
 
 router = APIRouter(prefix="/anomaly", tags=["Anomaly Detection"])
 
 
-@router.get("/transaction/{transaction_id}", response_model=Dict[str, Any])
+@router.get("/transaction/{transaction_id}", response_model=dict[str, Any])
 def anomaly_for_transaction(
     transaction_id: str,
     db: DB,
@@ -39,7 +37,7 @@ def anomaly_for_transaction(
         return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
-@router.get("/user", response_model=Dict[str, List[Dict[str, Any]]])
+@router.get("/user", response_model=dict[str, list[dict[str, Any]]])
 def user_anomalies(
     db: DB,
     user: Verified,
@@ -52,12 +50,13 @@ def user_anomalies(
     """
     try:
         results = ad.get_user_anomalies(
-            db, user.id,
+            db,
+            user.id,
             include_spending_increase=include_spending_increase,
             include_budget_deviation=include_budget_deviation,
         )
         # Convert to serializable format
-        serializable: Dict[str, List[Dict[str, Any]]] = {}
+        serializable: dict[str, list[dict[str, Any]]] = {}
         for anomaly_type, anomalies in results.items():
             serializable[anomaly_type] = [
                 {

@@ -20,7 +20,15 @@ def forecast_summary(
     account_id: UUID | None = Query(default=None),
     category_id: UUID | None = Query(default=None),
 ):
-    return fs.forecast_summary(db, user.id, months=months, currency=currency.upper(), method=method, account_id=account_id, category_id=category_id)
+    return fs.forecast_summary(
+        db,
+        user.id,
+        months=months,
+        currency=currency.upper(),
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
+    )
 
 
 @router.get("/monthly-expenses", response_model=dict)

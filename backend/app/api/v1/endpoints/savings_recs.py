@@ -1,19 +1,17 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 from app.api.dependencies import DB, Verified
 from app.services import savings_recommendations as sr
-from app.services.ai_service import AIUnavailable
-from fastapi.responses import JSONResponse
-
 
 router = APIRouter(prefix="/savings-recs", tags=["Savings Recommendations"])
 
 
-@router.get("", response_model=List[Dict[str, Any]])
+@router.get("", response_model=list[dict[str, Any]])
 def list_recommendations(
     db: DB,
     user: Verified,
@@ -33,7 +31,9 @@ def list_recommendations(
                 "id": r.id,
                 "title": r.title,
                 "explanation": r.explanation,
-                "estimated_potential_savings": str(r.estimated_potential_savings) if r.estimated_potential_savings else None,
+                "estimated_potential_savings": str(r.estimated_potential_savings)
+                if r.estimated_potential_savings
+                else None,
                 "calculation_methodology": r.calculation_methodology,
                 "assumptions": r.assumptions,
                 "priority": r.priority,
@@ -46,7 +46,7 @@ def list_recommendations(
         return JSONResponse(status_code=500, content={"detail": str(exc)})
 
 
-@router.get("/priority", response_model=List[Dict[str, Any]])
+@router.get("/priority", response_model=list[dict[str, Any]])
 def recommendations_by_priority(
     db: DB,
     user: Verified,
@@ -57,13 +57,19 @@ def recommendations_by_priority(
     try:
         all_recs = sr.generate_all_recommendations(db, user.id, currency=currency)
         priority_order = {"high": 0, "medium": 1, "low": 2}
-        filtered = [r for r in all_recs if priority_order.get(r.priority, 99) <= priority_order.get(min_priority, 99)]
+        filtered = [
+            r
+            for r in all_recs
+            if priority_order.get(r.priority, 99) <= priority_order.get(min_priority, 99)
+        ]
         return [
             {
                 "id": r.id,
                 "title": r.title,
                 "explanation": r.explanation,
-                "estimated_potential_savings": str(r.estimated_potential_savings) if r.estimated_potential_savings else None,
+                "estimated_potential_savings": str(r.estimated_potential_savings)
+                if r.estimated_potential_savings
+                else None,
                 "priority": r.priority,
                 "related_category": r.related_category,
             }

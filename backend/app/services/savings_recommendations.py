@@ -9,21 +9,21 @@ savings or automatically modify financial records.
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
 from datetime import date, timedelta
-from typing import Any, Dict, List, Optional
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, SavingsGoal, Transaction, UserSettings
-
+from app.models import Account, Category, SavingsGoal, Transaction
 
 # --- Helper functions ---
 
+
 def _monthly_spending_by_category(
     db: Session, user_id: UUID, *, currency: str = "INR", months: int = 6
-) -> Dict[str, Decimal]:
+) -> dict[str, Decimal]:
     first = date.today().replace(day=1) - timedelta(days=months * 31)
     first = date(first.year, first.month, 1)
     last = date.today().replace(day=1) - timedelta(days=1)
@@ -45,13 +45,15 @@ def _monthly_spending_by_category(
         .group_by(Category.name)
         .all(),
     )
-    result: Dict[str, Decimal] = {}
+    result: dict[str, Decimal] = {}
     for name, total in rows:
         result[name] = total if total else ZERO
     return result
 
 
-def _monthly_income(db: Session, user_id: UUID, *, currency: str = "INR", months: int = 6) -> Decimal:
+def _monthly_income(
+    db: Session, user_id: UUID, *, currency: str = "INR", months: int = 6
+) -> Decimal:
     first = date.today().replace(day=1) - timedelta(days=months * 31)
     first = date(first.year, first.month, 1)
     last = date.today().replace(day=1) - timedelta(days=1)
@@ -76,7 +78,7 @@ def _monthly_income(db: Session, user_id: UUID, *, currency: str = "INR", months
 
 def _recurring_expenses(
     db: Session, user_id: UUID, *, currency: str = "INR", months: int = 6
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     first = date.today() - timedelta(days=months * 31)
     first = date(first.year, first.month, 1)
 
@@ -126,17 +128,24 @@ def _recurring_expenses(
 
 # --- Recommendation generators ---
 
-def recommend_subscription_savings(db: Session, user_id: UUID, *, currency: str = "INR") -> List[Dict[str, Any]]:
-    recs: List[Dict[str, Any]] = []
-    import re
+
+def recommend_subscription_savings(
+    db: Session, user_id: UUID, *, currency: str = "INR"
+) -> list[dict[str, Any]]:
+    recs: list[dict[str, Any]] = []
+
     recurring = _recurring_expenses(db, user_id, currency=currency)
 
     for item in recurring:
         period = item["estimated_period_months"]
         if period <= 0 or period > 12:
             continue
-        annual_spend = (Decimal("12") / period) * item["total_amount"] / max(item["transaction_count"], 1)
-        potential_savings = (annual_spend * Decimal("0.25")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        annual_spend = (
+            (Decimal("12") / period) * item["total_amount"] / max(item["transaction_count"], 1)
+        )
+        potential_savings = (annual_spend * Decimal("0.25")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         if potential_savings > ZERO:
             recs.append(
                 {
@@ -147,7 +156,7 @@ def recommend_subscription_savings(db: Session, user_id: UUID, *, currency: str 
                         "transaction_count": item["transaction_count"],
                         "span_days": item["span_days"],
                         "estimated_period_months": item["estimated_period_months"],
-                        "annual_projected_spend": float(annual_spend.quantize(Decimal('0.01'))),
+                        "annual_projected_spend": float(annual_spend.quantize(Decimal("0.01"))),
                     },
                     "estimated_potential_savings": float(potential_savings),
                     "calculation_methodology": "Based on recurring transaction pattern analysis. Assumes 25% potential savings from cancellation, conservative estimate for one-time subscription review.",
@@ -162,12 +171,20 @@ def recommend_subscription_savings(db: Session, user_id: UUID, *, currency: str 
     return recs
 
 
-def recommend_budget_adjustment(db: Session, user_id: UUID, *, currency: str = "INR") -> List[Dict[str, Any]]:
-    recs: List[Dict[str, Any]] = []
+def recommend_budget_adjustment(
+    db: Session, user_id: UUID, *, currency: str = "INR"
+) -> list[dict[str, Any]]:
+    recs: list[dict[str, Any]] = []
     from app.models import Budget
 
-    budgets = db.execute(select(Budget).where(Budget.user_id == user_id, Budget.is_active.is_(True))).scalars().all()
-    spending_by_cat: Dict[str, Decimal] = _monthly_spending_by_category(db, user_id, currency=currency, months=6)
+    budgets = (
+        db.execute(select(Budget).where(Budget.user_id == user_id, Budget.is_active.is_(True)))
+        .scalars()
+        .all()
+    )
+    spending_by_cat: dict[str, Decimal] = _monthly_spending_by_category(
+        db, user_id, currency=currency, months=6
+    )
 
     for budget in budgets:
         cat_name = budget.category.name if budget.category else "—"
@@ -178,7 +195,9 @@ def recommend_budget_adjustment(db: Session, user_id: UUID, *, currency: str = "
             pct = (spent / allocated) * 100
             if 80 <= pct <= 100:
                 overage = spent - allocated
-                potential_savings = (overage * Decimal("0.10")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                potential_savings = (overage * Decimal("0.10")).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
                 recs.append(
                     {
                         "id": f"budget_adjust_{budget.id}",
@@ -189,7 +208,9 @@ def recommend_budget_adjustment(db: Session, user_id: UUID, *, currency: str = "
                             "allocated_budget": float(allocated),
                             "percentage_used": float(pct),
                         },
-                        "estimated_potential_savings": float(potential_savings) if pct > 95 else 0.0,
+                        "estimated_potential_savings": float(potential_savings)
+                        if pct > 95
+                        else 0.0,
                         "calculation_methodology": "Based on budget vs. actual spending analysis. If spending exceeds budget, review and adjust allocation. If at 80-100%, consider reallocating from other categories.",
                         "assumptions": "Current 6-month spending trend continues. One-time overages may not reflect sustained pattern. Budget adjustments should be reviewed periodically.",
                         "priority": "high" if pct > 95 else "medium",
@@ -223,28 +244,50 @@ def recommend_budget_adjustment(db: Session, user_id: UUID, *, currency: str = "
     return recs
 
 
-def recommend_savings_goal_related(db: Session, user_id: UUID, *, currency: str = "INR") -> List[Dict[str, Any]]:
-    recs: List[Dict[str, Any]] = []
-    from app.models import SavingsGoal
+def recommend_savings_goal_related(
+    db: Session, user_id: UUID, *, currency: str = "INR"
+) -> list[dict[str, Any]]:
+    recs: list[dict[str, Any]] = []
 
-    goals = db.execute(select(SavingsGoal).where(SavingsGoal.user_id == user_id, SavingsGoal.is_active.is_(True))).scalars().all()
+    goals = (
+        db.execute(
+            select(SavingsGoal).where(
+                SavingsGoal.user_id == user_id, SavingsGoal.is_active.is_(True)
+            )
+        )
+        .scalars()
+        .all()
+    )
 
     for goal in goals:
-        current_saved = db.execute(
-            select(func.coalesce(func.sum(GoalContribution.amount), ZERO))
-            .where(GoalContribution.user_id == user_id, GoalContribution.goal_id == goal.id)
-        ).scalar() or ZERO
+        current_saved = (
+            db.execute(
+                select(func.coalesce(func.sum(GoalContribution.amount), ZERO)).where(
+                    GoalContribution.user_id == user_id, GoalContribution.goal_id == goal.id
+                )
+            ).scalar()
+            or ZERO
+        )
 
         target = goal.target_amount
         progress = (current_saved / target * 100) if target > 0 else ZERO
-        months_remaining = max((goal.target_date.year - date.today().year) * 12 + goal.target_date.month - date.today().month, 1)
+        months_remaining = max(
+            (goal.target_date.year - date.today().year) * 12
+            + goal.target_date.month
+            - date.today().month,
+            1,
+        )
 
         if progress > 0 and progress < 50:
             needed = (target - current_saved) / max(months_remaining, 1)
-            monthly_contrib = db.execute(
-                select(func.coalesce(func.sum(GoalContribution.amount), ZERO))
-                .where(GoalContribution.user_id == user_id, GoalContribution.goal_id == goal.id)
-            ).scalar() or ZERO
+            monthly_contrib = (
+                db.execute(
+                    select(func.coalesce(func.sum(GoalContribution.amount), ZERO)).where(
+                        GoalContribution.user_id == user_id, GoalContribution.goal_id == goal.id
+                    )
+                ).scalar()
+                or ZERO
+            )
 
             recs.append(
                 {
@@ -256,12 +299,15 @@ def recommend_savings_goal_related(db: Session, user_id: UUID, *, currency: str 
                         "target": float(target),
                         "progress_percent": float(progress),
                         "months_remaining": months_remaining,
-                        "current_monthly_contrib": float(monthly_contrib) if monthly_contrib else 0.0,
+                        "current_monthly_contrib": float(monthly_contrib)
+                        if monthly_contrib
+                        else 0.0,
                         "needed_monthly_contrib": float(needed),
                     },
                     "estimated_potential_savings": (
-                        (target - current_saved - monthly_contrib * months_remaining)
-                        .quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                        (target - current_saved - monthly_contrib * months_remaining).quantize(
+                            Decimal("0.01"), rounding=ROUND_HALF_UP
+                        )
                         if target > current_saved + monthly_contrib * months_remaining
                         else 0.0
                     ),
@@ -277,15 +323,37 @@ def recommend_savings_goal_related(db: Session, user_id: UUID, *, currency: str 
     return recs
 
 
-def recommend_discretionary_cutting(db: Session, user_id: UUID, *, currency: str = "INR") -> List[Dict[str, Any]]:
-    recs: List[Dict[str, Any]] = []
-    from calendar import monthrange
+def recommend_discretionary_cutting(
+    db: Session, user_id: UUID, *, currency: str = "INR"
+) -> list[dict[str, Any]]:
+    recs: list[dict[str, Any]] = []
 
-    spending_by_cat: Dict[str, Decimal] = _monthly_spending_by_category(db, user_id, currency=currency, months=6)
+    spending_by_cat: dict[str, Decimal] = _monthly_spending_by_category(
+        db, user_id, currency=currency, months=6
+    )
 
-    essential_keywords = {"grocery", "house", "rent", "utilities", "power", "water", "internet", "transport", "bus", "uber", "ola", "fuel", "train", "metro", "entertainment", "gym", "movie", "cinema"}
+    essential_keywords = {
+        "grocery",
+        "house",
+        "rent",
+        "utilities",
+        "power",
+        "water",
+        "internet",
+        "transport",
+        "bus",
+        "uber",
+        "ola",
+        "fuel",
+        "train",
+        "metro",
+        "entertainment",
+        "gym",
+        "movie",
+        "cinema",
+    }
 
-    discretionary_cats: List[tuple[str, Decimal]] = []
+    discretionary_cats: list[tuple[str, Decimal]] = []
     for cat_name, spent in spending_by_cat.items():
         lowered = cat_name.lower()
         if not any(kw in lowered for kw in essential_keywords):
@@ -319,8 +387,10 @@ def recommend_discretionary_cutting(db: Session, user_id: UUID, *, currency: str
     return recs
 
 
-def generate_all_recommendations(db: Session, user_id: UUID, *, currency: str = "INR") -> List[Dict[str, Any]]:
-    all_recs: List[Dict[str, Any]] = []
+def generate_all_recommendations(
+    db: Session, user_id: UUID, *, currency: str = "INR"
+) -> list[dict[str, Any]]:
+    all_recs: list[dict[str, Any]] = []
 
     subs = recommend_subscription_savings(db, user_id, currency=currency)
     all_recs.extend(subs)
@@ -336,7 +406,12 @@ def generate_all_recommendations(db: Session, user_id: UUID, *, currency: str = 
 
     # Sort by priority (high > medium > low) then by estimated savings (highest first)
     priority_order = {"high": 0, "medium": 1, "low": 2}
-    all_recs.sort(key=lambda r: (priority_order.get(r.get("priority", "low"), 99), -(r.get("estimated_potential_savings") or 0)))
+    all_recs.sort(
+        key=lambda r: (
+            priority_order.get(r.get("priority", "low"), 99),
+            -(r.get("estimated_potential_savings") or 0),
+        )
+    )
 
     return all_recs
 

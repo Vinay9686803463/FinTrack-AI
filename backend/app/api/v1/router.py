@@ -12,8 +12,6 @@ from app.api.v1.endpoints import (
     categorization,
     finance,
     forecast,
-    anomaly,
-    savings_recs,
     goals,
     health,
     notifications,

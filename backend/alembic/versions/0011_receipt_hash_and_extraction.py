@@ -1,7 +1,7 @@
 """Add receipt file hash for duplicate detection."""
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 
 revision = "0011_receipt_hash_and_extraction"
 down_revision = "0010_ai_merchant_preferences"
