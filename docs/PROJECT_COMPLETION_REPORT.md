@@ -217,8 +217,8 @@ Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CS
 - `test_concurrent_receipt_confirmation_different_idempotency_keys_pg`: same receipt confirmed concurrently with different idempotency keys => still 1 tx, 1 balance change, receipt linked once (no multi-transaction creation).
 - Verification: `pytest tests/test_receipt_concurrency.py -q` **3 passed**. Full receipt backend suite: **26 passed**.
 
-## Batch 2 standalone workflow (blocked e2e)
-- Frontend standalone route/page added: `/receipts` (`frontend/src/pages/transactions/ReceiptsPage.jsx`, route in `AppRoutes.jsx`, nav in `WorkspaceLayout.jsx`). `Receipts.jsx` supports standalone mode (all receipts, standalone upload, review/confirm).
-- Lint PASS, frontend tests 54 PASS.
-- `e2e/receipts-standalone.spec.js` created but browser harness shows "Page not found" for `/receipts` despite source/route present; likely stale frontend dev server/HMR in harness session. Attached `e2e/receipts.spec.js` still passes (1 passed).
-- Next: restart harness cleanly / confirm Vite picks up route, then rerun standalone e2e.
+## Batch 2 standalone workflow (resolved)
+- Root cause: `/receipts` was added to the workspace `<Route>` tree but missing from the `workspace` path allowlist in `frontend/src/routes/AppRoutes.jsx`; AppRoutes fell back to non-workspace router and rendered NotFound.
+- Fix: added `/receipts` to workspace allowlist + title map in `AppRoutes.jsx`. Also fixed standalone e2e heading strictness (h1 vs h3).
+- `frontend/e2e/receipts-standalone.spec.js`: **1 passed** (3 consecutive runs). Covers standalone upload (real PNG) -> extract (mock) -> review/edit -> save review without tx -> explicit confirm -> tx created/disabled -> linked tx visible -> reload persists linked state.
+- `frontend/e2e/receipts.spec.js` (attached workflow): **1 passed**.
