@@ -269,3 +269,118 @@ def test_confirm_rejects_wrong_currency_and_inactive_category(tmp_path, db, ledg
                 currency="USD",
             ),
         )
+
+
+def test_confirm_rejects_other_user_account_and_rollback_on_insufficient_funds(
+    tmp_path, db, ledger
+):
+    import pytest
+
+    from app.core.security import hasher
+    from app.models import Account, User
+    from app.repositories.finance_repository import FinanceError, NotFound
+    from app.services.financial_calculations import available_funds
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
+    category = Category(user_id=ledger.user, name="FoodX", category_type="EXPENSE")
+    db.add(category)
+    other = User(
+        full_name="Other",
+        email="other3@example.com",
+        password_hash=hasher.hash("Str0ng!Pass99"),
+        is_verified=True,
+    )
+    db.add(other)
+    db.flush()
+    other_account = Account(
+        user_id=other.id,
+        name="OtherAcc",
+        account_type="BANK",
+        opening_balance=Decimal("100.00"),
+        currency="INR",
+    )
+    db.add(other_account)
+    db.flush()
+
+    with pytest.raises(NotFound):
+        receipt_service.confirm_receipt_transaction(
+            db,
+            actor,
+            receipt.id,
+            ReceiptConfirmRequest(
+                account_id=other_account.id,
+                category_id=category.id,
+                title="x",
+                amount=Decimal("1.00"),
+                transaction_date=__import__("datetime").date(2026, 1, 1),
+                currency="INR",
+            ),
+        )
+
+    own = db.get(Account, ledger.bank)
+    before = available_funds(db, own)
+    with pytest.raises(FinanceError):
+        receipt_service.confirm_receipt_transaction(
+            db,
+            actor,
+            receipt.id,
+            ReceiptConfirmRequest(
+                account_id=own.id,
+                category_id=category.id,
+                title="Too much",
+                amount=Decimal("999999.00"),
+                transaction_date=__import__("datetime").date(2026, 1, 1),
+                currency="INR",
+            ),
+        )
+    db.refresh(receipt)
+    after = available_funds(db, own)
+    assert receipt.transaction_id is None
+    assert after == before
+
+
+def test_extract_non_mock_requires_consent(tmp_path, db, ledger):
+    import pytest
+
+    from app.services.ai_service import AIService, AIUnavailable
+
+    class FakeProvider:
+        name = "gemini"
+        model = "fake"
+
+        def extract(self, *, content_type, data, filename):
+            raise AssertionError("should not be called without consent")
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
+    from app.core.config import Settings
+
+    ai = AIService(settings=Settings(_env_file=None, gemini_api_key="x"))
+    with pytest.raises(AIUnavailable):
+        receipt_service.extract_receipt(
+            db,
+            actor=actor,
+            receipt_id=receipt.id,
+            storage=storage,
+            provider=FakeProvider(),
+            ai=ai,
+        )
