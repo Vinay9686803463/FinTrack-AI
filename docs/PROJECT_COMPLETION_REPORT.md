@@ -254,3 +254,15 @@ Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CS
 
 ## Constraints preserved
 - No live Gemini/paid API calls, no DB reset, no secret/credential/OAuth changes, no public receipt storage, no unauthorized production deployment, no weakened tests, no force-push. Auto-sync remains paused.
+
+## Batch 4 progress (this session - partial, NOT complete)
+- **Step 8E (forecasting) - partial real fixes only:**
+  - Fixed real import/syntax/runtime bugs in existing code:
+    - `backend/app/api/v1/endpoints/forecast.py`: added missing `UUID`/`Request` imports.
+    - `backend/app/services/forecasting_service.py`: added missing `UUID`/`Account` imports; added `_add_months()` and fixed month-increment loop bug (was returning same month repeatedly); fixed broken `.all()` query chaining; fixed syntax error in account-balance block; fixed PostgreSQL `date_trunc` GROUP BY usage in monthly expense/income history queries.
+  - Added `backend/tests/test_forecasting_service.py` (**2 passed**) covering requested-month count/order and void exclusion.
+  - **Still incomplete for 8E:** full endpoint contract hardening (currently catches broad exceptions as AIUnavailable), backtesting/MAE-WAPE, category/budget/cashflow/recurring integration verification, savings-goal forecast verification, frontend dashboard/charts/filters/states, browser tests, docs, and full service audit (remaining logic issues likely).
+- **8F, 8G, 8H, 8I, 8J, Step 9, Step 10, Batch 5:** not started/completed.
+
+## Exact next unfinished requirement
+- Continue Step 8E: audit/fix `forecasting_service.py` remaining logic (account balance/savings goal/cashflow/category/budget/recurring methods), harden `forecast.py` responses/errors, add service+API tests (insufficient data, methods, currency/void/transfer exclusion, backtesting), then build/verify frontend Forecast dashboard + route/nav + states/charts/tables/tests/docs. Then proceed 8F→8G→8H→8I→8J→Step 9→Step 10→Batch 5.

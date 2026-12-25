@@ -18,11 +18,12 @@ from collections import deque
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
+from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Category, SavingsGoal, Transaction, Transfer
+from app.models import Account, Category, SavingsGoal, Transaction, Transfer
 from app.services.financial_calculations import (
     ZERO,
     category_breakdown,
@@ -61,6 +62,13 @@ def _is_void(transaction: Transaction) -> bool:
 def _is_internal_transfer(transaction: Transaction) -> bool:
     return transaction.transaction_type in ("TRANSFER_OUT", "TRANSFER_IN")
 
+def _add_months(d: date, n: int) -> date:
+    month = d.month - 1 + n
+    year = d.year + month // 12
+    month = month % 12 + 1
+    return date(year, month, 1)
+
+
 
 # ---------------------------------------------------------------------------
 # Moving-average / weighted-average forecasting
@@ -75,9 +83,10 @@ def _monthly_spending_history(
     last = date.today().replace(day=1) - timedelta(days=1)
     last = date(last.year, last.month, 1)
 
+    month = func.date_trunc("month", Transaction.transaction_date)
     rows = db.execute(
         select(
-            func.DATE_TRUNC("month", Transaction.transaction_date).label("m"),
+            month.label("m"),
             func.coalesce(func.sum(Transaction.amount), ZERO).label("total"),
         )
         .join(Account, Transaction.account_id == Account.id)
@@ -90,10 +99,9 @@ def _monthly_spending_history(
             Transaction.transaction_date <= last,
             Transaction.is_void.is_(False),
         )
-        .group_by(func.DATE_TRUNC("month", Transaction.transaction_date))
-        .order_by(func.DATE_TRUNC("month", Transaction.transaction_date))
-        .all(),
-    )
+        .group_by(month)
+        .order_by(month)
+    ).all()
     history: dict[date, Decimal] = {}
     for row in rows:
         history[row.m] = row.total
@@ -109,9 +117,10 @@ def _monthly_income_history(
     last = date.today().replace(day=1) - timedelta(days=1)
     last = date(last.year, last.month, 1)
 
+    month = func.date_trunc("month", Transaction.transaction_date)
     rows = db.execute(
         select(
-            func.DATE_TRUNC("month", Transaction.transaction_date).label("m"),
+            month.label("m"),
             func.coalesce(func.sum(Transaction.amount), ZERO).label("total"),
         )
         .join(Account, Transaction.account_id == Account.id)
@@ -124,10 +133,9 @@ def _monthly_income_history(
             Transaction.transaction_date <= last,
             Transaction.is_void.is_(False),
         )
-        .group_by(func.DATE_TRUNC("month", Transaction.transaction_date))
-        .order_by(func.DATE_TRUNC("month", Transaction.transaction_date))
-        .all(),
-    )
+        .group_by(month)
+        .order_by(month)
+    ).all()
     history: dict[date, Decimal] = {}
     for row in rows:
         history[row.m] = row.total
@@ -209,12 +217,7 @@ def forecast_monthly_expenses(
     if method == "moving_average":
         ma = _moving_average(values, window=min(6, len(values)))
         for i in range(1, months + 1):
-            m = last_date
-            # move to next month
-            if m.month == 12:
-                m = date(m.year + 1, 1, 1)
-            else:
-                m = date(m.year, m.month + 1, 1)
+            m = _add_months(last_date, i)
             result[m] = ma.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     elif method == "weighted_ma":
@@ -225,25 +228,15 @@ def forecast_monthly_expenses(
         weights = [w / weight_total for w in weights]
         wa = _weighted_moving_average(values[-n:], weights) if values else ZERO
         for i in range(1, months + 1):
-            m = last_date
-            if m.month == 12:
-                m = date(m.year + 1, 1, 1)
-            else:
-                m = date(m.year, m.month + 1, 1)
+            m = _add_months(last_date, i)
             result[m] = wa.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     elif method == "trend":
         trend = _linear_trend(values)
         for i in range(1, months + 1):
-            m = last_date
-            if m.month == 12:
-                m = date(m.year + 1, 1, 1)
-            else:
-                m = date(m.year, m.month + 1, 1)
-            # extrapolate: last_value + trend * i
+            m = _add_months(last_date, i)
             last_val = values[-1]
             predicted = last_val + trend * Decimal(str(i))
-            # ensure non-negative
             predicted = max(predicted, ZERO)
             result[m] = predicted.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -271,12 +264,8 @@ def forecast_monthly_income(
     if method == "moving_average":
         ma = _moving_average(values, window=min(6, len(values)))
         for i in range(1, months + 1):
-            m = last_date
-            if m.month == 12:
-                m = date(m.year + 1, 1, 1)
-            else:
-                m = date(m.year, m.month + 1, 1)
-            result[m] = ma.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            m = _add_months(last_date, i)
+            result[m] = wa.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     elif method == "weighted_ma":
         n = min(len(values), 6)
@@ -285,21 +274,13 @@ def forecast_monthly_income(
         weights = [w / weight_total for w in weights]
         wa = _weighted_moving_average(values[-n:], weights) if values else ZERO
         for i in range(1, months + 1):
-            m = last_date
-            if m.month == 12:
-                m = date(m.year + 1, 1, 1)
-            else:
-                m = date(m.year, m.month + 1, 1)
+            m = _add_months(last_date, i)
             result[m] = wa.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     elif method == "trend":
         trend = _linear_trend(values)
         for i in range(1, months + 1):
-            m = last_date
-            if m.month == 12:
-                m = date(m.year + 1, 1, 1)
-            else:
-                m = date(m.year, m.month + 1, 1)
+            m = _add_months(last_date, i)
             last_val = values[-1]
             predicted = last_val + trend * Decimal(str(i))
             predicted = max(predicted, ZERO)
@@ -343,7 +324,6 @@ def forecast_account_balance(
     current_bal = current_account_balance(db, user_id, None)  # will be replaced per account
 
     # Per-account simple projection
-    from app.models import Account
     accounts = db.scalars(select(Account).where(Account.user_id == user_id, Account.currency == currency)).all()
 
     for account in accounts:
@@ -387,8 +367,8 @@ def forecast_savings_goal_progress(
             GoalContribution.goal_id == goal_id,
             GoalContribution.created_at >= five_ago,
         )
-        .all(),
-    )
+
+    ).all()
 
     # Simple: project based on average monthly contribution
     contributions = [row[0] for row in rows if row[0] is not None]

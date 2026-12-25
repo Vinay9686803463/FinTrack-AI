@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from decimal import Decimal
-from typing import Any
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query, Request
 
 from app.api.dependencies import DB, Verified
 from app.services import forecasting_service as fs
 from app.services.ai_service import AIUnavailable
-
 
 router = APIRouter(prefix="/forecast", tags=["Forecasting"])
 
