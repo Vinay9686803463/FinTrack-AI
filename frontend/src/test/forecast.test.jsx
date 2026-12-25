@@ -135,3 +135,12 @@ describe('Forecast', () => {
     })
   })
 })
+
+  it('renders filter controls for currency months method account category', async () => {
+    render(<Forecast />)
+    expect(await screen.findByLabelText('Currency')).toBeInTheDocument()
+    expect(screen.getByLabelText('Months')).toBeInTheDocument()
+    expect(screen.getByLabelText('Method')).toBeInTheDocument()
+    expect(screen.getByLabelText('Account')).toBeInTheDocument()
+    expect(screen.getByLabelText('Category')).toBeInTheDocument()
+  })

@@ -332,3 +332,25 @@ async def test_forecast_api_account_and_category_filters(app, engine):
         bt = await c.get(f"forecast/backtest?currency=INR&account_id={acc_id}&category_id={cat_id}")
         assert bt.status_code == 200
         assert bt.json()["insufficient_data"] is True
+
+async def test_forecast_cross_owner_category_id_does_not_leak(app, engine):
+    h.account(engine)
+    _seed(engine)
+    with Session(engine) as db:
+        from app.core.security import hasher
+        user = db.query(User).filter(User.email == h.EMAIL).one()
+        other = User(email='other3@example.com', password_hash=hasher.hash(h.PASSWORD), full_name='Other3', is_active=True, is_verified=True)
+        db.add(other); db.flush()
+        other_acc = Account(user_id=other.id, name='OA', account_type='BANK', opening_balance=Decimal('0.00'), currency='INR')
+        other_cat = Category(user_id=other.id, name='OC', category_type='EXPENSE')
+        db.add_all([other_acc, other_cat]); db.flush()
+        db.add(Transaction(user_id=other.id, account_id=other_acc.id, category_id=other_cat.id, transaction_type='EXPENSE', title='x', amount=Decimal('999.00'), transaction_date=date(2026, 1, 10)))
+        db.commit()
+        other_category_id = other_cat.id
+    async with h.client(app) as c:
+        await h.login(c)
+        r = await c.get(f'forecast/summary?months=3&currency=INR&category_id={other_category_id}')
+        assert r.status_code == 200
+        body = r.json()
+        assert body['expenses'] == {}
+        assert body['insufficient_data'] is True
