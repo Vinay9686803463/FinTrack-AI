@@ -133,10 +133,18 @@ export default function Forecast() {
         <h2 className="panel-title">Budget utilization projections</h2>
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th>Budget</th><th>Limit</th><th>Spent this month</th><th>Remaining</th><th>Utilization %</th></tr></thead>
+            <thead><tr><th>Budget</th><th>Limit</th><th>Spent this month</th><th>Remaining</th><th>Utilization %</th><th>Projected month-end</th><th>Status</th></tr></thead>
             <tbody>
               {q.data.budget_projections.map((b) => (
-                <tr key={b.budget_id}><td>{b.name}</td><td><Money value={b.limit} /></td><td><Money value={b.spent_this_month} /></td><td><Money value={b.remaining} /></td><td>{b.utilization_percent ?? 'n/a'}</td></tr>
+                <tr key={b.budget_id}>
+                  <td>{b.name}</td>
+                  <td><Money value={b.limit} /></td>
+                  <td><Money value={b.spent_this_month} /></td>
+                  <td><Money value={b.remaining} /></td>
+                  <td>{b.utilization_percent ?? 'n/a'}</td>
+                  <td><Money value={b.projected_month_end} /></td>
+                  <td>{b.projected_exhausted ? 'At/over limit' : 'On track'}</td>
+                </tr>
               ))}
             </tbody>
           </table>
@@ -146,15 +154,45 @@ export default function Forecast() {
       {q.data.recurring_impact && <div className="panel stack">
         <h2 className="panel-title">Recurring impact</h2>
         <p className="muted">Projected recurring income: <Money value={q.data.recurring_impact.monthly_income} /> · Projected recurring expense: <Money value={q.data.recurring_impact.monthly_expense} /></p>
+        {Array.isArray(q.data.recurring_impact.items) && q.data.recurring_impact.items.length > 0 && <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Item</th><th>Type</th><th>Amount</th><th>Frequency</th><th>Monthly equivalent</th></tr></thead>
+            <tbody>
+              {q.data.recurring_impact.items.map((item) => (
+                <tr key={item.id}>
+                  <td>{item.title}</td>
+                  <td>{item.type}</td>
+                  <td><Money value={item.amount} /></td>
+                  <td>{item.frequency}{item.interval_count > 1 ? ` (every ${item.interval_count})` : ''}</td>
+                  <td><Money value={item.monthly_amount} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>}
       </div>}
 
       {Array.isArray(q.data.savings_goal_projections) && q.data.savings_goal_projections.length > 0 && <div className="panel stack">
         <h2 className="panel-title">Savings goal projections</h2>
-        {q.data.savings_goal_projections.map((g) => (
-          <div key={g.goal_id} className="stack">
-            <strong>{g.title}</strong> <span className="muted">(target {g.target_amount} {g.currency})</span>
-          </div>
-        ))}
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Goal</th><th>Target</th><th>Currency</th><th>Projected first month</th><th>Projected final month</th></tr></thead>
+            <tbody>
+              {q.data.savings_goal_projections.map((g) => {
+                const entries = Object.entries(g.projection || {}).sort(([a], [b]) => a.localeCompare(b))
+                return (
+                  <tr key={g.goal_id}>
+                    <td>{g.title}</td>
+                    <td><Money value={g.target_amount} /></td>
+                    <td>{g.currency}</td>
+                    <td>{entries.length ? <Money value={entries[0][1]} /> : 'n/a'}</td>
+                    <td>{entries.length ? <Money value={entries[entries.length - 1][1]} /> : 'n/a'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>}
     </>}
   </div>
