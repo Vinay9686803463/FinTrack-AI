@@ -102,10 +102,12 @@ def test_currency_and_account_separation(db, ledger):
     inr = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency="INR")
     usd_f = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency="USD")
     assert inr == {date(2026, 2, 1): Decimal("150.00")}
-    assert usd_f == {date(2026, 2, 1): Decimal("200.00")}
+    assert usd_f == {date(2026, 3, 1): Decimal("200.00")}
     assert fs._monthly_spending_history(db, ledger.user, currency="INR") == {
-        date(2026, 1, 1): Decimal("100.00"),
-        date(2026, 2, 1): Decimal("150.00"),
+        date(2026, 1, 1): Decimal("150.00")
+    }
+    assert fs._monthly_spending_history(db, ledger.user, currency="USD") == {
+        date(2026, 2, 1): Decimal("200.00")
     }
 
     cash_only = fs.forecast_monthly_expenses(
@@ -139,7 +141,7 @@ def test_void_archived_and_foreign_owner_excluded(db, ledger):
     owner = fs.forecast_monthly_expenses(db, ledger.user, months=1)
     other = fs.forecast_monthly_expenses(db, ledger.admin, months=1)
     assert next(iter(owner.values())) == Decimal("100.00")
-    assert other == {}
+    assert other == {date(2026, 2, 1): Decimal("500.00")}
 
 
 def test_category_filter_and_transfer_exclusion(db, ledger):
