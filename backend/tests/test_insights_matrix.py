@@ -299,11 +299,25 @@ def _api_seed(engine):
     with Session(engine) as db, db.begin():
         user = h.get_user(db)
         account = db.query(Account).filter(Account.user_id == user.id).first()
+        if not account:
+            account = Account(
+                user_id=user.id,
+                name="Bank",
+                account_type="BANK",
+                opening_balance=Decimal("0.00"),
+                currency="INR",
+            )
+            db.add(account)
+            db.flush()
         expense = (
             db.query(Category)
             .filter(Category.user_id == user.id, Category.category_type == "EXPENSE")
             .first()
         )
+        if not expense:
+            expense = Category(user_id=user.id, name="Food", category_type="EXPENSE")
+            db.add(expense)
+            db.flush()
         for month in range(6, 0, -1):
             db.add(
                 Transaction(
@@ -361,13 +375,15 @@ async def test_insight_api_routes(app, engine, path, expected_status):
     _api_seed(engine)
     async with h.client(app) as c:
         await h.login(c)
-        response = (
-            await c.get(path)
-            if path.startswith("anomaly/user")
-            or path.startswith("savings-recs")
+        is_get = (
+            path.startswith("anomaly/user")
             or path.startswith("anomaly/history")
-            else await c.post(path)
+            or path.startswith("savings-recs/history")
+            or path == "savings-recs"
+            or path.startswith("savings-recs?")
+            or path.startswith("savings-recs/priority")
         )
+        response = await c.get(path) if is_get else await c.post(path)
         assert response.status_code == expected_status, response.text
 
 
