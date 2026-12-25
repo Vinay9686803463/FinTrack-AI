@@ -506,6 +506,7 @@ def test_extract_provider_unavailable_sets_failed_and_can_retry(tmp_path, db, le
 
 def test_confirm_rejects_invalid_amount_and_category_type(tmp_path, db, ledger):
     import pytest
+    from pydantic import ValidationError
 
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
@@ -523,7 +524,7 @@ def test_confirm_rejects_invalid_amount_and_category_type(tmp_path, db, ledger):
     db.add(income_cat)
     db.flush()
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         ReceiptConfirmRequest(
             account_id=account.id,
             category_id=income_cat.id,
