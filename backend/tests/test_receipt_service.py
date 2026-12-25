@@ -160,6 +160,7 @@ def test_upload_rejects_invalid_and_oversized(tmp_path, db, ledger):
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
     import pytest
+
     from app.repositories.finance_repository import FinanceError
 
     with pytest.raises(FinanceError):
@@ -169,8 +170,8 @@ def test_upload_rejects_invalid_and_oversized(tmp_path, db, ledger):
 
 
 def test_read_receipt_cross_user_denied(tmp_path, db, ledger):
-    from app.models import User
     from app.core.security import hasher
+    from app.models import User
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
     data = _png_bytes()
@@ -178,14 +179,16 @@ def test_read_receipt_cross_user_denied(tmp_path, db, ledger):
     other = User(full_name="Other", email="other@example.com", password_hash=hasher.hash("Str0ng!Pass99"), is_verified=True)
     db.add(other); db.flush()
     import pytest
+
     from app.repositories.finance_repository import NotFound
     with pytest.raises(NotFound):
         receipt_service.read_receipt(db, other.id, receipt.id, storage)
 
 
 def test_confirm_rejects_wrong_currency_and_inactive_category(tmp_path, db, ledger):
-    from app.repositories.finance_repository import FinanceError
     import pytest
+
+    from app.repositories.finance_repository import FinanceError
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
     data = _png_bytes()
