@@ -25,8 +25,8 @@ test('receipt upload extract review and explicit confirm', async ({ page }) => {
   const form = page.getByRole('region', { name: 'New transaction' })
   await form.getByLabel('Title').fill('Lunch')
   await form.getByLabel('Amount').fill('120')
-  await form.getByLabel('Account').selectOption({ label: /Wallet/ })
-  await form.getByLabel('Category').selectOption({ label: /Food/ })
+  await form.getByLabel('Account').selectOption({ label: 'Wallet (INR)' })
+  await form.getByLabel('Category').selectOption({ label: 'Food' })
   await form.getByRole('button', { name: 'Save transaction' }).click()
   await expect(page.getByText('Transaction saved.')).toBeVisible({ timeout: 10000 })
 
