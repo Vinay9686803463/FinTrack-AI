@@ -33,7 +33,11 @@ vi.mock('../services/financeService', () => ({ finance: svc }))
 vi.mock('../store/authStore', () => ({ useAuthStore: { getState: () => ({ generation: 1 }) } }))
 
 describe('Receipts', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.receipts = [{ id: 'r1', original_filename: 'r.png', content_type: 'image/png', size_bytes: 100, processing_status: 'PENDING', extracted_data: {}, merchant_name: null, transaction_id: null, extracted_amount: null, extracted_date: null }]
+    state.aiStatus = { consent_granted: false }
+  })
 
   it('renders receipt list and review actions', async () => {
     render(<Receipts entry={{ id: 't1', is_void: false }} />)
@@ -61,3 +65,40 @@ describe('Receipts', () => {
     expect(svc.confirmReceipt).not.toHaveBeenCalled()
   })
 })
+
+  it('shows consent notice and retry extraction label for failed receipt', async () => {
+    state.receipts = [{ id: 'r2', original_filename: 'bad.png', content_type: 'image/png', size_bytes: 100, processing_status: 'FAILED', extracted_data: { warnings: ['Total amount was not confidently detected. Please review.'] }, merchant_name: null, transaction_id: null, extracted_amount: null, extracted_date: null }]
+    state.aiStatus = { consent_granted: false }
+    render(<Receipts entry={{ id: 't1', is_void: false }} />)
+    expect(await screen.findByRole('button', { name: 'Retry extraction' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+    expect(await screen.findByText(/AI consent is not granted/i)).toBeInTheDocument()
+  })
+
+  it('confirms transaction with explicit confirmation dialog', async () => {
+    state.receipts = [{ id: 'r3', original_filename: 'ok.png', content_type: 'image/png', size_bytes: 100, processing_status: 'COMPLETED', extracted_data: { total_amount: '12.00', currency: 'INR' }, merchant_name: 'Cafe', transaction_id: null, extracted_amount: '12.00', extracted_date: '2026-01-02' }]
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    render(<Receipts entry={{ id: 't1', is_void: false }} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+    await userEvent.selectOptions(screen.getByLabelText('Account'), 'a1')
+    await userEvent.selectOptions(screen.getByLabelText('Category'), 'c1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Create transaction' }))
+    expect(svc.confirmReceipt).toHaveBeenCalled()
+  })
+
+  it('filters by search and status and supports delete confirmation', async () => {
+    state.receipts = [
+      { id: 'r1', original_filename: 'match.png', content_type: 'image/png', size_bytes: 100, processing_status: 'COMPLETED', extracted_data: {}, merchant_name: 'Cafe', transaction_id: null, extracted_amount: null, extracted_date: null },
+      { id: 'r2', original_filename: 'other.png', content_type: 'image/png', size_bytes: 100, processing_status: 'FAILED', extracted_data: {}, merchant_name: 'Shop', transaction_id: null, extracted_amount: null, extracted_date: null },
+    ]
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    render(<Receipts entry={{ id: 't1', is_void: false }} />)
+    await userEvent.type(screen.getByLabelText('Search receipts'), 'match')
+    expect(screen.getByText('match.png')).toBeInTheDocument()
+    expect(screen.queryByText('other.png')).not.toBeInTheDocument()
+    await userEvent.clear(screen.getByLabelText('Search receipts'))
+    await userEvent.selectOptions(screen.getByLabelText('Status'), 'FAILED')
+    expect(screen.getByText('other.png')).toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0])
+    expect(svc.deleteReceipt).toHaveBeenCalledWith('r2')
+  })
