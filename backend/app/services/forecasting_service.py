@@ -23,7 +23,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, SavingsGoal, Transaction, Transfer
+from app.models import Account, Category, GoalContribution, SavingsGoal, Transaction, Transfer
 from app.services.financial_calculations import (
     ZERO,
     category_breakdown,
@@ -350,63 +350,42 @@ def forecast_savings_goal_progress(
     Projects contributions and target accumulation based on recent
     contribution patterns.
     """
-    from app.models import SavingsGoal
-
     goal = db.get(SavingsGoal, goal_id)
     if goal is None or goal.user_id != user_id:
         return {}
 
-    # Get recent contribution history
-    from datetime import date as _date
-    five_ago = _date.today() - timedelta(days=180)
-    rows = db.execute(
+    five_ago = date.today() - timedelta(days=180)
+    contributions = db.execute(
         select(func.coalesce(func.sum(GoalContribution.amount), ZERO))
-        .join(GoalContribution.user_id == user_id)
-        .filter(
+        .where(
             GoalContribution.user_id == user_id,
             GoalContribution.goal_id == goal_id,
-            GoalContribution.created_at >= five_ago,
+            GoalContribution.contribution_date >= five_ago,
         )
+    ).scalar() or ZERO
 
-    ).all()
-
-    # Simple: project based on average monthly contribution
-    contributions = [row[0] for row in rows if row[0] is not None]
-    if not contributions:
-        # No contribution history; project based on goal timeline
-        target = goal.target_amount
-        now = _date.today()
-        months_remaining = max((goal.target_date.year - now.year) * 12 + goal.target_date.month - now.month, 1)
-        if goal.target_amount > ZERO and months_remaining > 0:
-            monthly_needed = goal.target_amount / months_remaining
-            result: dict[date, Decimal] = {}
-            for i in range(1, months + 1):
-                m = _month_start(_date.today())
-                if m.month == 12:
-                    m = _date(m.year + 1, 1, 1)
-                else:
-                    m = _date(m.year, m.month + 1, 1)
-                result[m] = (monthly_needed * i).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            return result
-        return {}
-
-    avg_monthly = sum(contributions) / len(contributions) if contributions else ZERO
-    target = goal.target_amount
     current = db.execute(
         select(func.coalesce(func.sum(GoalContribution.amount), ZERO))
         .where(GoalContribution.user_id == user_id, GoalContribution.goal_id == goal_id)
     ).scalar() or ZERO
 
+    avg_monthly = (contributions / Decimal("6")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    target = goal.target_amount
+    start = _month_start(date.today())
     result: dict[date, Decimal] = {}
-    for i in range(1, months + 1):
-        m = _month_start(_date.today())
-        if m.month == 12:
-            m = _date(m.year + 1, 1, 1)
-        else:
-            m = _date(m.year, m.month + 1, 1)
-        projected = current + avg_monthly * i
-        result[m] = min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
+    if avg_monthly <= ZERO:
+        months_remaining = max((goal.target_date.year - start.year) * 12 + goal.target_date.month - start.month, 1)
+        monthly_needed = (target / Decimal(months_remaining)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else ZERO
+        for i in range(1, months + 1):
+            m = _add_months(start, i)
+            result[m] = min((monthly_needed * i), target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else ZERO
+        return result
+
+    for i in range(1, months + 1):
+        m = _add_months(start, i)
+        projected = current + avg_monthly * i
+        result[m] = min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return result
 
 

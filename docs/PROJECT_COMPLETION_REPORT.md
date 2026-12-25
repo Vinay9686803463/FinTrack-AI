@@ -261,7 +261,8 @@ Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CS
     - `backend/app/api/v1/endpoints/forecast.py`: added missing `UUID`/`Request` imports.
     - `backend/app/services/forecasting_service.py`: added missing `UUID`/`Account` imports; added `_add_months()` and fixed month-increment loop bug (was returning same month repeatedly); fixed broken `.all()` query chaining; fixed syntax error in account-balance block; fixed PostgreSQL `date_trunc` GROUP BY usage in monthly expense/income history queries.
   - Added `backend/tests/test_forecasting_service.py` (**2 passed**) covering requested-month count/order and void exclusion.
-  - **Still incomplete for 8E:** full endpoint contract hardening (currently catches broad exceptions as AIUnavailable), backtesting/MAE-WAPE, category/budget/cashflow/recurring integration verification, savings-goal forecast verification, frontend dashboard/charts/filters/states, browser tests, docs, and full service audit (remaining logic issues likely).
+  - Also fixed broken `forecast_savings_goal_progress()` (missing GoalContribution import/bad query/month increment bug) to import-safe deterministic logic.
+  - **Still incomplete for 8E:** full endpoint contract hardening (currently catches broad exceptions as AIUnavailable), backtesting/MAE-WAPE, category/budget/cashflow/recurring integration verification, savings-goal forecast API verification, account-balance aggregation semantics, frontend dashboard/charts/filters/states, browser tests, docs, and full service audit (remaining logic issues likely).
 - **8F, 8G, 8H, 8I, 8J, Step 9, Step 10, Batch 5:** not started/completed.
 
 ## Exact next unfinished requirement
