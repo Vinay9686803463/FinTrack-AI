@@ -57,19 +57,24 @@ def main() -> None:
     args = parser.parse_args()
 
     cfg = Settings()
-    if cfg.app_env != "development" or cfg.database_url or cfg.direct_database_url:
-        raise SystemExit("This launcher requires development mode and blank application DB URLs.")
+    if cfg.app_env != "development":
+        raise SystemExit("This launcher requires development mode.")
     if any(os.getenv(key) for key in LIBPQ_OVERRIDES):
         raise SystemExit("Remove libpq connection overrides first.")
 
-    try:
-        if args.init and not ROOT.exists():
-            initialize_new_cluster(ROOT)
-        else:
-            ensure_cluster()
-    except LocalClusterError:
-        logger.warning("db.local.unavailable")
-        raise SystemExit("Private local database is unavailable or failed verification.") from None
+    # Explicit database configuration is authoritative: never create or
+    # overwrite it. Only bootstrap the private cluster when URLs are blank.
+    if not (cfg.database_url or cfg.direct_database_url):
+        try:
+            if args.init and not ROOT.exists():
+                initialize_new_cluster(ROOT)
+            else:
+                ensure_cluster()
+        except LocalClusterError:
+            logger.warning("db.local.unavailable")
+            raise SystemExit(
+                "Private local database is unavailable or failed verification."
+            ) from None
 
     if not port_available():
         if existing_fintrack_api():

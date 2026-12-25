@@ -7,7 +7,7 @@ test('AI Assistant page loads, consent and mock chat flow', async ({ page }) => 
   await page.goto('/ai-assistant')
   await expect(page.getByRole('heading', { name: 'AI Assistant' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible()
-  await expect(page.getByText(/Usage today:/)).toBeVisible()
+  await expect(page.getByText(/Usage today: 0 \/ 50 \(remaining 50\)/)).toBeVisible()
 
   // Consent is required first.
   await expect(page.getByText('Required before sending data to AI')).toBeVisible()
@@ -25,8 +25,12 @@ test('AI Assistant page loads, consent and mock chat flow', async ({ page }) => 
   await expect(page.getByText('Mock AI response.')).toBeVisible({ timeout: 15000 })
   await expect(page.getByRole('region', { name: 'Chat' }).getByText('How much did I spend?')).toBeVisible()
 
-  // A conversation appears in the sidebar.
-  await expect(page.getByRole('button', { name: /New chat/ })).toBeVisible()
+  // A conversation appears in the sidebar (persistence).
+  const sidebar = page.getByRole('region', { name: 'Conversations' })
+  await expect(sidebar.getByRole('button', { name: 'How much did I spend?' })).toBeVisible()
+
+  // Quota advanced after the chat request.
+  await expect(page.getByText(/Usage today: 1 \/ 50 \(remaining 49\)/)).toBeVisible()
 })
 
 test('AI Assistant conversation rename and delete', async ({ page }) => {

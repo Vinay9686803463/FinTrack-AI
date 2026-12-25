@@ -163,7 +163,7 @@ async def test_ai_concurrent_chats_share_conversation(app, engine):
         contents = [m["content"] for m in msgs.json()]
         assert contents.count("first") == 1
         assert contents.count("second") == 1
-        assert sum(1 for m in msgs.json() if m["role"] == "ASSISTANT") == 2
+        assert [m["role"] for m in msgs.json()] == ["USER", "ASSISTANT", "USER", "ASSISTANT"]
 
 
 async def test_ai_daily_limit_enforced_under_concurrency(engine):

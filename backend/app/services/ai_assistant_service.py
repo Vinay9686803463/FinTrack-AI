@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import threading
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -143,6 +145,20 @@ def _financial_context(db: Session, user_id: UUID) -> str:
     )
 
 
+_conversation_locks: dict[UUID, threading.Lock] = {}
+_conversation_locks_guard = threading.Lock()
+
+
+def _conversation_lock(conversation_id: UUID) -> threading.Lock:
+    """Serialize chat processing per conversation within this process."""
+    with _conversation_locks_guard:
+        lock = _conversation_locks.get(conversation_id)
+        if lock is None:
+            lock = threading.Lock()
+            _conversation_locks[conversation_id] = lock
+        return lock
+
+
 def chat(
     db: Session, ai: AIService, *, user_id: UUID, message: str, conversation_id: UUID | None
 ) -> ChatResponse:
@@ -158,32 +174,45 @@ def chat(
         if conversation_id
         else create_conversation(db, user_id, "New chat")
     )
-    context = _financial_context(db, user_id)
-    prompt = (
-        f"{context}\n\nUser question: {message}\n\nAnswer using only the verified context above."
-    )
-    status = ai.status(db, user_id)
-    if not status.consent_granted:
-        raise HTTPException(status_code=403, detail="AI data consent is required.")
-    try:
-        result = ai.generate_text(
-            db=db, user_id=user_id, prompt=prompt, system=SYSTEM, consented=True
+    with _conversation_lock(convo.id):
+        context = _financial_context(db, user_id)
+        prompt = (
+            f"{context}\n\nUser question: {message}\n\n"
+            "Answer using only the verified context above."
         )
-    except AIUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
-    user_msg = AIMessage(user_id=user_id, conversation_id=convo.id, role="USER", content=message)
-    db.add(user_msg)
-    db.flush()
-    assistant = AIMessage(
-        user_id=user_id, conversation_id=convo.id, role="ASSISTANT", content=result.text
-    )
-    db.add(assistant)
-    if convo.title == "New chat":
-        convo.title = message[:MAX_TITLE_CHARS]
-    db.commit()
-    db.refresh(convo)
-    db.refresh(user_msg)
-    db.refresh(assistant)
+        status = ai.status(db, user_id)
+        if not status.consent_granted:
+            raise HTTPException(status_code=403, detail="AI data consent is required.")
+        try:
+            result = ai.generate_text(
+                db=db, user_id=user_id, prompt=prompt, system=SYSTEM, consented=True
+            )
+        except AIUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        base = datetime.now(UTC)
+        user_msg = AIMessage(
+            user_id=user_id,
+            conversation_id=convo.id,
+            role="USER",
+            content=message,
+            created_at=base,
+        )
+        db.add(user_msg)
+        db.flush()
+        assistant = AIMessage(
+            user_id=user_id,
+            conversation_id=convo.id,
+            role="ASSISTANT",
+            content=result.text,
+            created_at=base + timedelta(microseconds=1),
+        )
+        db.add(assistant)
+        if convo.title == "New chat":
+            convo.title = message[:MAX_TITLE_CHARS]
+        db.commit()
+        db.refresh(convo)
+        db.refresh(user_msg)
+        db.refresh(assistant)
     return ChatResponse(
         conversation=ConversationOut.model_validate(convo),
         user_message=MessageOut.model_validate(user_msg),
