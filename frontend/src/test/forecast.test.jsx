@@ -18,7 +18,12 @@ const data = {
 }
 
 vi.mock('../hooks/useFinance', () => ({
-  useFinanceQuery: () => ({ data, isLoading: false, error: null, refetch: vi.fn() }),
+  useFinanceQuery: (key) => {
+    const k = Array.isArray(key) ? key[0] : key
+    if (k === 'accounts') return { data: [{ id: 'a1', name: 'Cash' }], isLoading: false, error: null }
+    if (k === 'categories') return { data: [{ id: 'c1', name: 'Food' }], isLoading: false, error: null }
+    return { data, isLoading: false, error: null, refetch: vi.fn() }
+  },
   financeError: (e) => String(e?.message || e),
 }))
 vi.mock('../services/financeService', () => ({ finance: { forecastSummary: vi.fn() } }))
@@ -29,7 +34,7 @@ describe('Forecast', () => {
     expect(await screen.findByText('Forecasting')).toBeInTheDocument()
     expect(screen.getByText('Cash flow projection')).toBeInTheDocument()
     expect(screen.getByText('Category spending projections')).toBeInTheDocument()
-    expect(screen.getByText('Food')).toBeInTheDocument()
+    expect(screen.getAllByText('Food').length).toBeGreaterThan(0)
     expect(screen.getAllByText('100.00').length).toBeGreaterThan(0)
   })
 })
