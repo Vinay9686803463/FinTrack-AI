@@ -40,3 +40,25 @@ Not implemented yet.
 
 ## Next action
 Implement 8B backend: owner-scoped AI conversation/message CRUD + chat endpoint using existing `ai_conversations`/`ai_messages` models, deterministic financial context from existing services, consent/quota enforcement, mock-provider tests; then minimal frontend AI Assistant page/route.
+
+## 8B — AI financial assistant (backend partial)
+
+### Implemented
+- Schemas: `backend/app/schemas/ai_chat.py` (conversation/message/chat request/response).
+- Service: `backend/app/services/ai_assistant_service.py` (owner-scoped conversation CRUD/list/delete, owner-scoped deterministic financial context aggregates, consent enforcement, quota via AIService, safe 503 on provider unavailable, no autonomous financial mutations).
+- Endpoints: `backend/app/api/v1/endpoints/ai_chat.py` (`GET/POST /ai/conversations`, `GET /ai/conversations/{id}/messages`, `DELETE /ai/conversations/{id}`, `POST /ai/chat`).
+- Router wired in `backend/app/api/v1/router.py`.
+
+### Verification
+- `pytest -q tests/test_ai_chat.py tests/test_ai_api.py tests/test_ai_service.py` PASS (8 passed)
+- Ruff check/format PASS for changed files.
+
+### Remaining 8B gaps
+- Frontend AI Assistant page/route/sidebar/history/consent UI/safe markdown/loading/retry/mobile/dark-light.
+- Prompt-injection hardening tests, ownership tests for conversations/messages, provider failure endpoint tests, financial-context accuracy tests, frontend unit tests, browser E2E.
+
+## 8C–8J
+Not started.
+
+## Next safe action
+Add 8B ownership/failure tests, then implement frontend AI Assistant page + protected route/nav + consent controls; run frontend lint/tests/build and targeted E2E. After 8B verified, continue 8C categorization.

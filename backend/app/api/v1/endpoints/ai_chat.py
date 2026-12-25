@@ -37,4 +37,10 @@ def delete_conversation(conversation_id: UUID, db: DB, user: Verified):
 
 @router.post("/chat", response_model=ChatResponse)
 def chat(data: ChatRequest, request: Request, db: DB, user: Verified):
-    return svc.chat(db, request.app.state.ai, user_id=user.id, message=data.message, conversation_id=data.conversation_id)
+    return svc.chat(
+        db,
+        request.app.state.ai,
+        user_id=user.id,
+        message=data.message,
+        conversation_id=data.conversation_id,
+    )
