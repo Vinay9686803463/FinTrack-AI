@@ -145,3 +145,21 @@ Run full backend pytest, pip check, frontend lint/unit/build, dedicated Step 8B+
 
 ### Safety
 - No live Gemini calls. No paid API usage. No DB reset. No secrets/Google OAuth changes. Auto-sync paused. No force-push.
+
+## Step 8D/8C continuation checkpoint (latest slice)
+
+### Completed now
+- Frontend `frontend/src/pages/transactions/Receipts.jsx` expanded: receipt search + status filter, duplicate warning, extract/retry extraction, review panel with editable line items (qty/unit/amount add/remove), subtotal/tax/discount/total validation warnings, AI consent status message, category suggestion button (reuses categorization preview API), manual category override, save review without transaction, explicit confirm with confirmation dialog + duplicate-submit protection (disabled when linked/creating), linked transaction navigation, secure preview/download/delete retained, mobile camera/file/drag-drop retained.
+- Backend tests added/passing: `backend/tests/test_receipt_service.py` (2 passed: upload/duplicate/extract/review/confirm/idempotent; confirm idempotent preserves balance/no double debit), `backend/tests/test_receipts_api.py` (1 passed: upload/duplicate/extract/review/confirm/idempotent + invalid upload + cross-user download denied). Total targeted receipt tests **3 passed**.
+- Frontend checks: lint PASS, `npm test` **48 passed**.
+
+### Still pending (blocking Step 8D/8C closure)
+- Gemini provider mocked-SDK request/response tests (image+PDF), timeout/config verification, consent/AI-enabled/ownership/quota enforcement tests for external extraction path, mock-provider injection trust boundary tests.
+- Backend security/integrity tests: valid JPEG/PNG/WEBP/PDF upload cases, MIME/signature mismatch, oversized, corrupted, unsafe dimensions, PDF limits, path traversal, concurrent duplicate uploads, storage failure cleanup, DB failure cleanup, invalid structured extraction, incomplete info, decimal accuracy, inconsistent totals, provider unavailable, retry, invalid account/category ownership/inactive/incompatible, invalid currency/amount, explicit confirmation requirement, concurrent confirmation DB-level protection evidence/test, rollback, balance accuracy, audit behavior.
+- Frontend Vitest: receipt upload/invalid/duplicate/extract loading+failure/retry/consent-disabled/provider-unavailable/manual entry/editable fields+line items/category suggestion+override/save-without-tx/confirm/duplicate submit prevention/history+filter/delete.
+- Playwright: dedicated Step 8D suite (synthetic fixtures, mock extraction injection, no live Gemini) covering required 16-point flow; plus close Step 8C gaps (transaction-form suggestion accept/reject/preserve, merchant preference persistence, import-review interaction, dedicated import categorization browser coverage).
+- Final combined verification: full backend pytest, pip check, Ruff lint/format, DB migration tests; frontend lint/test/build; dedicated 8B/8C/import categorization/8D Playwright + full Playwright regression (new clean run; previous was 27 passed/1 failed before selector fix). Infra checks (dev DB health, launcher, backend/frontend availability, Alembic revision 0011, record preservation, `git diff --check`, no tracked secrets). No overlapping harnesses.
+- Docs: `docs/RECEIPT_PROCESSING.md`, `docs/FEATURE_CHECKLIST.md`, `docs/DEVELOPMENT_ROADMAP.md`, `README.md` (and `.env.example` only if needed) still need final Step 8D details.
+
+### Exact next action
+Add backend receipt API/service tests for invalid/corrupt/oversized/unsafe/path-traversal/cross-user/consent-quota/unavailable/confirm-validation-concurrency-rollback cases, then add Vitest receipt tests and a dedicated Playwright `e2e/receipts.spec.js` using mock extraction, then run targeted suites before any full regression.

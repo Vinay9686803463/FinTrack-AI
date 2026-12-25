@@ -119,7 +119,7 @@ def test_upload_duplicate_and_extract_and_confirm(tmp_path, db, ledger):
 
 def test_receipt_confirm_idempotent_keeps_balance(tmp_path, db, ledger):
     from app.models import Account
-    from app.services.finance_service import available_balance
+    from app.services.financial_calculations import available_funds
 
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
@@ -137,7 +137,7 @@ def test_receipt_confirm_idempotent_keeps_balance(tmp_path, db, ledger):
     category = Category(user_id=ledger.user, name="Food2", category_type="EXPENSE")
     db.add(category)
     db.flush()
-    before = available_balance(db, account)
+    before = available_funds(db, account)
     payload = ReceiptConfirmRequest(
         account_id=account.id,
         category_id=category.id,
@@ -149,9 +149,9 @@ def test_receipt_confirm_idempotent_keeps_balance(tmp_path, db, ledger):
         idempotency_key="receipt-confirm-balance",
     )
     r1 = receipt_service.confirm_receipt_transaction(db, actor, receipt.id, payload)
-    after = available_balance(db, account)
+    after = available_funds(db, account)
     r2 = receipt_service.confirm_receipt_transaction(db, actor, receipt.id, payload)
-    after2 = available_balance(db, account)
+    after2 = available_funds(db, account)
     assert r1.transaction_id == r2.transaction_id
     assert before - after == Decimal("10.00")
     assert after2 == after
