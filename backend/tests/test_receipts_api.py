@@ -202,3 +202,119 @@ async def test_receipt_extract_retry_after_failure(app, engine):
         ok = await c.post(f"receipts/{rid}/extract")
         assert ok.status_code == 200
         assert ok.json()["processing_status"] == "COMPLETED"
+
+
+async def test_receipt_extract_provider_unavailable_and_invalid_category(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        token = c.cookies.get("csrf_token")
+        if token:
+            c.headers["X-CSRF-Token"] = token
+        png = _png_bytes()
+        up = await c.post("receipts/upload", files={"file": ("r.png", png, "image/png")})
+        rid = up.json()["id"]
+
+        class FailProvider:
+            name = "mock"
+
+            def extract(self, *, content_type, data, filename):
+                from app.services.receipt_extraction import ReceiptExtractionUnavailable
+
+                raise ReceiptExtractionUnavailable("provider down")
+
+        app.state.receipt_extractor = FailProvider()
+        bad = await c.post(f"receipts/{rid}/extract")
+        assert bad.status_code == 503
+
+        # invalid confirm payloads
+        acc = (
+            await c.post(
+                "accounts",
+                json={
+                    "name": "Cash",
+                    "account_type": "BANK",
+                    "opening_balance": "100.00",
+                    "currency": "INR",
+                },
+            )
+        ).json()
+        cat = (await c.post("categories", json={"name": "Food", "category_type": "EXPENSE"})).json()
+        payload = {
+            "account_id": acc["id"],
+            "category_id": cat["id"],
+            "title": "x",
+            "amount": "1.00",
+            "transaction_date": "2026-01-02",
+            "currency": "USD",
+        }
+        bad_currency = await c.post(f"receipts/{rid}/confirm", json=payload)
+        assert bad_currency.status_code == 400
+        payload["currency"] = "INR"
+        payload["amount"] = "0.00"
+        bad_amount = await c.post(f"receipts/{rid}/confirm", json=payload)
+        assert bad_amount.status_code == 422
+
+
+async def test_receipt_extract_inconsistent_totals_and_confirm_audit(app, engine):
+    from decimal import Decimal
+
+    from app.services.receipt_extraction import ReceiptExtraction
+
+    class Provider:
+        name = "mock"
+
+        def extract(self, *, content_type, data, filename):
+            return ReceiptExtraction(
+                merchant_name="Cafe",
+                currency="INR",
+                subtotal=Decimal("10.00"),
+                tax=Decimal("1.00"),
+                discount=Decimal("0.00"),
+                total_amount=Decimal("12.00"),
+                warnings=["check total"],
+            )
+
+    app.state.receipt_extractor = Provider()
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        token = c.cookies.get("csrf_token")
+        if token:
+            c.headers["X-CSRF-Token"] = token
+        acc = (
+            await c.post(
+                "accounts",
+                json={
+                    "name": "Cash",
+                    "account_type": "BANK",
+                    "opening_balance": "100.00",
+                    "currency": "INR",
+                },
+            )
+        ).json()
+        cat = (await c.post("categories", json={"name": "Food", "category_type": "EXPENSE"})).json()
+        png = _png_bytes()
+        up = await c.post("receipts/upload", files={"file": ("r.png", png, "image/png")})
+        rid = up.json()["id"]
+        ex = await c.post(f"receipts/{rid}/extract")
+        assert ex.status_code == 200
+        body = ex.json()
+        assert float(body["extracted_amount"]) == 12.0
+        assert body["extracted_data"]["warnings"]
+
+        conf = await c.post(
+            f"receipts/{rid}/confirm",
+            json={
+                "account_id": acc["id"],
+                "category_id": cat["id"],
+                "title": "Cafe",
+                "amount": "12.00",
+                "transaction_date": "2026-01-02",
+                "currency": "INR",
+                "idempotency_key": "audit-check",
+            },
+        )
+        assert conf.status_code == 200
+        tx_id = conf.json()["transaction_id"]
+        assert tx_id
