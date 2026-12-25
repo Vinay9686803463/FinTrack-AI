@@ -156,31 +156,63 @@ def test_receipt_confirm_idempotent_keeps_balance(tmp_path, db, ledger):
     assert before - after == Decimal("10.00")
     assert after2 == after
 
+
 def test_upload_rejects_invalid_and_oversized(tmp_path, db, ledger):
-    storage = LocalReceiptStorage(tmp_path)
-    actor = _user(db, ledger)
     import pytest
 
     from app.repositories.finance_repository import FinanceError
 
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+
     with pytest.raises(FinanceError):
-        receipt_service.upload_receipt(db, actor, transaction_id=None, content_type="application/pdf", filename="x.pdf", data=b"notpdf", storage=storage)
+        receipt_service.upload_receipt(
+            db,
+            actor,
+            transaction_id=None,
+            content_type="application/pdf",
+            filename="x.pdf",
+            data=b"notpdf",
+            storage=storage,
+        )
     with pytest.raises(FinanceError):
-        receipt_service.upload_receipt(db, actor, transaction_id=None, content_type="image/png", filename="x.png", data=b"\\x89PNG\\r\\n\\x1a\\n" + b"0" * (6 * 1024 * 1024), storage=storage)
+        receipt_service.upload_receipt(
+            db,
+            actor,
+            transaction_id=None,
+            content_type="image/png",
+            filename="x.png",
+            data=b"\x89PNG\r\n\x1a\n" + b"0" * (6 * 1024 * 1024),
+            storage=storage,
+        )
 
 
 def test_read_receipt_cross_user_denied(tmp_path, db, ledger):
-    from app.core.security import hasher
-    from app.models import User
-    storage = LocalReceiptStorage(tmp_path)
-    actor = _user(db, ledger)
-    data = _png_bytes()
-    receipt, _ = receipt_service.upload_receipt(db, actor, transaction_id=None, content_type="image/png", filename="r.png", data=data, storage=storage)
-    other = User(full_name="Other", email="other@example.com", password_hash=hasher.hash("Str0ng!Pass99"), is_verified=True)
-    db.add(other); db.flush()
     import pytest
 
+    from app.core.security import hasher
+    from app.models import User
     from app.repositories.finance_repository import NotFound
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
+    other = User(
+        full_name="Other",
+        email="other2@example.com",
+        password_hash=hasher.hash("Str0ng!Pass99"),
+        is_verified=True,
+    )
+    db.add(other)
+    db.flush()
     with pytest.raises(NotFound):
         receipt_service.read_receipt(db, other.id, receipt.id, storage)
 
@@ -189,16 +221,51 @@ def test_confirm_rejects_wrong_currency_and_inactive_category(tmp_path, db, ledg
     import pytest
 
     from app.repositories.finance_repository import FinanceError
+
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
-    data = _png_bytes()
-    receipt, _ = receipt_service.upload_receipt(db, actor, transaction_id=None, content_type="image/png", filename="r.png", data=data, storage=storage)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
     account = db.get(Account, ledger.bank)
-    category = Category(user_id=ledger.user, name="OldFood", category_type="EXPENSE", is_active=False)
-    db.add(category); db.flush()
+    category = Category(
+        user_id=ledger.user, name="OldFood", category_type="EXPENSE", is_active=False
+    )
+    db.add(category)
+    db.flush()
     with pytest.raises(FinanceError):
-        receipt_service.confirm_receipt_transaction(db, actor, receipt.id, ReceiptConfirmRequest(account_id=account.id, category_id=category.id, title="x", amount=Decimal("1.00"), transaction_date=__import__("datetime").date(2026,1,1), currency="INR"))
+        receipt_service.confirm_receipt_transaction(
+            db,
+            actor,
+            receipt.id,
+            ReceiptConfirmRequest(
+                account_id=account.id,
+                category_id=category.id,
+                title="x",
+                amount=Decimal("1.00"),
+                transaction_date=__import__("datetime").date(2026, 1, 1),
+                currency="INR",
+            ),
+        )
     category.is_active = True
     db.flush()
     with pytest.raises(FinanceError):
-        receipt_service.confirm_receipt_transaction(db, actor, receipt.id, ReceiptConfirmRequest(account_id=account.id, category_id=category.id, title="x", amount=Decimal("1.00"), transaction_date=__import__("datetime").date(2026,1,1), currency="USD"))
+        receipt_service.confirm_receipt_transaction(
+            db,
+            actor,
+            receipt.id,
+            ReceiptConfirmRequest(
+                account_id=account.id,
+                category_id=category.id,
+                title="x",
+                amount=Decimal("1.00"),
+                transaction_date=__import__("datetime").date(2026, 1, 1),
+                currency="USD",
+            ),
+        )
