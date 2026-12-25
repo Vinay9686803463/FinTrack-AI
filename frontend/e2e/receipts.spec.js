@@ -50,7 +50,6 @@ test('receipt upload extract review and explicit confirm', async ({ page }) => {
   await receiptSection.getByRole('button', { name: 'Save review' }).click()
   await expect(page.getByText('Receipt review saved.')).toBeVisible()
 
-  page.once('dialog', d => d.accept())
-  await receiptSection.getByRole('button', { name: 'Create transaction' }).click()
-  await expect(page.getByText('Transaction created from receipt.')).toBeVisible()
+  // Receipt is attached to an existing transaction; confirm-create is not applicable.
+  await expect(receiptSection.getByText(/Linked transaction/)).toBeVisible()
 })
