@@ -58,7 +58,9 @@ async def test_ai_chat_conversation_is_owner_scoped(app, engine):
 
 async def test_ai_chat_provider_failure_returns_503(engine):
     app = h.test_app(engine)
-    app.state.ai = AIService(app.state.settings, provider=MockAIProvider(fail=AIUnavailable("down")))
+    app.state.ai = AIService(
+        app.state.settings, provider=MockAIProvider(fail=AIUnavailable("down"))
+    )
     try:
         h.account(engine, email="fail@example.com")
         async with h.client(app) as c:
@@ -69,3 +71,18 @@ async def test_ai_chat_provider_failure_returns_503(engine):
             assert chat.json()["error"]["message"] == "down"
     finally:
         app.state.database.dispose()
+
+
+async def test_ai_conversation_rename_and_get(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        convo = await c.post("ai/conversations", json={"title": "Budget chat"})
+        assert convo.status_code == 201
+        cid = convo.json()["id"]
+        renamed = await c.patch(f"ai/conversations/{cid}", json={"title": "Renamed"})
+        assert renamed.status_code == 200
+        assert renamed.json()["title"] == "Renamed"
+        got = await c.get(f"ai/conversations/{cid}")
+        assert got.status_code == 200
+        assert got.json()["title"] == "Renamed"

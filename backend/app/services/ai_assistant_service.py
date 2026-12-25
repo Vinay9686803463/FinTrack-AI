@@ -53,13 +53,31 @@ def delete_conversation(db: Session, user_id: UUID, conversation_id: UUID) -> No
     db.commit()
 
 
-def list_messages(db: Session, user_id: UUID, conversation_id: UUID) -> list[AIMessage]:
+def rename_conversation(
+    db: Session, user_id: UUID, conversation_id: UUID, title: str
+) -> AIConversation:
+    convo = _conversation(db, user_id, conversation_id)
+    convo.title = title.strip() or convo.title
+    db.commit()
+    db.refresh(convo)
+    return convo
+
+
+def get_conversation(db: Session, user_id: UUID, conversation_id: UUID) -> AIConversation:
+    return _conversation(db, user_id, conversation_id)
+
+
+def list_messages(
+    db: Session, user_id: UUID, conversation_id: UUID, *, limit: int = 200
+) -> list[AIMessage]:
     _conversation(db, user_id, conversation_id)
+    limit = min(max(limit, 1), 500)
     return list(
         db.scalars(
             select(AIMessage)
             .where(AIMessage.user_id == user_id, AIMessage.conversation_id == conversation_id)
             .order_by(AIMessage.created_at.asc())
+            .limit(limit)
         ).all()
     )
 

@@ -9,6 +9,11 @@ class ConversationCreate(BaseModel):
     title: str = Field(default="New chat", min_length=1, max_length=200)
 
 
+class ConversationRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=200)
+
+
 class ConversationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID

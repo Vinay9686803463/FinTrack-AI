@@ -8,6 +8,7 @@ from app.schemas.ai_chat import (
     ChatResponse,
     ConversationCreate,
     ConversationOut,
+    ConversationRename,
     MessageOut,
 )
 from app.services import ai_assistant_service as svc
@@ -25,9 +26,26 @@ def create_conversation(data: ConversationCreate, db: DB, user: Verified):
     return ConversationOut.model_validate(svc.create_conversation(db, user.id, data.title))
 
 
+@router.get("/conversations/{conversation_id}", response_model=ConversationOut)
+def get_conversation(conversation_id: UUID, db: DB, user: Verified):
+    return ConversationOut.model_validate(svc.get_conversation(db, user.id, conversation_id))
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+def rename_conversation(
+    conversation_id: UUID, data: ConversationRename, db: DB, user: Verified
+):
+    return ConversationOut.model_validate(
+        svc.rename_conversation(db, user.id, conversation_id, data.title)
+    )
+
+
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
-def messages(conversation_id: UUID, db: DB, user: Verified):
-    return [MessageOut.model_validate(m) for m in svc.list_messages(db, user.id, conversation_id)]
+def messages(conversation_id: UUID, db: DB, user: Verified, limit: int = 200):
+    return [
+        MessageOut.model_validate(m)
+        for m in svc.list_messages(db, user.id, conversation_id, limit=limit)
+    ]
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)

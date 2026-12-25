@@ -31,6 +31,7 @@ const Reports = lazy(() => import('../pages/reports/Reports'))
 const Tags = lazy(() => import('../pages/transactions/Tags'))
 const Budgets = lazy(() => import('../pages/budgets/Budgets'))
 const Goals = lazy(() => import('../pages/goals/Goals'))
+const Assistant = lazy(() => import('../pages/assistant/Assistant'))
 const workflowPages = {
   recurring: 'Recurring transactions', subscriptions: 'Subscriptions', bills: 'Bills',
   notifications: 'Notifications', imports: 'Import transactions', reports: 'Financial reports',
@@ -84,7 +85,7 @@ export default function AppRoutes() {
   const home = pathname === '/'
   const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
     '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
-  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
+  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
 
   useEffect(() => { restoreAuth() }, [])
 
@@ -125,6 +126,7 @@ export default function AppRoutes() {
               <Route path="/reports" element={<Reports />} />
               <Route path="/budgets" element={<Budgets />} />
               <Route path="/goals" element={<Goals />} />
+              <Route path="/ai-assistant" element={<Assistant />} />
               <Route path="/exports" element={<Reports csv />} />
               <Route path="/account" element={<AccountHome />} />
               <Route element={<AdminRoute />}>

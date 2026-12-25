@@ -102,4 +102,14 @@ export const finance = {
   completeGoal: (id) => send('post', `/goals/${id}/complete`),
   goalContributions: (id, page = 1, signal) => read(`/goals/${id}/contributions`, { page }, signal),
   addGoalContribution: (id, data) => send('post', `/goals/${id}/contributions`, data),
+
+  aiStatus: () => p('/ai/status'),
+  aiUsage: () => p('/ai/usage'),
+  aiConsent: (granted) => send('post', '/ai/consent', { granted }),
+  aiConversations: () => p('/ai/conversations'),
+  aiCreateConversation: (title) => send('post', '/ai/conversations', { title }),
+  aiRenameConversation: (id, title) => send('patch', `/ai/conversations/${id}`, { title }),
+  aiDeleteConversation: (id) => api.delete(`/ai/conversations/${id}`, { private: true }).then((r) => r.data),
+  aiMessages: (id) => p(`/ai/conversations/${id}/messages`),
+  aiChat: (data) => send('post', '/ai/chat', data),
 }
