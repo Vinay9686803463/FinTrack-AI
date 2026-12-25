@@ -204,3 +204,35 @@ async def test_forecast_summary_account_filter_and_invalid_uuid(app, engine):
         assert r.status_code == 200
         body = r.json()
         assert body['expenses'] == {}
+
+async def test_forecast_summary_positive_filter_and_cross_owner_account(app, engine):
+    h.account(engine)
+    _seed(engine)
+    # get own account id
+    with Session(engine) as db:
+        from app.core.security import hasher
+        user = db.query(User).filter(User.email == h.EMAIL).one()
+        own_account = db.query(Account).filter(Account.user_id == user.id).first()
+        # other user + their account
+        other = User(email='other2@example.com', hashed_password=hasher.hash(h.PASSWORD), full_name='Other2', is_active=True, is_verified=True)
+        db.add(other); db.flush()
+        other_acc = Account(user_id=other.id, name='OtherAcc', account_type='BANK', opening_balance=Decimal('0.00'), currency='INR')
+        other_cat = Category(user_id=other.id, name='OtherCat', category_type='EXPENSE')
+        db.add_all([other_acc, other_cat]); db.flush()
+        db.add(Transaction(user_id=other.id, account_id=other_acc.id, category_id=other_cat.id, transaction_type='EXPENSE', title='x', amount=Decimal('999.00'), transaction_date=date(2026, 1, 10)))
+        db.commit()
+        own_account_id = own_account.id
+        other_account_id = other_acc.id
+
+    async with h.client(app) as c:
+        await h.login(c)
+        ok = await c.get(f'forecast/summary?months=3&currency=INR&account_id={own_account_id}')
+        assert ok.status_code == 200
+        assert ok.json()['insufficient_data'] is False
+
+        cross = await c.get(f'forecast/summary?months=3&currency=INR&account_id={other_account_id}')
+        assert cross.status_code == 200
+        body = cross.json()
+        # must not leak other user's data
+        assert body['expenses'] == {}
+        assert body['insufficient_data'] is True
