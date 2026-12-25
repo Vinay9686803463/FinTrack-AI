@@ -658,3 +658,45 @@ def test_confirm_rejects_other_user_category(tmp_path, db, ledger):
                 currency="INR",
             ),
         )
+
+
+def test_confirm_creates_audit_and_links_transaction(tmp_path, db, ledger):
+    from app.models import AuditLog
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
+    account = db.get(Account, ledger.bank)
+    category = Category(user_id=ledger.user, name="FoodAudit", category_type="EXPENSE")
+    db.add(category)
+    db.flush()
+    confirmed = receipt_service.confirm_receipt_transaction(
+        db,
+        actor,
+        receipt.id,
+        ReceiptConfirmRequest(
+            account_id=account.id,
+            category_id=category.id,
+            title="Audit receipt",
+            amount=Decimal("5.00"),
+            transaction_date=__import__("datetime").date(2026, 1, 1),
+            currency="INR",
+            idempotency_key="audit-r1",
+        ),
+    )
+    assert confirmed.transaction_id is not None
+    logs = (
+        db.query(AuditLog)
+        .filter(AuditLog.entity_type == "RECEIPT", AuditLog.entity_id == receipt.id)
+        .all()
+    )
+    actions = {log.action for log in logs}
+    assert "CREATE" in actions
