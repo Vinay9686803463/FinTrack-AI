@@ -170,3 +170,16 @@ Add backend receipt API/service tests for invalid/corrupt/oversized/unsafe/path-
 - Targeted receipt backend tests now **8 passed** (`test_receipt_service.py`, `test_receipts_api.py`, `test_receipt_extraction.py`).
 - Frontend build PASS (`npm run -s build`).
 - Still pending for Step 8D closure: consent/quota/provider-unavailable/retry extraction API tests, storage/DB failure cleanup tests, concurrent duplicate upload/concurrent confirm DB-level proof, broader format/signature/dimension/path-traversal cases, Vitest receipt UI tests, dedicated Playwright receipt suite (16-point flow), Step 8C remaining frontend/browser coverage gaps, full Step 8 docs, and final combined regression.
+
+## Step 8E closure (deterministic forecasting)
+
+### Completed and verified
+- Single implementation `backend/app/services/forecasting_service.py`: 24-complete-month history normalized to `date` keys, active-account/currency/owner/void exclusions, transfer independence, moving-average/weighted-ma/trend projections, cashflow, account-balance, category, budget (month-end exhaustion projection), recurring (frequency-normalized monthly equivalents + item detail), savings-goal projections, rolling backtest MAE/WAPE with zero-denominator guard, uncertainty stats, explanation, and insufficient-data reporting.
+- `backend/app/api/v1/endpoints/forecast.py`: validated owner-scoped endpoints `/summary`, `/monthly-expenses`, `/monthly-income`, `/cashflow`, `/account-balances`, `/backtest`, `/savings-goal/{goal_id}` with `account_id`/`category_id` filters propagated end-to-end.
+- `frontend/src/pages/analytics/Forecast.jsx`: currency/months/method/account/category filters, two Recharts line charts, explanation/uncertainty/backtest, and accessible tables (cashflow, income/expense, category, budget, recurring items, savings goals), with loading/error/insufficient-data states.
+- Docs: `docs/FORECASTING.md`.
+- Targeted verification: backend `test_forecasting_service.py` + `test_forecast_api.py` + `test_forecasting_matrix.py` (**48 passed**); frontend `src/test/forecast.test.jsx` (**2 passed**); Playwright `e2e/forecast.spec.js` (**2 passed**, including populated deterministic data, charts, filter API requests, accessible tables).
+
+### Still pending (Steps 8F–8J, Step 9, Step 10, Batch 5)
+- Replace broken 8F/8G draft services with deterministic, owner-scoped, persistent-review implementations + routers + frontend/tests/docs.
+- Implement 8H reports/exports, 8I notifications/admin, 8J AI integration, Step 9 hardening, Step 10 production prep, Batch 5 full regression and exact-SHA CI verification.

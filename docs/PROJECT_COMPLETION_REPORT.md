@@ -310,3 +310,9 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 - `ruff check` PASS on touched forecast backend files. `git diff --check` PASS.
 - **Still not closed:** full requested matrix not fully covered (transfer/refund semantics as modeled, month/year boundaries explicit, projection accuracy assertions, full populated Playwright with deterministic data/filter changes/reload/chart+table assertions), responsive/dark-light polish, docs/STEP_8_REPORT/feature checklist/8E closure.
 - 8F-8J, Step 9, Step 10, Batch 5 not started.
+
+## Batch 4 / Step 8E CLOSED (this session)
+- **Implemented/Tested (8E):** `forecasting_service.py` + `forecast.py` + `Forecast.jsx` completed; weighted recency weights corrected (chronological order), month-history keys normalized to `date`, archived-account exclusion, frequency-normalized recurring items, budget month-end projections, savings-goal tables, account/category filters propagated through service/API/UI, backtest MAE/WAPE zero-denominator guard.
+- **Verified:** backend forecast suite **48 passed** (`test_forecasting_service.py`, `test_forecast_api.py`, `test_forecasting_matrix.py`); `frontend/src/test/forecast.test.jsx` **2 passed**; `frontend/e2e/forecast.spec.js` **2 passed** (insufficient-data + populated charts/filters/tables); `docs/FORECASTING.md` written.
+- **Remaining backend Ruff errors (96)** are confined to the broken committed 8F/8G draft services (`anomaly_detection.py`, `savings_recommendations.py`) and will be resolved when those are replaced.
+- **Not executed/Not complete:** 8F, 8G, 8H, 8I, 8J, Step 9, Step 10, Batch 5 full regression, safe Git sync/exact-SHA CI, auto-sync resume.
