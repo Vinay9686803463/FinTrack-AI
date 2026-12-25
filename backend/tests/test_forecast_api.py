@@ -219,7 +219,7 @@ async def test_forecast_summary_positive_filter_and_cross_owner_account(app, eng
         # other user + their account
         other = User(
             email="other2@example.com",
-            hashed_password=hasher.hash(h.PASSWORD),
+            password_hash=hasher.hash(h.PASSWORD),
             full_name="Other2",
             is_active=True,
             is_verified=True,
