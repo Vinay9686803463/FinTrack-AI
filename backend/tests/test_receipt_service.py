@@ -116,14 +116,22 @@ def test_upload_duplicate_and_extract_and_confirm(tmp_path, db, ledger):
     )
     assert again.transaction_id == confirmed.transaction_id
 
+
 def test_receipt_confirm_idempotent_keeps_balance(tmp_path, db, ledger):
     from app.models import Account
     from app.services.finance_service import available_balance
+
     storage = LocalReceiptStorage(tmp_path)
     actor = _user(db, ledger)
     data = _png_bytes()
     receipt, _ = receipt_service.upload_receipt(
-        db, actor, transaction_id=None, content_type="image/png", filename="r.png", data=data, storage=storage
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=data,
+        storage=storage,
     )
     account = db.get(Account, ledger.bank)
     category = Category(user_id=ledger.user, name="Food2", category_type="EXPENSE")
