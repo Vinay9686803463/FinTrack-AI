@@ -265,7 +265,7 @@ def forecast_monthly_income(
         ma = _moving_average(values, window=min(6, len(values)))
         for i in range(1, months + 1):
             m = _add_months(last_date, i)
-            result[m] = wa.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            result[m] = ma.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     elif method == "weighted_ma":
         n = min(len(values), 6)
@@ -296,45 +296,26 @@ def forecast_account_balance(
     months: int = 6,
     currency: str = "INR",
 ) -> dict[date, Decimal]:
-    """Forecast account balance for the next N months.
-
-    Uses actual income/expense forecasts plus opening balances and
-    any recurring transfers.
-    """
-    from app.services.analytics_periods import resolve
-
-    # Get actual historical balances
-    from app.services.analytics_service import Report as ArbReport
-    from app.services.analytics_periods import DAY, buckets, month_start
-
-    window = resolve(db, user_id, currency=currency, start=date.today(), end=date.today() + timedelta(days=365 * 2))
-    daily = {row.day: row for row in db.execute(
-        select(func.DATE(func.Transaction.transaction_date), func.coalesce(func.sum(Transaction.amount), ZERO)).where(
-            Transaction.user_id == user_id,
-            Transaction.is_void.is_(False),
-        ).group_by(func.DATE(func.Transaction.transaction_date))
-    ).all()}
-
-    # Simple: project based on recent monthly net
+    """Forecast total account balance for the next N months (currency-scoped)."""
     income_forecast = forecast_monthly_income(db, user_id, months=months, currency=currency)
     expense_forecast = forecast_monthly_expenses(db, user_id, months=months, currency=currency)
-
+    accounts = db.scalars(
+        select(Account).where(
+            Account.user_id == user_id,
+            Account.currency == currency,
+            Account.is_active.is_(True),
+        )
+    ).all()
+    opening = sum((current_account_balance(db, user_id, a.id) for a in accounts), ZERO)
     result: dict[date, Decimal] = {}
-    # Start from current balance
-    current_bal = current_account_balance(db, user_id, None)  # will be replaced per account
-
-    # Per-account simple projection
-    accounts = db.scalars(select(Account).where(Account.user_id == user_id, Account.currency == currency)).all()
-
-    for account in accounts:
-        opening = current_account_balance(db, user_id, account.id)
-        for i in range(1, months + 1):
-            m = list(income_forecast.keys())[i - 1] if i <= len(income_forecast) else list(income_forecast.keys())[-1] if income_forecast else None
-            inc = income_forecast.get(m, ZERO) if m else ZERO
-            exp = expense_forecast.get(m, ZERO) if m else ZERO
-            opening = opening + inc - exp
-            result[m] = opening.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
+    months_keys = sorted(set(income_forecast.keys()) | set(expense_forecast.keys()))
+    if not months_keys:
+        start_month = _month_start(date.today())
+        months_keys = [_add_months(start_month, i) for i in range(1, months + 1)]
+    running = opening
+    for m in months_keys[:months]:
+        running = running + income_forecast.get(m, ZERO) - expense_forecast.get(m, ZERO)
+        result[m] = running.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return result
 
 
@@ -391,3 +372,120 @@ def forecast_savings_goal_progress(
 
 # Alias for import compatibility
 forecast = forecast_monthly_expenses
+
+def _series_stats(values: list[Decimal]) -> dict[str, Decimal]:
+    if not values:
+        return {"mean": ZERO, "min": ZERO, "max": ZERO}
+    mean = (sum(values) / Decimal(len(values))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return {"mean": mean, "min": min(values), "max": max(values)}
+
+
+def forecast_cashflow(
+    db: Session,
+    user_id: UUID,
+    *,
+    months: int = 6,
+    currency: str = "INR",
+    method: str = "weighted_ma",
+) -> dict[date, dict[str, Decimal]]:
+    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method)
+    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method)
+    keys = sorted(set(income.keys()) | set(expenses.keys()))
+    return {
+        m: {
+            "income": income.get(m, ZERO),
+            "expenses": expenses.get(m, ZERO),
+            "net": (income.get(m, ZERO) - expenses.get(m, ZERO)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        }
+        for m in keys[:months]
+    }
+
+
+def backtest_expenses(
+    db: Session,
+    user_id: UUID,
+    *,
+    currency: str = "INR",
+    method: str = "weighted_ma",
+    window: int = 3,
+) -> dict[str, object]:
+    """Simple backtest: forecast each of last `window` months from prior history."""
+    history = _monthly_spending_history(db, user_id, currency=currency, months=24)
+    dates = sorted(history.keys())
+    if len(dates) < window + 2:
+        return {"mae": None, "wape": None, "samples": 0, "insufficient_data": True}
+    actuals: list[Decimal] = []
+    preds: list[Decimal] = []
+    for i in range(len(dates) - window, len(dates)):
+        train = {d: history[d] for d in dates[:i]}
+        if len(train) < 2:
+            continue
+        values = [train[d] for d in sorted(train.keys())]
+        if method == "moving_average":
+            pred = _moving_average(values, window=min(6, len(values)))
+        elif method == "trend":
+            trend = _linear_trend(values)
+            pred = max(values[-1] + trend, ZERO)
+        else:
+            n = min(len(values), 6)
+            weights = [float(j + 1) for j in range(n)]
+            total_w = sum(weights)
+            weights = [w / total_w for w in weights]
+            pred = _weighted_moving_average(values[-n:], weights)
+        preds.append(pred.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        actuals.append(history[dates[i]])
+    if not actuals:
+        return {"mae": None, "wape": None, "samples": 0, "insufficient_data": True}
+    errors = [abs(a - p) for a, p in zip(actuals, preds)]
+    mae = (sum(errors) / Decimal(len(errors))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    denom = sum(actuals)
+    wape = ((sum(errors) / denom) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if denom > 0 else None
+    return {"mae": str(mae), "wape": str(wape) if wape is not None else None, "samples": len(actuals), "insufficient_data": False}
+
+
+def forecast_summary(
+    db: Session,
+    user_id: UUID,
+    *,
+    months: int = 6,
+    currency: str = "INR",
+    method: str = "weighted_ma",
+) -> dict[str, object]:
+    expense_hist = _monthly_spending_history(db, user_id, currency=currency, months=24)
+    income_hist = _monthly_income_history(db, user_id, currency=currency, months=24)
+    min_months = 2
+    insufficient = len(expense_hist) < min_months and len(income_hist) < min_months
+    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method) if len(expense_hist) >= min_months else {}
+    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method) if len(income_hist) >= min_months else {}
+    cashflow = forecast_cashflow(db, user_id, months=months, currency=currency, method=method) if not insufficient else {}
+    balances = forecast_account_balance(db, user_id, months=months, currency=currency)
+    backtest = backtest_expenses(db, user_id, currency=currency, method=method)
+    exp_vals = list(expenses.values())
+    inc_vals = list(income.values())
+    uncertainty = {
+        "expense": {k: str(v) for k, v in _series_stats(exp_vals).items()},
+        "income": {k: str(v) for k, v in _series_stats(inc_vals).items()},
+        "method": method,
+        "history_months": {"expenses": len(expense_hist), "income": len(income_hist)},
+    }
+    explanation = []
+    if insufficient:
+        explanation.append("Insufficient historical data (need at least 2 months of income or expense history).")
+    else:
+        explanation.append(f"Forecast uses {method.replace('_', ' ')} over available owner-scoped history.")
+        explanation.append("Voided transactions and archived accounts are excluded; transfers are not counted as income/expense.")
+        if backtest.get("samples", 0):
+            explanation.append(f"Backtest on recent months: MAE={backtest['mae']}, WAPE={backtest['wape']}% ({backtest['samples']} samples).")
+    return {
+        "currency": currency,
+        "months": months,
+        "method": method,
+        "insufficient_data": insufficient,
+        "explanation": explanation,
+        "uncertainty": uncertainty,
+        "income": {str(k): str(v) for k, v in income.items()},
+        "expenses": {str(k): str(v) for k, v in expenses.items()},
+        "cashflow": {str(k): {kk: str(vv) for kk, vv in v.items()} for k, v in cashflow.items()},
+        "account_balance": {str(k): str(v) for k, v in balances.items()},
+        "backtest": backtest,
+    }

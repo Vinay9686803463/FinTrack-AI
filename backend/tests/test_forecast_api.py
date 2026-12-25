@@ -1,0 +1,90 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.models import Account, Category, Transaction, User
+from tests import auth_helpers as h
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+def app(engine):
+    app = h.test_app(engine)
+    yield app
+    app.state.database.dispose()
+
+
+def _seed(engine):
+    with Session(engine) as db:
+        user = db.query(User).filter(User.email == h.EMAIL).one()
+        account = db.query(Account).filter(Account.user_id == user.id).first()
+        expense = db.query(Category).filter(Category.user_id == user.id, Category.category_type == "EXPENSE").first()
+        income = db.query(Category).filter(Category.user_id == user.id, Category.category_type == "INCOME").first()
+        if not account or not expense or not income:
+            # create minimal fixtures
+            if not account:
+                account = Account(user_id=user.id, name="Bank", account_type="BANK", opening_balance=Decimal("0.00"), currency="INR")
+                db.add(account)
+                db.flush()
+            if not expense:
+                expense = Category(user_id=user.id, name="Food", category_type="EXPENSE")
+                db.add(expense)
+                db.flush()
+            if not income:
+                income = Category(user_id=user.id, name="Salary", category_type="INCOME")
+                db.add(income)
+                db.flush()
+        db.add_all([
+            Transaction(user_id=user.id, account_id=account.id, category_id=expense.id, transaction_type="EXPENSE", title="Jan", amount=Decimal("100.00"), transaction_date=date(2026, 1, 10)),
+            Transaction(user_id=user.id, account_id=account.id, category_id=expense.id, transaction_type="EXPENSE", title="Feb", amount=Decimal("200.00"), transaction_date=date(2026, 2, 10)),
+            Transaction(user_id=user.id, account_id=account.id, category_id=income.id, transaction_type="INCOME", title="Salary", amount=Decimal("500.00"), transaction_date=date(2026, 1, 1)),
+            Transaction(user_id=user.id, account_id=account.id, category_id=income.id, transaction_type="INCOME", title="Salary2", amount=Decimal("500.00"), transaction_date=date(2026, 2, 1)),
+        ])
+        db.commit()
+
+
+async def test_forecast_summary_and_endpoints_owner_scoped(app, engine):
+    h.account(engine)
+    _seed(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        r = await c.get("forecast/summary?months=3&currency=INR&method=moving_average")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["currency"] == "INR"
+        assert len(body["expenses"]) == 3
+        assert len(body["income"]) == 3
+        assert "backtest" in body
+        assert body["insufficient_data"] is False
+
+        r2 = await c.get("forecast/monthly-expenses?months=2&currency=INR")
+        assert r2.status_code == 200
+        assert len(r2.json()["forecast"]) == 2
+
+        r3 = await c.get("forecast/cashflow?months=2&currency=INR")
+        assert r3.status_code == 200
+        assert len(r3.json()["forecast"]) == 2
+
+        r4 = await c.get("forecast/backtest?currency=INR&method=moving_average&window=1")
+        assert r4.status_code == 200
+        assert "mae" in r4.json()
+
+
+async def test_forecast_requires_auth_and_validates_params(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        r = await c.get("forecast/summary")
+        assert r.status_code == 401
+        await h.login(c)
+        bad = await c.get("forecast/summary?method=bad")
+        assert bad.status_code == 422
+        bad2 = await c.get("forecast/summary?months=0")
+        assert bad2.status_code == 422

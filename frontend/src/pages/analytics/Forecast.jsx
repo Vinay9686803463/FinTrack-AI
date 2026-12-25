@@ -1,0 +1,78 @@
+import { useState } from 'react'
+import { useFinanceQuery, financeError } from '../../hooks/useFinance'
+import { finance } from '../../services/financeService'
+
+function Money({ value }) { return <span>{Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> }
+
+export default function Forecast() {
+  const [months, setMonths] = useState(6)
+  const [method, setMethod] = useState('weighted_ma')
+  const [currency, setCurrency] = useState('INR')
+  const q = useFinanceQuery(['forecast-summary', months, currency, method], () => finance.forecastSummary({ months, currency, method }))
+
+  return <div className="stack">
+    <div className="page-head">
+      <div>
+        <h1 className="page-title">Forecasting</h1>
+        <p className="page-sub">Projected income, expenses, cash flow, and balance using your historical data.</p>
+      </div>
+    </div>
+
+    <div className="panel row" style={{ gap: '1rem', flexWrap: 'wrap' }}>
+      <label className="field-wrap">Currency<input className="input" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} /></label>
+      <label className="field-wrap">Months<select className="select" value={months} onChange={(e) => setMonths(Number(e.target.value))}>{[3,6,12].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+      <label className="field-wrap">Method<select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
+        <option value="weighted_ma">Weighted moving average</option>
+        <option value="moving_average">Moving average</option>
+        <option value="trend">Trend</option>
+      </select></label>
+    </div>
+
+    {q.isLoading && <p role="status">Loading forecast…</p>}
+    {q.error && <p role="alert" className="error-text">{financeError(q.error)}</p>}
+    {q.data?.insufficient_data && <div className="panel"><p role="status">Insufficient historical data. Add at least 2 months of income or expense history to generate forecasts.</p></div>}
+
+    {q.data && !q.data.insufficient_data && <>
+      <div className="panel stack">
+        <h2 className="panel-title">Forecast explanation</h2>
+        <ul>{(q.data.explanation || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
+        <p className="muted">Uncertainty (mean/min/max): Expenses {q.data.uncertainty?.expense?.mean} / {q.data.uncertainty?.expense?.min} / {q.data.uncertainty?.expense?.max}; Income {q.data.uncertainty?.income?.mean} / {q.data.uncertainty?.income?.min} / {q.data.uncertainty?.income?.max}</p>
+        {q.data.backtest && <p className="muted">Backtest: MAE {q.data.backtest.mae ?? 'n/a'}, WAPE {q.data.backtest.wape ?? 'n/a'}% (samples {q.data.backtest.samples || 0})</p>}
+      </div>
+
+      <div className="panel stack">
+        <h2 className="panel-title">Cash flow projection</h2>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Month</th><th>Income</th><th>Expenses</th><th>Net</th><th>Projected balance</th></tr></thead>
+            <tbody>
+              {Object.entries(q.data.cashflow || {}).map(([month, row]) => (
+                <tr key={month}>
+                  <td>{month}</td>
+                  <td><Money value={row.income} /></td>
+                  <td><Money value={row.expenses} /></td>
+                  <td><Money value={row.net} /></td>
+                  <td><Money value={q.data.account_balance?.[month]} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="panel stack">
+        <h2 className="panel-title">Income / expense forecast</h2>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Month</th><th>Income</th><th>Expenses</th></tr></thead>
+            <tbody>
+              {Object.keys({ ...(q.data.income || {}), ...(q.data.expenses || {}) }).sort().map((month) => (
+                <tr key={month}><td>{month}</td><td><Money value={q.data.income?.[month]} /></td><td><Money value={q.data.expenses?.[month]} /></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>}
+  </div>
+}

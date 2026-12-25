@@ -51,3 +51,10 @@ def test_forecast_monthly_expenses_excludes_voids(db, ledger):
     assert len(result) == 1
     # should be based on 100 only
     assert next(iter(result.values())) == Decimal("100.00")
+
+def test_forecast_summary_smoke(db, ledger):
+    _add_expense(db, ledger, amount='100.00', when=date(2026, 1, 10))
+    _add_expense(db, ledger, amount='200.00', when=date(2026, 2, 10))
+    result = fs.forecast_summary(db, ledger.user, months=3, currency='INR', method='moving_average')
+    assert result['insufficient_data'] is False
+    assert len(result['expenses']) == 3

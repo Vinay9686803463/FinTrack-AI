@@ -28,6 +28,7 @@ const Plans = lazy(() => import('../pages/plans/Plans'))
 const Notifications = lazy(() => import('../pages/notifications/Notifications'))
 const Imports = lazy(() => import('../pages/reports/Imports'))
 const ReceiptsPage = lazy(() => import('../pages/transactions/ReceiptsPage'))
+const Forecast = lazy(() => import('../pages/analytics/Forecast'))
 const Reports = lazy(() => import('../pages/reports/Reports'))
 const Tags = lazy(() => import('../pages/transactions/Tags'))
 const Budgets = lazy(() => import('../pages/budgets/Budgets'))
@@ -81,7 +82,7 @@ function titleFor(pathname) {
   return 'Page not found | FinTrack AI'
 }
 
-const WORKSPACE_PREFIXES = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', ...Object.keys(workflowPages).map(path => `/${path}`)]
+const WORKSPACE_PREFIXES = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', '/forecast', ...Object.keys(workflowPages).map(path => `/${path}`)]
 
 export default function AppRoutes() {
   const { pathname, hash } = useLocation()
@@ -127,6 +128,7 @@ export default function AppRoutes() {
               <Route path="/tags" element={<Tags />} />
               <Route path="/imports" element={<Imports />} />
               <Route path="/receipts" element={<ReceiptsPage />} />
+              <Route path="/forecast" element={<Forecast />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/budgets" element={<Budgets />} />
               <Route path="/goals" element={<Goals />} />

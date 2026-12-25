@@ -118,6 +118,22 @@ export const finance = {
   addGoalContribution: (id, data) => send('post', `/goals/${id}/contributions`, data),
 
   aiStatus: () => p('/ai/status'),
+
+  forecastSummary: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.months) q.set('months', params.months)
+    if (params.currency) q.set('currency', params.currency)
+    if (params.method) q.set('method', params.method)
+    const s = q.toString()
+    return p(`/forecast/summary${s ? `?${s}` : ''}`)
+  },
+  forecastBacktest: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.currency) q.set('currency', params.currency)
+    if (params.method) q.set('method', params.method)
+    const s = q.toString()
+    return p(`/forecast/backtest${s ? `?${s}` : ''}`)
+  },
   aiUsage: () => p('/ai/usage'),
   aiConsent: (granted) => send('post', '/ai/consent', { granted }),
   aiConversations: () => p('/ai/conversations'),
