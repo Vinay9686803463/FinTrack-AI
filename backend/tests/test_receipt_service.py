@@ -700,3 +700,57 @@ def test_confirm_creates_audit_and_links_transaction(tmp_path, db, ledger):
     )
     actions = {log.action for log in logs}
     assert "CREATE" in actions
+
+
+def test_upload_cleans_up_storage_when_db_commit_fails(tmp_path, db, ledger, monkeypatch):
+    import pytest
+
+    from app.repositories.finance_repository import FinanceError
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+
+    def boom():
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(db, "commit", boom)
+    with pytest.raises(FinanceError):
+        receipt_service.upload_receipt(
+            db,
+            actor,
+            transaction_id=None,
+            content_type="image/png",
+            filename="r.png",
+            data=_png_bytes(),
+            storage=storage,
+        )
+    assert list(tmp_path.rglob("*.png")) == []
+
+
+def test_upload_rolls_back_db_when_storage_save_fails(tmp_path, db, ledger, monkeypatch):
+    import pytest
+
+    from app.models import Receipt
+    from app.repositories.finance_repository import FinanceError
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+
+    def boom(key, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(storage, "save", boom)
+    with pytest.raises(FinanceError):
+        receipt_service.upload_receipt(
+            db,
+            actor,
+            transaction_id=None,
+            content_type="image/png",
+            filename="r.png",
+            data=_png_bytes(),
+            storage=storage,
+        )
+    count = db.query(Receipt).filter(Receipt.user_id == actor.id).count()
+    assert count == 0
+
+
