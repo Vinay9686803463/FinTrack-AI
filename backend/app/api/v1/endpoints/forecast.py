@@ -12,9 +12,7 @@ router = APIRouter(prefix="/forecast", tags=["Forecasting"])
 
 Months = Annotated[int, Query(ge=1, le=24)]
 Currency = Annotated[str, Query(min_length=3, max_length=3)]
-Method = Annotated[
-    Literal["moving_average", "weighted_ma", "trend"], Query(default="weighted_ma")
-]
+Method = Annotated[Literal["moving_average", "weighted_ma", "trend"], Query()]
 Window = Annotated[int, Query(ge=1, le=12)]
 
 
