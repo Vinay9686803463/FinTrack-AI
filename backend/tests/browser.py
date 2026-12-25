@@ -11,6 +11,7 @@ from threading import Thread
 
 import uvicorn
 from alembic import command
+from pydantic import SecretStr
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
@@ -18,6 +19,7 @@ from sqlalchemy.pool import NullPool
 from app.core.logging import logger
 from app.db.seed import seed_categories
 from app.models import Account, Category
+from app.services.ai_service import AIService, MockAIProvider
 from app.services.finance_service import local_date
 from tests.auth_helpers import EMAIL, PASSWORD, account, test_app
 from tests.conftest import alembic_config
@@ -62,6 +64,11 @@ def main() -> None:
         )
         logger.setLevel("WARNING")
         app.state.mail.capture = Path(inbox)
+        # Automated E2E environment: use the mock AI provider so chat flows
+        # can be exercised without live Gemini credentials or API costs.
+        settings = app.state.settings.model_copy(update={"gemini_api_key": SecretStr("test-key")})
+        app.state.settings = settings
+        app.state.ai = AIService(settings, provider=MockAIProvider(text="Mock AI response."))
         config = uvicorn.Config(app, access_log=False, proxy_headers=False, log_level="warning")
         service = uvicorn.Server(config)
         thread = Thread(target=service.run, kwargs={"sockets": [sock]})

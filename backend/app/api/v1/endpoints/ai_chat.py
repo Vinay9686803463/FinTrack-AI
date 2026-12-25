@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.api.dependencies import DB, Verified, csrf
 from app.schemas.ai_chat import (
@@ -32,16 +32,14 @@ def get_conversation(conversation_id: UUID, db: DB, user: Verified):
 
 
 @router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
-def rename_conversation(
-    conversation_id: UUID, data: ConversationRename, db: DB, user: Verified
-):
+def rename_conversation(conversation_id: UUID, data: ConversationRename, db: DB, user: Verified):
     return ConversationOut.model_validate(
         svc.rename_conversation(db, user.id, conversation_id, data.title)
     )
 
 
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
-def messages(conversation_id: UUID, db: DB, user: Verified, limit: int = 200):
+def messages(conversation_id: UUID, db: DB, user: Verified, limit: int = Query(200, ge=1, le=500)):
     return [
         MessageOut.model_validate(m)
         for m in svc.list_messages(db, user.id, conversation_id, limit=limit)
