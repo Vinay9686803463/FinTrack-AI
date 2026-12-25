@@ -199,6 +199,8 @@ def forecast_monthly_expenses(
     months: int = 6,
     currency: str = "INR",
     method: str = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Forecast monthly expenses for the next N months.
 
@@ -207,7 +209,7 @@ def forecast_monthly_expenses(
     - 'weighted_ma': weighted MA giving more recent months higher weight
     - 'trend': linear trend extrapolation
     """
-    history = _monthly_spending_history(db, user_id, currency=currency, months=max(months + 6, 24))
+    history = _monthly_spending_history(db, user_id, currency=currency, months=max(months + 6, 24), account_id=account_id, category_id=category_id)
     if not history:
         return {}
 
@@ -254,9 +256,11 @@ def forecast_monthly_income(
     months: int = 6,
     currency: str = "INR",
     method: str = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Forecast monthly income for the next N months."""
-    history = _monthly_income_history(db, user_id, currency=currency, months=max(months + 6, 24))
+    history = _monthly_income_history(db, user_id, currency=currency, months=max(months + 6, 24), account_id=account_id, category_id=category_id)
     if not history:
         return {}
 
@@ -395,9 +399,11 @@ def forecast_cashflow(
     months: int = 6,
     currency: str = "INR",
     method: str = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[date, dict[str, Decimal]]:
-    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method)
-    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method)
+    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id)
+    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id)
     keys = sorted(set(income.keys()) | set(expenses.keys()))
     return {
         m: {
@@ -551,14 +557,16 @@ def forecast_summary(
     months: int = 6,
     currency: str = "INR",
     method: str = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[str, object]:
-    expense_hist = _monthly_spending_history(db, user_id, currency=currency, months=24)
-    income_hist = _monthly_income_history(db, user_id, currency=currency, months=24)
+    expense_hist = _monthly_spending_history(db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id)
+    income_hist = _monthly_income_history(db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id)
     min_months = 2
     insufficient = len(expense_hist) < min_months and len(income_hist) < min_months
-    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method) if len(expense_hist) >= min_months else {}
-    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method) if len(income_hist) >= min_months else {}
-    cashflow = forecast_cashflow(db, user_id, months=months, currency=currency, method=method) if not insufficient else {}
+    expenses = forecast_monthly_expenses(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id) if len(expense_hist) >= min_months else {}
+    income = forecast_monthly_income(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id) if len(income_hist) >= min_months else {}
+    cashflow = forecast_cashflow(db, user_id, months=months, currency=currency, method=method, account_id=account_id, category_id=category_id) if not insufficient else {}
     balances = forecast_account_balance(db, user_id, months=months, currency=currency)
     backtest = backtest_expenses(db, user_id, currency=currency, method=method)
     exp_vals = list(expenses.values())

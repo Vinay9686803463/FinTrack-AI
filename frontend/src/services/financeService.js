@@ -124,6 +124,8 @@ export const finance = {
     if (params.months) q.set('months', params.months)
     if (params.currency) q.set('currency', params.currency)
     if (params.method) q.set('method', params.method)
+    if (params.account_id) q.set('account_id', params.account_id)
+    if (params.category_id) q.set('category_id', params.category_id)
     const s = q.toString()
     return p(`/forecast/summary${s ? `?${s}` : ''}`)
   },

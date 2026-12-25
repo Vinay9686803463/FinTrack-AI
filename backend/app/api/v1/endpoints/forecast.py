@@ -17,8 +17,10 @@ def forecast_summary(
     months: int = Query(default=6, ge=1, le=24),
     currency: str = Query(default="INR", min_length=3, max_length=3),
     method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
+    account_id: UUID | None = Query(default=None),
+    category_id: UUID | None = Query(default=None),
 ):
-    return fs.forecast_summary(db, user.id, months=months, currency=currency.upper(), method=method)
+    return fs.forecast_summary(db, user.id, months=months, currency=currency.upper(), method=method, account_id=account_id, category_id=category_id)
 
 
 @router.get("/monthly-expenses", response_model=dict)
