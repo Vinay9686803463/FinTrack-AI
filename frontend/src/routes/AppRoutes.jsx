@@ -81,12 +81,14 @@ function titleFor(pathname) {
   return 'Page not found | FinTrack AI'
 }
 
+export const WORKSPACE_PREFIXES = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', ...Object.keys(workflowPages).map(path => `/${path}`)]
+
 export default function AppRoutes() {
   const { pathname, hash } = useLocation()
   const home = pathname === '/'
   const auth = ['/login', '/sign-in', '/register', '/forgot-password', '/reset-password',
     '/check-email', '/verify-email', '/auth/google/callback'].includes(pathname)
-  const workspace = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', ...Object.keys(workflowPages).map(path => `/${path}`)].some((p) => pathname === p || pathname.startsWith(p + '/'))
+  const workspace = WORKSPACE_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))
 
   useEffect(() => { restoreAuth() }, [])
 
