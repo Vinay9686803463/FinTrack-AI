@@ -25,6 +25,7 @@ class Receipt(Owned, Timestamps, Base):
             name="private_key",
         ),
         Index(None, "user_id", "transaction_id"),
+        Index("ix_receipts_user_id_file_hash", "user_id", "file_hash"),
     )
 
     transaction_id: Mapped[UUID | None] = mapped_column()
