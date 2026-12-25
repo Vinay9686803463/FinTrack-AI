@@ -296,3 +296,9 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 - Playwright: `frontend/e2e/forecast.spec.js` **1 passed** (sidebar nav + direct nav + insufficient-data state).
 - **Remaining to fully close 8E:** visual charts (reuse existing chart components), complete account/category filters, richer recurring/budget/savings detail, full grouped parameterized matrix (MAE/WAPE zero-denom explicit, Decimal/currency separation, transfer/refund/void/month-year boundaries, owner isolation), forecast docs, STEP_8_REPORT/feature checklist updates. Marked NOT complete.
 - 8F-8J, Step 9, Step 10, Batch 5 not started.
+
+## Batch 4 / 8E progress update (charts increment - still NOT fully closed)
+- Forecast.jsx: added Recharts income-vs-expense and cashflow-vs-balance line charts (reusing installed `recharts`).
+- Verified: frontend lint PASS, `forecast.test.jsx` 1 PASS, frontend build PASS, `git diff --check` PASS.
+- Still not closed for 8E: account/category filters not implemented in API/UI (only currency/months/method supported), richer recurring/budget/savings detail, full grouped parameterized backend matrix (MAE/WAPE zero-denom/Decimal/currency separation/transfer/refund/void/month-year boundaries/projection accuracy/owner isolation/invalid params), Forecast Playwright with populated deterministic data + filter changes + chart/table assertions, forecasting docs/STEP_8_REPORT/feature checklist updates.
+- 8F-8J, Step 9, Step 10, Batch 5 not started.

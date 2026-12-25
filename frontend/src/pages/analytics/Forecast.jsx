@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts'
 import { useFinanceQuery, financeError } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 
@@ -33,6 +34,40 @@ export default function Forecast() {
     {q.data?.insufficient_data && <div className="panel"><p role="status">Insufficient historical data. Add at least 2 months of income or expense history to generate forecasts.</p></div>}
 
     {q.data && !q.data.insufficient_data && <>
+      <div className="panel stack">
+        <h2 className="panel-title">Income vs expenses forecast</h2>
+        <div style={{ width: '100%', height: 280 }}>
+          <ResponsiveContainer>
+            <LineChart data={Object.keys({ ...(q.data.income || {}), ...(q.data.expenses || {}) }).sort().map((month) => ({ month, income: Number(q.data.income?.[month] || 0), expenses: Number(q.data.expenses?.[month] || 0) }))}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="month" />
+              <YAxis />
+              <Tooltip />
+              <Legend />
+              <Line type="monotone" dataKey="income" stroke="#16a34a" />
+              <Line type="monotone" dataKey="expenses" stroke="#dc2626" />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      <div className="panel stack">
+        <h2 className="panel-title">Cash flow and balance projection</h2>
+        <div style={{ width: '100%', height: 280 }}>
+          <ResponsiveContainer>
+            <LineChart data={Object.entries(q.data.cashflow || {}).map(([month, row]) => ({ month, net: Number(row.net || 0), balance: Number(q.data.account_balance?.[month] || 0) }))}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis dataKey="month" />
+              <YAxis />
+              <Tooltip />
+              <Legend />
+              <Line type="monotone" dataKey="net" stroke="#2563eb" />
+              <Line type="monotone" dataKey="balance" stroke="#7c3aed" />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
       <div className="panel stack">
         <h2 className="panel-title">Forecast explanation</h2>
         <ul>{(q.data.explanation || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
