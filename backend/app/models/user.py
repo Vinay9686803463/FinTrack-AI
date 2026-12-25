@@ -12,6 +12,7 @@ if TYPE_CHECKING:
         Account,
         AIConversation,
         AIMessage,
+        AIUsageDaily,
         Announcement,
         AuditLog,
         BillReminder,
