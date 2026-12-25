@@ -125,3 +125,6 @@ class User(Timestamps, Base):
     updated_settings: Mapped[list["SystemSetting"]] = relationship(
         back_populates="editor", passive_deletes="all"
     )
+    ai_usage_daily: Mapped[list["AIUsageDaily"]] = relationship(
+        back_populates="user", passive_deletes="all"
+    )

@@ -25,6 +25,7 @@ from app.models.transaction_tag import TransactionTag, TransactionTagLink
 from app.models.transfer import Transfer
 from app.models.user import User
 from app.models.user_settings import UserSettings
+from app.models.ai_usage import AIUsageDaily
 
 __all__ = [
     "AIConversation",

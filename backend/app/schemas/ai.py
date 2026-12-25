@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -24,3 +26,22 @@ class AIStatus(BaseModel):
     model: str
     available: bool
     reason: str | None = None
+    consent_required: bool = True
+    consent_granted: bool = False
+    consented_at: datetime | None = None
+    daily_limit: int = 0
+    used_today: int = 0
+    remaining_today: int = 0
+
+
+class AIConsentUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    granted: bool
+
+
+class AIUsageSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    usage_date: str
+    request_count: int
+    prompt_tokens: int
+    response_tokens: int

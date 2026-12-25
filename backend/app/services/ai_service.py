@@ -8,14 +8,20 @@ sanitized before reaching API responses/logs.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from time import perf_counter
 from typing import Protocol
+from uuid import UUID
 
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.logging import logger
-from app.schemas.ai import AIResult, AIStatus, AIUsage
+from app.models import AIUsageDaily, UserSettings
+from app.schemas.ai import AIResult, AIStatus, AIUsage, AIUsageSummary
 
 
 class AIUnavailable(RuntimeError):
@@ -43,7 +49,7 @@ class MockAIProvider:
             model=self.model,
             provider=self.name,
             latency_ms=1,
-            usage=AIUsage(),
+            usage=AIUsage(prompt_tokens=1, response_tokens=1, total_tokens=2),
         )
 
 
@@ -84,7 +90,7 @@ class GeminiProvider:
                 if not text:
                     raise AIUnavailable("AI assistant returned an empty response.")
                 usage = getattr(response, "usage_metadata", None)
-                return AIResult(
+                result = AIResult(
                     text=text,
                     model=self.model,
                     provider=self.name,
@@ -95,6 +101,9 @@ class GeminiProvider:
                         total_tokens=getattr(usage, "total_token_count", None),
                     ),
                 )
+                if schema is not None:
+                    schema.model_validate_json(result.text)
+                return result
             except AIUnavailable:
                 raise
             except Exception as exc:  # provider/transport errors are sanitized
@@ -111,39 +120,108 @@ class GeminiProvider:
         raise AIUnavailable("AI assistant is temporarily unavailable.")
 
 
+def _settings(db: Session, user_id: UUID) -> UserSettings:
+    settings = db.scalar(select(UserSettings).where(UserSettings.user_id == user_id))
+    if settings is None:
+        settings = UserSettings(user_id=user_id)
+        db.add(settings)
+        db.flush()
+    return settings
+
+
 class AIService:
     def __init__(self, settings: Settings, provider: AIProvider | None = None):
         self.settings = settings
         self.provider = provider or GeminiProvider(settings)
-        self._requests: dict[str, list[float]] = {}
 
-    def status(self) -> AIStatus:
+    def _today(self) -> date:
+        return datetime.now(UTC).date()
+
+    def _usage_row(self, db: Session, user_id: UUID) -> AIUsageDaily | None:
+        return db.scalar(
+            select(AIUsageDaily).where(
+                AIUsageDaily.user_id == user_id, AIUsageDaily.usage_date == self._today()
+            )
+        )
+
+    def status(self, db: Session, user_id: UUID) -> AIStatus:
         configured = bool(self.settings.gemini_api_key)
+        prefs = _settings(db, user_id)
+        used = self._usage_row(db, user_id)
+        used_today = used.request_count if used else 0
+        limit = self.settings.ai_daily_request_limit
         return AIStatus(
             configured=configured,
             provider=self.provider.name,
             model=getattr(self.provider, "model", self.settings.gemini_model),
             available=configured,
             reason=None if configured else "Gemini is not configured.",
+            consent_required=True,
+            consent_granted=bool(prefs.ai_enabled and prefs.ai_data_consent_at),
+            consented_at=prefs.ai_data_consent_at,
+            daily_limit=limit,
+            used_today=used_today,
+            remaining_today=max(limit - used_today, 0),
         )
 
-    def _enforce_limit(self, user_id: str) -> None:
-        from time import time
+    def set_consent(self, db: Session, user_id: UUID, *, granted: bool) -> AIStatus:
+        prefs = _settings(db, user_id)
+        prefs.ai_enabled = granted
+        prefs.ai_data_consent_at = datetime.now(UTC) if granted else None
+        db.commit()
+        db.refresh(prefs)
+        return self.status(db, user_id)
 
-        now = time()
-        window = [ts for ts in self._requests.get(user_id, []) if now - ts < 86400]
-        if len(window) >= self.settings.ai_daily_request_limit:
+    def reserve_quota(self, db: Session, user_id: UUID) -> None:
+        limit = self.settings.ai_daily_request_limit
+        stmt = (
+            insert(AIUsageDaily)
+            .values(user_id=user_id, usage_date=self._today(), request_count=1, prompt_tokens=0, response_tokens=0)
+            .on_conflict_do_update(
+                index_elements=[AIUsageDaily.user_id, AIUsageDaily.usage_date],
+                set_={"request_count": AIUsageDaily.request_count + 1},
+                where=AIUsageDaily.request_count < limit,
+            )
+            .returning(AIUsageDaily.request_count)
+        )
+        count = db.scalar(stmt)
+        if count is None:
+            db.rollback()
             raise AIUnavailable("AI daily limit reached. Try again later.")
-        window.append(now)
-        self._requests[user_id] = window
 
-    def generate_text(self, *, user_id: str, prompt: str, system: str) -> AIResult:
+    def record_usage(self, db: Session, user_id: UUID, usage: AIUsage) -> None:
+        row = self._usage_row(db, user_id)
+        if row is None:
+            return
+        row.prompt_tokens += usage.prompt_tokens or 0
+        row.response_tokens += usage.response_tokens or 0
+        db.commit()
+
+    def usage_summary(self, db: Session, user_id: UUID) -> AIUsageSummary:
+        row = self._usage_row(db, user_id)
+        today = self._today().isoformat()
+        if row is None:
+            return AIUsageSummary(usage_date=today, request_count=0, prompt_tokens=0, response_tokens=0)
+        return AIUsageSummary(
+            usage_date=today,
+            request_count=row.request_count,
+            prompt_tokens=row.prompt_tokens,
+            response_tokens=row.response_tokens,
+        )
+
+    def generate_text(
+        self, *, db: Session, user_id: UUID, prompt: str, system: str, consented: bool
+    ) -> AIResult:
+        if not consented:
+            raise AIUnavailable("AI data consent is required before using the assistant.")
         if not prompt.strip():
             raise AIUnavailable("A question is required.")
         if len(prompt) > self.settings.ai_max_input_chars:
             raise AIUnavailable("The request is too large.")
-        self._enforce_limit(user_id)
+        self.reserve_quota(db, user_id)
+        db.commit()  # persist quota reservation before external call
         result = self.provider.generate(prompt=prompt, system=system, schema=None)
+        self.record_usage(db, user_id, result.usage)
         logger.info(
             "ai.request",
             extra={

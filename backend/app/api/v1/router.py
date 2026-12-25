@@ -1,8 +1,10 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    ai_chat,
     accounts,
     analytics,
+    ai,
     auth,
     bills,
     budgets,
@@ -33,6 +35,8 @@ router.include_router(finance.router)
 router.include_router(budgets.router)
 router.include_router(goals.router)
 router.include_router(analytics.router)
+router.include_router(ai.router)
+router.include_router(ai_chat.router)
 router.include_router(tags.router)
 router.include_router(notifications.router)
 router.include_router(schedules.router)

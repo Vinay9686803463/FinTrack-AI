@@ -148,7 +148,7 @@ def verify_migrations() -> None:
         assert not set(inspect(engine).get_table_names()) - {"alembic_version"}
         run("upgrade", "head")
         tables = set(inspect(engine).get_table_names()) - {"alembic_version"}
-        assert len(tables) == 33
+        assert len(tables) == 34
         with engine.connect() as connection:
             print(
                 "PostgreSQL", connection.scalar(text("SHOW server_version")), len(tables), "tables"

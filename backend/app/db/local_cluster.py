@@ -24,7 +24,7 @@ MARKER = ROOT / "fintrack-initialized"
 DB_NAME = "fintrack_dev"
 OWNER_ROLE = "fintrack_owner"
 APP_ROLE = "fintrack_app"
-EXPECTED_REVISION = "0008_planning_integrity"
+EXPECTED_REVISION = "0009_ai_infrastructure"
 LIBPQ_OVERRIDES = ("PGHOSTADDR", "PGSERVICE", "PGOPTIONS", "PGSERVICEFILE")
 
 

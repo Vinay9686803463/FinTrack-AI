@@ -1,7 +1,8 @@
+from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, String, false, true
+from sqlalchemy import DateTime, ForeignKey, String, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Timestamps
@@ -25,4 +26,5 @@ class UserSettings(Timestamps, Base):
     bill_reminders: Mapped[bool] = mapped_column(server_default=true())
     monthly_reports: Mapped[bool] = mapped_column(server_default=false())
     ai_enabled: Mapped[bool] = mapped_column(server_default=false())
+    ai_data_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     user: Mapped["User"] = relationship(back_populates="settings")
