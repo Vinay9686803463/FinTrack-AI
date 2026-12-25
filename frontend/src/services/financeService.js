@@ -119,6 +119,19 @@ export const finance = {
 
   aiStatus: () => p('/ai/status'),
 
+  anomalies: (currency = 'INR', signal) => read('/anomaly/user', { currency }, signal),
+  anomalyHistory: (signal) => read('/anomaly/history', {}, signal),
+  generateAnomalies: (currency = 'INR') => send('post', `/anomaly/generate?currency=${currency}`),
+  acknowledgeAnomaly: (id) => send('post', `/anomaly/${encodeURIComponent(id)}/acknowledge`),
+  dismissAnomaly: (id) => send('post', `/anomaly/${encodeURIComponent(id)}/dismiss`),
+
+  recommendations: (currency = 'INR', minPriority, signal) =>
+    read('/savings-recs', { currency, ...(minPriority ? { min_priority: minPriority } : {}) }, signal),
+  recommendationHistory: (signal) => read('/savings-recs/history', {}, signal),
+  generateRecommendations: (currency = 'INR') => send('post', `/savings-recs/generate?currency=${currency}`),
+  acknowledgeRecommendation: (id) => send('post', `/savings-recs/${encodeURIComponent(id)}/acknowledge`),
+  dismissRecommendation: (id) => send('post', `/savings-recs/${encodeURIComponent(id)}/dismiss`),
+
   forecastSummary: (params = {}) => {
     const q = new URLSearchParams()
     if (params.months) q.set('months', params.months)

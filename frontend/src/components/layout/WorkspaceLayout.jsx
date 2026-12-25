@@ -1,5 +1,5 @@
 import { ArrowLeftRight, BarChart3, Bot, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X, Banknote, Target, TrendingUp } from 'lucide-react'
-import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, ReceiptText, Repeat, Tag } from 'lucide-react'
+import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, PiggyBank, ReceiptText, Repeat, ShieldAlert, Tag } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import NotificationBell from './NotificationBell'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -29,6 +29,8 @@ const links = [
   { to: '/goals', label: 'Savings Goals', icon: Target },
   { to: '/notifications', label: 'Notifications', icon: Bell },
   { to: '/forecast', label: 'Forecast', icon: TrendingUp, group: 'Data & reports' },
+  { to: '/anomalies', label: 'Unusual spending', icon: ShieldAlert, group: 'Insights' },
+  { to: '/savings-insights', label: 'Savings insights', icon: PiggyBank },
   { to: '/receipts', label: 'Receipts', icon: FileSpreadsheet, group: 'Data & reports' },
   { to: '/imports', label: 'Import CSV', icon: FileSpreadsheet, group: 'Data & reports' },
   { to: '/exports', label: 'Export CSV', icon: FileDown },
