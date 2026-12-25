@@ -161,3 +161,44 @@ async def test_receipt_confirm_rejects_other_user_account(app, engine):
             },
         )
         assert conf.status_code == 404
+
+
+async def test_receipt_extract_retry_after_failure(app, engine):
+    from app.services.receipt_extraction import ReceiptExtractionUnavailable
+
+    class FailOnce:
+        name = "mock"
+
+        def __init__(self):
+            self.calls = 0
+
+        def extract(self, *, content_type, data, filename):
+            self.calls += 1
+            if self.calls == 1:
+                raise ReceiptExtractionUnavailable("temporary")
+            from decimal import Decimal
+
+            from app.schemas.receipts import ReceiptExtraction
+
+            return ReceiptExtraction(
+                merchant_name="Ok",
+                total_amount=Decimal("1.00"),
+                currency="INR",
+                warnings=[],
+            )
+
+    app.state.receipt_extractor = FailOnce()
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        token = c.cookies.get("csrf_token")
+        if token:
+            c.headers["X-CSRF-Token"] = token
+        png = _png_bytes()
+        up = await c.post("receipts/upload", files={"file": ("r.png", png, "image/png")})
+        rid = up.json()["id"]
+        bad = await c.post(f"receipts/{rid}/extract")
+        assert bad.status_code == 503
+        ok = await c.post(f"receipts/{rid}/extract")
+        assert ok.status_code == 200
+        assert ok.json()["processing_status"] == "COMPLETED"
