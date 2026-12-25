@@ -214,38 +214,68 @@ def test_year_boundary_month_progression(db, ledger):
     )
     assert list(result.keys()) == [date(2026, 1, 1), date(2026, 2, 1), date(2026, 3, 1)]
 
+
 def test_month_boundary_and_projection_accuracy(db, ledger):
     # Jan/Feb history should produce March forecast (next month) with exact moving average
-    _add_expense(db, ledger, amount='100.00', when=date(2026, 1, 31))
-    _add_expense(db, ledger, amount='200.00', when=date(2026, 2, 1))
+    _add_expense(db, ledger, amount="100.00", when=date(2026, 1, 31))
+    _add_expense(db, ledger, amount="200.00", when=date(2026, 2, 1))
     result = fs.forecast_monthly_expenses(
-        db, ledger.user, months=2, currency='INR', method='moving_average'
+        db, ledger.user, months=2, currency="INR", method="moving_average"
     )
     assert list(result.keys()) == [date(2026, 3, 1), date(2026, 4, 1)]
-    assert list(result.values()) == [Decimal('150.00'), Decimal('150.00')]
+    assert list(result.values()) == [Decimal("150.00"), Decimal("150.00")]
+
 
 def test_december_january_boundary_and_decimal_accuracy(db, ledger):
-    _add_expense(db, ledger, amount='10.01', when=date(2025, 12, 15))
-    _add_expense(db, ledger, amount='20.02', when=date(2026, 1, 15))
-    result = fs.forecast_monthly_expenses(db, ledger.user, months=2, currency='INR', method='moving_average')
+    _add_expense(db, ledger, amount="10.01", when=date(2025, 12, 15))
+    _add_expense(db, ledger, amount="20.02", when=date(2026, 1, 15))
+    result = fs.forecast_monthly_expenses(
+        db, ledger.user, months=2, currency="INR", method="moving_average"
+    )
     assert list(result.keys()) == [date(2026, 2, 1), date(2026, 3, 1)]
-    assert list(result.values()) == [Decimal('15.02'), Decimal('15.02')]
+    assert list(result.values()) == [Decimal("15.02"), Decimal("15.02")]
 
 
 def test_transfer_records_do_not_affect_expense_forecast(db, ledger):
-    # Transfers are stored in transfers table, not as EXPENSE transactions; no expense history => no forecast
-    result = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency='INR', method='moving_average')
+    # Transfers are stored in transfers table, not as EXPENSE transactions
+    result = fs.forecast_monthly_expenses(
+        db, ledger.user, months=1, currency="INR", method="moving_average"
+    )
     assert result == {}
 
 
 def test_positive_account_filter(db, ledger):
-    _add_expense(db, ledger, amount='100.00', when=date(2026, 1, 10))
-    _add_expense(db, ledger, amount='100.00', when=date(2026, 2, 10))
-    # second account same currency
+    _add_expense(db, ledger, amount="100.00", when=date(2026, 1, 10))
+    _add_expense(db, ledger, amount="100.00", when=date(2026, 2, 10))
     from app.models import Account
-    other = Account(user_id=ledger.user, name='Other', account_type='BANK', opening_balance=Decimal('0.00'), currency='INR')
-    db.add(other); db.flush()
-    db.add(Transaction(user_id=ledger.user, account_id=other.id, category_id=ledger.expense, transaction_type='EXPENSE', title='x', amount=Decimal('999.00'), transaction_date=date(2026, 1, 11)))
+
+    other = Account(
+        user_id=ledger.user,
+        name="Other",
+        account_type="BANK",
+        opening_balance=Decimal("0.00"),
+        currency="INR",
+    )
+    db.add(other)
     db.flush()
-    filtered = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency='INR', method='moving_average', account_id=ledger.bank)
-    assert next(iter(filtered.values())) == Decimal('100.00')
+    db.add(
+        Transaction(
+            user_id=ledger.user,
+            account_id=other.id,
+            category_id=ledger.expense,
+            transaction_type="EXPENSE",
+            title="x",
+            amount=Decimal("999.00"),
+            transaction_date=date(2026, 1, 11),
+        )
+    )
+    db.flush()
+    filtered = fs.forecast_monthly_expenses(
+        db,
+        ledger.user,
+        months=1,
+        currency="INR",
+        method="moving_average",
+        account_id=ledger.bank,
+    )
+    assert next(iter(filtered.values())) == Decimal("100.00")

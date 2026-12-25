@@ -331,6 +331,7 @@ async def test_forecast_api_account_and_category_filters(app, engine):
         assert bt.status_code == 200
         assert bt.json()["insufficient_data"] is True
 
+
 async def test_forecast_cross_owner_category_id_does_not_leak(app, engine):
     h.account(engine)
     _seed(engine)
@@ -371,8 +372,8 @@ async def test_forecast_cross_owner_category_id_does_not_leak(app, engine):
         other_category_id = other_cat.id
     async with h.client(app) as c:
         await h.login(c)
-        r = await c.get(f'forecast/summary?months=3&currency=INR&category_id={other_category_id}')
+        r = await c.get(f"forecast/summary?months=3&currency=INR&category_id={other_category_id}")
         assert r.status_code == 200
         body = r.json()
-        assert body['expenses'] == {}
-        assert body['insufficient_data'] is True
+        assert body["expenses"] == {}
+        assert body["insufficient_data"] is True

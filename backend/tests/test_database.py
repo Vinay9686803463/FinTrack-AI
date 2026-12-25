@@ -189,7 +189,8 @@ def test_upgrade_preserves_existing_ledger(pg_server):
 def test_preflight_and_session_rollback(engine):
     settings = local_settings(database_url=engine.url.render_as_string(hide_password=False))
     version, tables, revision = inspect_database(engine.url, engine.url.database, settings)
-    assert int(version) >= 150000 and tables == 36 and revision == "0011_receipt_hash_and_extraction"
+    assert int(version) >= 150000 and tables == 36
+    assert revision == "0011_receipt_hash_and_extraction"
     database = Database(settings)
     with pytest.raises(RuntimeError), database.session() as session:
         session.add(User(email="rollback@example.test", full_name="Rollback"))
