@@ -62,3 +62,18 @@ Not started.
 
 ## Next safe action
 Add 8B ownership/failure tests, then implement frontend AI Assistant page + protected route/nav + consent controls; run frontend lint/tests/build and targeted E2E. After 8B verified, continue 8C categorization.
+
+## Checkpoint update (this turn)
+- Added 8B backend ownership and provider-failure tests: `backend/tests/test_ai_chat.py` now covers consent-required flow, owner-scoped conversation access/delete (404 for other user), and provider-unavailable 503.
+- Verification: `pytest -q tests/test_ai_chat.py` PASS (3 passed). Previous targeted suite: 8 passed before this addition.
+- Working tree remains uncommitted; auto-sync paused; no live Gemini calls; no new migration applied.
+
+## Remaining (exact)
+- 8B backend still missing: rename conversation endpoint, explicit conversation GET, message/conversation size limits, stronger prompt-injection guards, concurrency/quota race test, financial-accuracy tests, full unauth/CSRF coverage.
+- 8B frontend missing entirely: protected AI Assistant route/page, sidebar nav, conversation list/search/rename/delete, chat UI, safe markdown, consent/quota UI, loading/retry/errors, responsive/dark-light, frontend tests, Playwright E2E.
+- 8C-8J not started.
+
+## Next action
+1. Finish 8B backend gaps (rename/get endpoints + tests for ownership/quota/concurrency/financial accuracy).
+2. Implement frontend AI Assistant page (`frontend/src/pages/assistant`), route in `AppRoutes.jsx`, sidebar link in `WorkspaceLayout.jsx`, API client methods in `frontend/src/services/financeService.js` (or `aiService.js`), then lint/test/build + Playwright.
+3. Continue 8C after 8B verified.
