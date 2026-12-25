@@ -188,3 +188,17 @@ async def test_forecast_invalid_goal_id_and_params(app, engine):
         assert bad.status_code == 422
         missing = await c.get("forecast/savings-goal/00000000-0000-0000-0000-000000000000")
         assert missing.status_code == 404
+
+async def test_forecast_summary_account_filter_and_invalid_uuid(app, engine):
+    h.account(engine)
+    _seed(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        # invalid UUID
+        bad = await c.get('forecast/summary?account_id=not-a-uuid')
+        assert bad.status_code == 422
+        # unknown but valid UUID should not leak other data; returns insufficient/empty for this owner
+        r = await c.get('forecast/summary?months=3&currency=INR&account_id=00000000-0000-0000-0000-000000000000')
+        assert r.status_code == 200
+        body = r.json()
+        assert body['expenses'] == {}
