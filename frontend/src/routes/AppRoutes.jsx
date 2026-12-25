@@ -29,6 +29,8 @@ const Notifications = lazy(() => import('../pages/notifications/Notifications'))
 const Imports = lazy(() => import('../pages/reports/Imports'))
 const ReceiptsPage = lazy(() => import('../pages/transactions/ReceiptsPage'))
 const Forecast = lazy(() => import('../pages/analytics/Forecast'))
+const Anomalies = lazy(() => import('../pages/insights/Anomalies'))
+const SavingsInsights = lazy(() => import('../pages/insights/SavingsInsights'))
 const Reports = lazy(() => import('../pages/reports/Reports'))
 const Tags = lazy(() => import('../pages/transactions/Tags'))
 const Budgets = lazy(() => import('../pages/budgets/Budgets'))
@@ -60,6 +62,11 @@ const pageTitles = {
   '/categories': 'Categories | FinTrack AI',
   '/transfers': 'Transfers | FinTrack AI',
   '/analytics': 'Analytics | FinTrack AI',
+  '/forecast': 'Forecast | FinTrack AI',
+  '/anomalies': 'Unusual spending | FinTrack AI',
+  '/savings-insights': 'Savings insights | FinTrack AI',
+  '/receipts': 'Receipts | FinTrack AI',
+  '/ai-assistant': 'AI Assistant | FinTrack AI',
   '/admin': 'Administrator | FinTrack AI',
   '/account': 'Account | FinTrack AI',
   '/unauthorized': 'Access denied | FinTrack AI',
@@ -82,7 +89,7 @@ function titleFor(pathname) {
   return 'Page not found | FinTrack AI'
 }
 
-const WORKSPACE_PREFIXES = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', '/forecast', ...Object.keys(workflowPages).map(path => `/${path}`)]
+const WORKSPACE_PREFIXES = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', '/forecast', '/anomalies', '/savings-insights', ...Object.keys(workflowPages).map(path => `/${path}`)]
 
 export default function AppRoutes() {
   const { pathname, hash } = useLocation()
@@ -129,6 +136,8 @@ export default function AppRoutes() {
               <Route path="/imports" element={<Imports />} />
               <Route path="/receipts" element={<ReceiptsPage />} />
               <Route path="/forecast" element={<Forecast />} />
+              <Route path="/anomalies" element={<Anomalies />} />
+              <Route path="/savings-insights" element={<SavingsInsights />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/budgets" element={<Budgets />} />
               <Route path="/goals" element={<Goals />} />
