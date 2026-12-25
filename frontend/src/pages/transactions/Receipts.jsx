@@ -145,7 +145,8 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
   </div>
 }
 
-export default function Receipts({ entry }) {
+export default function Receipts({ entry = null }) {
+  const standalone = !entry
   const [preview, setPreview] = useState(null)
   const [loading, setLoading] = useState(false)
   const [drag, setDrag] = useState(false)
@@ -154,12 +155,12 @@ export default function Receipts({ entry }) {
   const [statusFilter, setStatusFilter] = useState('')
   const [search, setSearch] = useState('')
   const trigger = useRef(null)
-  const receipts = useFinanceQuery(['receipts', entry.id], () => finance.receipts(entry.id))
+  const receipts = useFinanceQuery(['receipts', entry?.id || 'all'], () => standalone ? finance.allReceipts() : finance.receipts(entry.id))
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const categories = useFinanceQuery(['categories', ''], () => finance.categories({ include_archived: false }))
   const aiStatus = useFinanceQuery(['ai-status'], finance.aiStatus)
   const upload = useFinanceMutation(async (file) => {
-    const res = await finance.uploadReceipt(entry.id, file)
+    const res = standalone ? await finance.uploadReceiptStandalone(file) : await finance.uploadReceipt(entry.id, file)
     setNotice(res?.duplicate ? 'Possible duplicate receipt detected. Review before confirming.' : '')
     return res
   }, 'Receipt uploaded.')
@@ -192,7 +193,7 @@ export default function Receipts({ entry }) {
 
   return <section className="stack" aria-label="Receipts">
     <h3 className="panel-title">Receipts</h3>
-    {!entry.is_void && <div className={`panel ${drag ? 'dragging' : ''}`} onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); handleFiles(e.dataTransfer.files) }} style={{ border: drag ? '2px dashed var(--accent, #3b82f6)' : undefined }}>
+    {(!entry || !entry.is_void) && <div className={`panel ${drag ? 'dragging' : ''}`} onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); handleFiles(e.dataTransfer.files) }} style={{ border: drag ? '2px dashed var(--accent, #3b82f6)' : undefined }}>
       <p className="muted">Drag and drop a receipt, or choose a file (PDF, JPEG, PNG or WebP, up to 5 MB).</p>
       <div className="row">
         <label className="btn btn-secondary">Choose file<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden disabled={busy} onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }} /></label>

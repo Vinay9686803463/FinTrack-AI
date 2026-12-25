@@ -216,3 +216,9 @@ Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CS
 - `test_concurrent_receipt_confirmation_pg`: same receipt confirmed concurrently (same idempotency key) => 1 tx, same tx id, 1 audit CREATE, balance changed once.
 - `test_concurrent_receipt_confirmation_different_idempotency_keys_pg`: same receipt confirmed concurrently with different idempotency keys => still 1 tx, 1 balance change, receipt linked once (no multi-transaction creation).
 - Verification: `pytest tests/test_receipt_concurrency.py -q` **3 passed**. Full receipt backend suite: **26 passed**.
+
+## Batch 2 standalone workflow (blocked e2e)
+- Frontend standalone route/page added: `/receipts` (`frontend/src/pages/transactions/ReceiptsPage.jsx`, route in `AppRoutes.jsx`, nav in `WorkspaceLayout.jsx`). `Receipts.jsx` supports standalone mode (all receipts, standalone upload, review/confirm).
+- Lint PASS, frontend tests 54 PASS.
+- `e2e/receipts-standalone.spec.js` created but browser harness shows "Page not found" for `/receipts` despite source/route present; likely stale frontend dev server/HMR in harness session. Attached `e2e/receipts.spec.js` still passes (1 passed).
+- Next: restart harness cleanly / confirm Vite picks up route, then rerun standalone e2e.

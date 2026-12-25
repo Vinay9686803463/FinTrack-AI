@@ -27,6 +27,7 @@ const Analytics = lazy(() => import('../pages/analytics/Analytics'))
 const Plans = lazy(() => import('../pages/plans/Plans'))
 const Notifications = lazy(() => import('../pages/notifications/Notifications'))
 const Imports = lazy(() => import('../pages/reports/Imports'))
+const ReceiptsPage = lazy(() => import('../pages/transactions/ReceiptsPage'))
 const Reports = lazy(() => import('../pages/reports/Reports'))
 const Tags = lazy(() => import('../pages/transactions/Tags'))
 const Budgets = lazy(() => import('../pages/budgets/Budgets'))
@@ -123,6 +124,7 @@ export default function AppRoutes() {
               <Route path="/notifications" element={<Notifications />} />
               <Route path="/tags" element={<Tags />} />
               <Route path="/imports" element={<Imports />} />
+              <Route path="/receipts" element={<ReceiptsPage />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/budgets" element={<Budgets />} />
               <Route path="/goals" element={<Goals />} />

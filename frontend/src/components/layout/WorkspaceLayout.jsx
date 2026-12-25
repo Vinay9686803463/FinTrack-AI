@@ -28,6 +28,7 @@ const links = [
   { to: '/budgets', label: 'Budgets', icon: Banknote },
   { to: '/goals', label: 'Savings Goals', icon: Target },
   { to: '/notifications', label: 'Notifications', icon: Bell },
+  { to: '/receipts', label: 'Receipts', icon: FileSpreadsheet, group: 'Data & reports' },
   { to: '/imports', label: 'Import CSV', icon: FileSpreadsheet, group: 'Data & reports' },
   { to: '/exports', label: 'Export CSV', icon: FileDown },
   { to: '/reports', label: 'Reports', icon: FileText },
