@@ -61,9 +61,7 @@ def test_method_and_horizon_matrix(db, ledger, method, months):
 def test_backtest_zero_and_positive_denominators(db, ledger, method, monkeypatch):
     # Transactions must be strictly positive, so a zero actuals denominator is
     # exercised by supplying a deterministic flat-zero history to the backtest.
-    zero_history = {
-        date(2026, month, 1): Decimal("0.00") for month in range(1, 7)
-    }
+    zero_history = {date(2026, month, 1): Decimal("0.00") for month in range(1, 7)}
     monkeypatch.setattr(fs, "_monthly_spending_history", lambda *a, **kw: zero_history)
     zero = fs.backtest_expenses(db, ledger.user, method=method, window=2)
     assert zero["samples"] == 2
@@ -175,13 +173,20 @@ def test_category_filter_and_transfer_exclusion(db, ledger):
 
 
 @pytest.mark.parametrize(
-    ("start", "end", "expected_first", "expected_last"),
+    ("year_offset", "start_month", "end_month", "expected_first_month", "expected_last_month"),
     [
-        (date(2025, 11, 10), date(2026, 2, 10), date(2026, 3, 1), date(2026, 5, 1)),
-        (date(2024, 1, 10), date(2024, 2, 10), date(2024, 3, 1), date(2024, 5, 1)),
+        (-1, 11, 12, 1, 3),  # Nov/Dec of last year -> Jan..Mar of current year
+        (-2, 12, 1, 2, 4),  # Dec of two years ago / Jan of last year -> Feb..Apr
     ],
 )
-def test_month_and_year_boundaries(db, ledger, start, end, expected_first, expected_last):
+def test_month_and_year_boundaries(
+    db, ledger, year_offset, start_month, end_month, expected_first_month, expected_last_month
+):
+    today = date.today()
+    start = date(today.year + year_offset, start_month, 10)
+    end = date(today.year + year_offset + (1 if start_month == 12 else 0), end_month, 10)
+    expected_first = date(today.year + year_offset + 1, expected_first_month, 1)
+    expected_last = date(today.year + year_offset + 1, expected_last_month, 1)
     _add_transaction(db, ledger, amount="100.00", when=start)
     _add_transaction(db, ledger, amount="200.00", when=end)
     result = fs.forecast_monthly_expenses(db, ledger.user, months=3, method="moving_average")
