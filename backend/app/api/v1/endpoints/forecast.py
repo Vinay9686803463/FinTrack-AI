@@ -26,7 +26,7 @@ def monthly_expenses(
     user: Verified,
     months: int = Query(default=6, ge=1, le=24),
     currency: str = Query(default="INR"),
-    method: str = Query(default="weighted_ma", regex="^(moving_average|weighted_ma|trend)$"),
+    method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
 ):
     """Forecast monthly expenses for the next N months.
 
@@ -50,7 +50,7 @@ def monthly_income(
     user: Verified,
     months: int = Query(default=6, ge=1, le=24),
     currency: str = Query(default="INR"),
-    method: str = Query(default="weighted_ma", regex="^(moving_average|weighted_ma|trend)$"),
+    method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
 ):
     """Forecast monthly income for the next N months."""
     try:

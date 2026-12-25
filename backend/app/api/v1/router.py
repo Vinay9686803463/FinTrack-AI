@@ -11,6 +11,9 @@ from app.api.v1.endpoints import (
     categories,
     categorization,
     finance,
+    forecast,
+    anomaly,
+    savings_recs,
     goals,
     health,
     notifications,
@@ -36,6 +39,7 @@ router.include_router(finance.router)
 router.include_router(budgets.router)
 router.include_router(goals.router)
 router.include_router(analytics.router)
+router.include_router(forecast.router)
 router.include_router(ai.router)
 router.include_router(ai_chat.router)
 router.include_router(categorization.router)
