@@ -163,3 +163,10 @@ Run full backend pytest, pip check, frontend lint/unit/build, dedicated Step 8B+
 
 ### Exact next action
 Add backend receipt API/service tests for invalid/corrupt/oversized/unsafe/path-traversal/cross-user/consent-quota/unavailable/confirm-validation-concurrency-rollback cases, then add Vitest receipt tests and a dedicated Playwright `e2e/receipts.spec.js` using mock extraction, then run targeted suites before any full regression.
+
+## Step 8D verification slice (latest)
+
+- Added backend tests: `backend/tests/test_receipt_extraction.py` (2 passed) — mocked Gemini SDK request construction/response parsing for image+PDF, invalid JSON handling (no live calls). Extended `backend/tests/test_receipt_service.py` (+3): invalid/corrupt PDF rejected, oversized upload rejected, cross-user receipt read denied, confirm rejects inactive category and currency mismatch.
+- Targeted receipt backend tests now **8 passed** (`test_receipt_service.py`, `test_receipts_api.py`, `test_receipt_extraction.py`).
+- Frontend build PASS (`npm run -s build`).
+- Still pending for Step 8D closure: consent/quota/provider-unavailable/retry extraction API tests, storage/DB failure cleanup tests, concurrent duplicate upload/concurrent confirm DB-level proof, broader format/signature/dimension/path-traversal cases, Vitest receipt UI tests, dedicated Playwright receipt suite (16-point flow), Step 8C remaining frontend/browser coverage gaps, full Step 8 docs, and final combined regression.
