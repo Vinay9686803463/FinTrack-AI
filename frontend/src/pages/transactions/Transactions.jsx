@@ -14,6 +14,13 @@ const methods = ['CASH', 'UPI', 'CREDIT_CARD', 'DEBIT_CARD', 'NET_BANKING', 'WAL
 function TxForm({ initial, accounts, categories, kind, close }) {
   const preferences = useOutletContext()
   const [type, setType] = useState(initial.transaction_type || kind || 'EXPENSE')
+  const [merchantName, setMerchantName] = useState(initial.merchant_name || '')
+  const [description, setDescription] = useState(initial.description || '')
+  const [categoryId, setCategoryId] = useState(initial.category_id || '')
+  const [suggestion, setSuggestion] = useState(null)
+  const [suggestError, setSuggestError] = useState('')
+  const [suggestBusy, setSuggestBusy] = useState(false)
+  const [remember, setRemember] = useState(false)
   const choices = accounts.filter((a) => a.is_active && (!initial.currency || initial.currency === a.currency))
   const cats = categories.filter((c) => c.category_type === type && (c.is_active || c.id === initial.category_id))
   const withKey = useRequestKey()
@@ -22,7 +29,11 @@ function TxForm({ initial, accounts, categories, kind, close }) {
       const generation = useAuthStore.getState().generation
       const submit = confirmed => initial.id ? finance.updateTransaction(initial.id, data, confirmed) : finance.createTransaction(data, confirmed)
       try {
-        return await submit(false)
+        const result = await submit(false)
+        if (remember && merchantName && data.category_id) {
+          try { await finance.setMerchantPreference({ merchant: merchantName, category_id: data.category_id }) } catch { /* preference save is best-effort */ }
+        }
+        return result
       } catch (error) {
         if (generation === useAuthStore.getState().generation && error.response?.data?.error?.code === 'possible_duplicate' &&
           confirm('A similar transaction already exists. Record this one too?')) return submit(true)
@@ -31,6 +42,12 @@ function TxForm({ initial, accounts, categories, kind, close }) {
     },
     initial.id ? 'Transaction updated.' : 'Transaction saved.', close,
   )
+  async function suggest() {
+    setSuggestBusy(true); setSuggestError('')
+    try { setSuggestion(await finance.categorizePreview({ merchant_name: merchantName || null, description: description || null })) }
+    catch (err) { setSuggestError(err?.response?.data?.detail || err.message || 'Could not load suggestion.') }
+    finally { setSuggestBusy(false) }
+  }
   function submit(event) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget))
@@ -43,7 +60,7 @@ function TxForm({ initial, accounts, categories, kind, close }) {
       <form onSubmit={submit}>
         <div className="form-grid">
           <Field label="Type">
-            <select className="select" value={type} disabled={!!kind} onChange={(e) => setType(e.target.value)}>
+            <select className="select" value={type} disabled={!!kind} onChange={(e) => { setType(e.target.value); setCategoryId(''); setSuggestion(null) }}>
               <option value="EXPENSE">Expense</option><option value="INCOME">Income</option>
             </select>
           </Field>
@@ -56,7 +73,7 @@ function TxForm({ initial, accounts, categories, kind, close }) {
             </select>
           </Field>
           <Field label="Category">
-            <select className="select" name="category_id" key={type} defaultValue={type === initial.transaction_type ? initial.category_id : ''} required>
+            <select className="select" name="category_id" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required>
               <option value="">Select category</option>
               {cats.map((c) => <option key={c.id} value={c.id}>{c.name}{!c.is_active && ' (archived)'}</option>)}
             </select>
@@ -66,9 +83,30 @@ function TxForm({ initial, accounts, categories, kind, close }) {
               {methods.map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
             </select>
           </Field>
-          <Field label="Merchant"><input className="input" name="merchant_name" defaultValue={initial.merchant_name} maxLength={200} /></Field>
+          <Field label="Merchant"><input className="input" name="merchant_name" value={merchantName} onChange={(e) => setMerchantName(e.target.value)} maxLength={200} /></Field>
           <Field label="Reference"><input className="input" name="reference_number" defaultValue={initial.reference_number} maxLength={128} /></Field>
-          <Field label="Description"><textarea className="input" name="description" defaultValue={initial.description} maxLength={500} /></Field>
+          <Field label="Description"><textarea className="input" name="description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} /></Field>
+        </div>
+        <div className="panel stack" style={{marginTop: '1rem'}}>
+          <div className="row" style={{justifyContent:'space-between', gap:'0.75rem', flexWrap:'wrap'}}>
+            <div>
+              <strong>Smart category suggestion</strong>
+              <p className="muted">Uses your preferences, history, and deterministic rules. Nothing is applied automatically.</p>
+            </div>
+            <button className="btn btn-secondary" type="button" disabled={suggestBusy} onClick={suggest}>{suggestBusy ? 'Checking...' : 'Suggest category'}</button>
+          </div>
+          {suggestError && <p className="error">{suggestError}</p>}
+          {suggestion && (
+            suggestion.category_name ? <div className="stack">
+              <p className="muted">Suggested: <strong>{suggestion.category_name}</strong> ({suggestion.confidence}, {suggestion.source})</p>
+              <p className="muted">{suggestion.explanation}</p>
+              <div className="row" style={{gap:'0.75rem', flexWrap:'wrap'}}>
+                <button className="btn btn-secondary" type="button" onClick={() => setCategoryId(suggestion.category_id)}>Apply suggestion</button>
+                <button className="btn btn-secondary" type="button" onClick={() => setSuggestion(null)}>Dismiss</button>
+                <label className="row"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember this merchant preference</label>
+              </div>
+            </div> : <p className="muted">No suggestion available. Choose a category manually.</p>
+          )}
         </div>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={save.busy}>{initial.id ? 'Save changes' : 'Save transaction'}</button>

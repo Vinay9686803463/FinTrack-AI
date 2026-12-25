@@ -26,7 +26,7 @@ test('AI Assistant page loads, consent and mock chat flow', async ({ page }) => 
   await expect(page.getByRole('region', { name: 'Chat' }).getByText('How much did I spend?')).toBeVisible()
 
   // A conversation appears in the sidebar (persistence).
-  const sidebar = page.getByRole('region', { name: 'Conversations' })
+  const sidebar = page.locator('aside[aria-label="Conversations"]')
   await expect(sidebar.getByRole('button', { name: 'How much did I spend?' })).toBeVisible()
 
   // Quota advanced after the chat request.

@@ -92,7 +92,7 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 
 - [ ] 24. AI financial assistant — Step 11
 - [ ] 25. AI receipt scanning — Step 11
-- [ ] 26. Automatic expense categorization — Step 11
+- [ ] 26. Automatic expense categorization — Step 8C (backend/frontend implemented this turn; full verification pending)
 - [ ] 27. Expense prediction using machine learning — Step 12
 - [ ] 28. Unusual spending detection — Step 12
 - [ ] 29. Personalized savings suggestions — Step 11

@@ -91,7 +91,7 @@ remains future scope and should follow the same owner and download rules.
 ### Step 11 — Consent-based AI and receipt processing (24–26, 29–30)
 
 Add an AI financial assistant with Gemini, AI receipt scanning with OCR,
-automatic expense categorization, personalized savings suggestions and AI
+automatic expense categorization (Step 8C in progress), personalized savings suggestions and AI
 monthly summaries. Require informed consent before any external processing,
 let the owner review suggestions and scanned values, and verify the opt-out
 path sends no financial information.

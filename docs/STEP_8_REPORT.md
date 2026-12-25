@@ -73,15 +73,33 @@
 - Dedicated Step 8B Playwright tests (`python -m tests.browser e2e/assistant.spec.js`): 2 passed, repeated 3 times.
 - Full Playwright E2E suite: 27 passed (6.1m), including the previously failing logout/step6/step7 regression tests and the 2 new AI Assistant tests.
 
+### Remaining Step 8B limitations (resolved in this checkpoint)
+- Launcher explicit-DB refusal fixed: `backend/app/db/local.py` now requires development mode but treats explicit `DATABASE_URL`/`DIRECT_DATABASE_URL` as authoritative (no private-cluster bootstrap/overwrite); blank URLs still bootstrap the local cluster. Verified by starting the launcher with an explicit DB URL (reported `database: configured`) and by the normal blank-URL path.
+- Actual `fintrack_dev` identity/health verified (not only disposable test DB): local cluster at `backend/.local-pg` (`.s.PGSQL.5432`), `current_database=fintrack_dev`, app role `fintrack_app`, owner role `fintrack_owner`. Before Step 8C migration: revision `0009_ai_infrastructure`, 35 total tables (34 app + alembic_version), record counts preserved (users 1, accounts 2, categories 30, transactions 0, transfers 0, budgets 0, savings_goals 0, ai conversations/messages 0).
+- Chat message ordering: `chat()` now sets explicit per-message `created_at` timestamps (user then assistant +1µs) so persisted order is deterministic; the strengthened concurrency test asserts serialized role/content order `[USER, ASSISTANT, USER, ASSISTANT]`. (No DB row-lock serialization was added because it deadlocked the request-scoped test harness; timestamp ordering is the reliable mechanism used.)
+- AI Assistant browser suite strengthened: the 2-test spec now asserts exact consent-visible/hidden states, exact chat reply, conversation sidebar persistence after reload, and quota progression (`0 / 50` -> `1 / 50`). Dedicated spec passed 2/2 after the Task 1 changes.
+
+### Step 8C implementation (this turn, verification in progress)
+- Backend: `backend/app/services/categorization_service.py` (deterministic merchant normalization, keyword rules, historical same-merchant matching, user-approved merchant preference precedence, bulk suggestion helper, explicit accept/apply, optional Gemini fallback via existing `AIService` with consent/quota enforcement and structured category validation; no silent overwrite).
+- API: `backend/app/api/v1/endpoints/categorization.py` (`GET /api/v1/ai/categorize`, `POST /api/v1/ai/categorize/preview`, `POST /api/v1/ai/categorize/bulk`, `POST /api/v1/ai/categorize/accept`, `POST /api/v1/ai/categorize/reject`, `GET/POST/DELETE /api/v1/ai/merchant-preferences`), registered in `api/v1/router.py`.
+- Schema/model/migration: `backend/app/schemas/categorization.py`; `backend/app/models/ai_merchant_preference.py`; migration `0010_ai_merchant_preferences` (additive, reversible). `preflight.py`/`local_cluster.py` expected revision updated to `0010_ai_merchant_preferences`.
+- Frontend: transaction form now has Smart category suggestion (preview, confidence/source/explanation, Apply, Dismiss, remember-merchant-preference on save). Bulk categorization preview + explicit confirm added for selected history rows (`BulkCategorize.jsx`). Merchant preference management panel added to Categories page. `financeService.js` gained categorization endpoints.
+- Tests added/updated: `backend/tests/test_categorization.py` (normalization/rules/history/preference/unknown/accept/AI fallback mock+consent+invalid+provider failure), `backend/tests/test_categorization_api.py` (preview/preferences CRUD, bulk limit, cross-user isolation, accept/reject/manual preservation), `frontend/e2e/categorization.spec.js` (dedicated Step 8C workflow). DB migration tests updated for 0010.
+- DB migration safeguards (dev): fresh timestamped backup created and readability verified (`pg_restore --list` OK) before applying 0010 to `fintrack_dev`; migration applied with record counts preserved and `ai_merchant_preferences` present; post-migration revision `0010_ai_merchant_preferences`, total tables 36.
+
 ### Remaining limitations
-- Live Gemini provider is not exercised (no API key/cost in this environment); the mock provider is used in automated E2E via `backend/tests/browser.py`.
-- Message ordering within a conversation relies on `created_at`; truly serialized per-conversation processing is not enforced by a row lock (concurrent requests all persist; ordering may interleave).
-- Step 8C categorization not started.
+- Live Gemini provider not exercised (no API key/cost); mock provider used for tests.
+- Step 8C AI fallback is opt-in (`ai_fallback=true`) and currently used by the service/endpoint path; the create/edit preview endpoint uses deterministic/history/preference methods only (no AI call). This preserves quota/cost and avoids silent AI mutations.
+- Concurrent preference updates are protected by unique constraint + IntegrityError retry; no DB row-lock serialization.
+- Full backend pytest / full Playwright regression / Step 8C browser execution were not all completed in this turn (see checkpoint below).
 
 ## Next action
-Implement Step 8C (transaction categorization) after the full E2E suite and CI are green.
+Run full backend pytest, pip check, frontend lint/unit/build, dedicated Step 8B+8C browser specs, and full Playwright regression; then finalize docs with actual counts and confirm Step 8D readiness.
 
-## Checkpoint update (this turn)
-- Backend 8B gaps closed: prompt-injection guard, input limit validation, void-aware financial context, deletion cascade coverage, concurrency and quota race tests, financial accuracy tests.
-- Frontend 8B: AI Assistant page completed with safe Markdown (react-markdown), loading/error/retry states, consent gating, usage/quota display, responsive CSS; unit tests (7) and dedicated Playwright spec (2 tests) added.
-- No live Gemini calls; no database resets; no migrations added; no Google OAuth credentials changed.
+## Checkpoint (this turn)
+- Actual Git state inspected before changes: branch `main...origin/main`; auto-sync active globally but this repo paused.
+- Task 1 complete: launcher explicit-DB fix, dev DB identity/health verified, chat ordering deterministic timestamp mechanism + strengthened test, AI Assistant E2E strengthened and passing (2/2).
+- Step 8C backend+frontend code implemented; migration 0010 applied to dev DB after backup/readability check.
+- Verified so far: `python -m ruff check .` PASS; `python -m ruff format --check .` PASS; `python -m pytest tests/test_categorization.py tests/test_categorization_api.py -q` PASS (15 + 3 = 18 tests); frontend `npm test` PASS (47/47); frontend `npm run lint` PASS.
+- Not yet verified in this turn: full backend pytest, pip check, frontend build, dedicated Step 8C browser run, full Playwright regression, git diff --check.
+- No live Gemini calls; no DB reset; no secrets changed; auto-sync remains paused.

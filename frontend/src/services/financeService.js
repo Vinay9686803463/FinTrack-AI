@@ -112,4 +112,13 @@ export const finance = {
   aiDeleteConversation: (id) => api.delete(`/ai/conversations/${id}`, { private: true }).then((r) => r.data),
   aiMessages: (id) => p(`/ai/conversations/${id}/messages`),
   aiChat: (data) => send('post', '/ai/chat', data),
+
+  categorizePreview: (data) => send('post', '/ai/categorize/preview', data),
+  categorizeTransaction: (transactionId) => p('/ai/categorize', { transaction_id: transactionId }),
+  categorizeBulk: (transaction_ids) => send('post', '/ai/categorize/bulk', { transaction_ids }),
+  acceptCategorization: (transaction_id) => send('post', '/ai/categorize/accept', { transaction_id }),
+  rejectCategorization: (transaction_id) => send('post', '/ai/categorize/reject', { transaction_id }),
+  merchantPreferences: () => p('/ai/merchant-preferences'),
+  setMerchantPreference: (data) => send('post', '/ai/merchant-preferences', data),
+  deleteMerchantPreference: (merchant) => api.delete('/ai/merchant-preferences', { private: true, params: { merchant } }).then((r) => r.data),
 }

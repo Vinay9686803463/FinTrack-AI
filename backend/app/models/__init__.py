@@ -2,6 +2,7 @@
 
 from app.models.account import Account
 from app.models.ai_conversation import AIConversation
+from app.models.ai_merchant_preference import AIMerchantPreference
 from app.models.ai_message import AIMessage
 from app.models.ai_usage import AIUsageDaily
 from app.models.announcement import Announcement
@@ -29,6 +30,7 @@ from app.models.user_settings import UserSettings
 
 __all__ = [
     "AIUsageDaily",
+    "AIMerchantPreference",
     "AIConversation",
     "AIMessage",
     "Account",

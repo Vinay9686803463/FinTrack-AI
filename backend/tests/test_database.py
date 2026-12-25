@@ -96,7 +96,7 @@ def test_reject_same_application_or_migration_database():
 
 def test_mappers_and_relationships():
     configure_mappers()
-    assert len(Base.registry.mappers) == len(Base.metadata.tables) == 34
+    assert len(Base.registry.mappers) == len(Base.metadata.tables) == 35
     assert {
         "subscriptions",
         "recurring_occurrences",
@@ -126,7 +126,8 @@ def test_round_trip_migration(pg_server):
         engine = create_engine(url, poolclass=NullPool)
         with engine.connect() as conn:
             config = alembic_config(conn)
-            assert ScriptDirectory.from_config(config).get_heads() == ["0009_ai_infrastructure"]
+            heads = ScriptDirectory.from_config(config).get_heads()
+            assert heads == ["0010_ai_merchant_preferences"]
             for attempt in range(2):
                 command.upgrade(config, "head")
                 command.check(config)
@@ -135,7 +136,7 @@ def test_round_trip_migration(pg_server):
                 }
                 assert (
                     conn.scalar(text("SELECT version_num FROM alembic_version"))
-                    == "0009_ai_infrastructure"
+                    == "0010_ai_merchant_preferences"
                 )
                 conn.commit()
                 if not attempt:
@@ -188,7 +189,7 @@ def test_upgrade_preserves_existing_ledger(pg_server):
 def test_preflight_and_session_rollback(engine):
     settings = local_settings(database_url=engine.url.render_as_string(hide_password=False))
     version, tables, revision = inspect_database(engine.url, engine.url.database, settings)
-    assert int(version) >= 150000 and tables == 35 and revision == "0009_ai_infrastructure"
+    assert int(version) >= 150000 and tables == 36 and revision == "0010_ai_merchant_preferences"
     database = Database(settings)
     with pytest.raises(RuntimeError), database.session() as session:
         session.add(User(email="rollback@example.test", full_name="Rollback"))

@@ -4,6 +4,7 @@ import { DownloadButton, Select } from '../../components/common/WorkflowControls
 import { useWorkflow } from '../../hooks/useWorkflow'
 import { TagName } from './Tags'
 import BulkActions from './BulkActions'
+import BulkCategorize from './BulkCategorize'
 import { Field, MoneyInput, Pagination, QueryState, RecordTable } from '../../components/common/FinanceControls'
 import { useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
@@ -118,6 +119,7 @@ export default function History({ accounts, categories, kind }) {
       Matching income: {formatMoney(t.income, t.currency)} · Expenses: {formatMoney(t.expenses, t.currency)}
     </p>)}
     {chosen.length > 0 && <BulkActions entries={chosen} tags={tags} categories={categories || []} clear={() => select([])} />}
+    {chosen.length > 0 && <BulkCategorize entries={chosen} clear={() => select([])} />}
     {data?.items.length > 0 && Object.entries(groups).map(([month, rows]) =>
       <div key={month}>
         {month && <h3 className="panel-title">{month}</h3>}

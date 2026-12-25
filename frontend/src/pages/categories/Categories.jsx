@@ -20,6 +20,8 @@ export default function Categories() {
     data.icon ||= null
     save.submit(data)
   }
+  const prefs = useFinanceQuery(['merchant-preferences'], finance.merchantPreferences)
+  const removePref = useFinanceMutation((merchant) => finance.deleteMerchantPreference(merchant), 'Preference removed.')
   return <div className="stack">
     <div className="page-head">
       <div>
@@ -69,6 +71,20 @@ export default function Categories() {
           </div>,
         ]} />}
       {cats.data?.length === 0 && <div className="empty">No categories found.</div>}
+    </section>
+    <section className="panel">
+      <div className="panel-head">
+        <h2 className="panel-title">Merchant preferences</h2>
+      </div>
+      <p className="muted">Saved merchant-to-category choices used for automatic suggestions.</p>
+      <QueryState query={prefs} label="merchant preferences" />
+      {prefs.data?.length > 0 && <RecordTable label="Merchant preferences" rows={prefs.data}
+        columns={['Merchant', 'Category', 'Action']} cells={(p) => [
+          p.merchant_key,
+          p.category_name,
+          <button className="btn btn-secondary" disabled={removePref.busy} onClick={() => removePref.submit(p.merchant_key)}>Remove</button>,
+        ]} />}
+      {prefs.data?.length === 0 && <div className="empty">No merchant preferences saved yet.</div>}
     </section>
   </div>
 }
