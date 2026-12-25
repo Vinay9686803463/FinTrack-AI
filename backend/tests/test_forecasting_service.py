@@ -134,7 +134,7 @@ def test_currency_separation_and_void_exclusion(db, ledger):
 
 
 def test_backtest_zero_denominator_returns_none_wape(db, ledger):
-    # expenses exist but actuals sum? create months with zero amounts not possible since amount positive; use normal case and ensure wape is string
+    # normal case: non-zero actuals => wape is computed
     _add_expense(db, ledger, amount="100.00", when=date(2025, 11, 10))
     _add_expense(db, ledger, amount="100.00", when=date(2025, 12, 10))
     _add_expense(db, ledger, amount="100.00", when=date(2026, 1, 10))

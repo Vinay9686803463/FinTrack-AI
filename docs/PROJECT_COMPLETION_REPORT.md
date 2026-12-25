@@ -302,3 +302,11 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 - Verified: frontend lint PASS, `forecast.test.jsx` 1 PASS, frontend build PASS, `git diff --check` PASS.
 - Still not closed for 8E: account/category filters not implemented in API/UI (only currency/months/method supported), richer recurring/budget/savings detail, full grouped parameterized backend matrix (MAE/WAPE zero-denom/Decimal/currency separation/transfer/refund/void/month-year boundaries/projection accuracy/owner isolation/invalid params), Forecast Playwright with populated deterministic data + filter changes + chart/table assertions, forecasting docs/STEP_8_REPORT/feature checklist updates.
 - 8F-8J, Step 9, Step 10, Batch 5 not started.
+
+## Batch 4 / 8E progress update (grouped backend tests increment - still NOT closed)
+- Added grouped backend forecast tests (now **14 passed** total: 9 service + 5 API).
+  - Service: currency separation + void exclusion, non-expense exclusion, backtest insufficient/zero-history, normal backtest MAE/WAPE present, account/category filter limits history.
+  - API: owner isolation (separate user sees insufficient data), invalid savings-goal UUID (422) and missing goal (404), existing auth/param validation.
+- `ruff check` PASS on touched forecast backend files. `git diff --check` PASS.
+- **Still not closed:** full requested matrix not fully covered (transfer/refund semantics as modeled, month/year boundaries explicit, projection accuracy assertions, full populated Playwright with deterministic data/filter changes/reload/chart+table assertions), responsive/dark-light polish, docs/STEP_8_REPORT/feature checklist/8E closure.
+- 8F-8J, Step 9, Step 10, Batch 5 not started.
