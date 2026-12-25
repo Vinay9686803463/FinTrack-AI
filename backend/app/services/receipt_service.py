@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -58,6 +58,16 @@ def _cleanup(storage: ReceiptStorage, key: str) -> None:
     finance._cleanup(storage, key)
 
 
+def _lock_hash(session: Session, user_id: UUID, digest: str) -> None:
+    bind = session.get_bind()
+    if bind is None or bind.dialect.name != "postgresql":
+        return
+    # transactional advisory lock prevents concurrent duplicate races for same owner+hash
+    session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"{user_id}:{digest}", 0)))
+    )
+
+
 def upload_receipt(
     session: Session,
     actor: User,
@@ -79,6 +89,7 @@ def upload_receipt(
     except InvalidReceipt as exc:
         raise repo.FinanceError(str(exc)) from exc
     digest = _hash(data)
+    _lock_hash(session, actor.id, digest)
     duplicate = session.scalar(
         select(Receipt.id).where(Receipt.user_id == actor.id, Receipt.file_hash == digest)
     )
@@ -104,6 +115,7 @@ def upload_receipt(
         session.rollback()
         _cleanup(storage, key)
         raise repo.FinanceError("Receipt could not be stored") from exc
+    session.refresh(receipt)
     return receipt, duplicate is not None
 
 
@@ -217,8 +229,16 @@ def confirm_receipt_transaction(
         return receipt
     account = repo.record(session, Account, actor.id, data.account_id, lock=True)
     category = repo.record(session, Category, actor.id, data.category_id, lock=True)
-    if account.currency != (data.currency or account.currency):
+    if not account.is_active:
+        raise repo.FinanceError("Selected account is archived.")
+    if not category.is_active:
+        raise repo.FinanceError("Selected category is archived.")
+    if category.category_type not in {"EXPENSE", "INCOME"}:
+        raise repo.FinanceError("Selected category type is invalid.")
+    if data.currency and data.currency != account.currency:
         raise repo.FinanceError("Currency must match the selected account.")
+    if data.amount <= 0:
+        raise repo.FinanceError("Amount must be greater than zero.")
     tx_data = TransactionCreate(
         account_id=account.id,
         category_id=category.id,
@@ -229,19 +249,27 @@ def confirm_receipt_transaction(
         description=data.description or data.notes,
         merchant_name=data.merchant_name,
         reference_number=data.reference_number,
-        idempotency_key=data.idempotency_key,
+        idempotency_key=data.idempotency_key or f"receipt:{receipt.id}",
     )
-    # create transaction using existing service (handles balance/validation)
-    # we need to commit atomically together with receipt link
     try:
         tx = finance.create_transaction(session, actor, tx_data)
+        # idempotent: if same idempotency key returned existing tx, ensure same receipt link
+        if receipt.transaction_id and receipt.transaction_id != tx.id:
+            raise repo.Conflict("Receipt is already linked to a different transaction.")
         receipt.transaction_id = tx.id
+        # also persist confirmed extraction summary
+        extracted = receipt.extracted_data or {}
+        extracted["confirmed_transaction_id"] = str(tx.id)
+        receipt.extracted_data = extracted
         session.commit()
     except IntegrityError:
         session.rollback()
         receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
         if receipt.transaction_id is not None:
             return receipt
+        raise
+    except Exception:
+        session.rollback()
         raise
     session.refresh(receipt)
     return receipt

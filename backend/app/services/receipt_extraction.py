@@ -74,16 +74,72 @@ class MockReceiptExtractionProvider:
         )
 
 
+def _parse_date(value: str | None):
+    if not value:
+        return None
+    from datetime import date
+
+    try:
+        return date.fromisoformat(value[:10])
+    except Exception:
+        return None
+
+
+def _normalize_extraction(payload: ExtractionPayload) -> ReceiptExtraction:
+    warnings = list(payload.warnings or [])
+    total = payload.total_amount
+    subtotal = payload.subtotal
+    tax = payload.tax
+    discount = payload.discount
+    # inconsistent total detection (only when values present)
+    if subtotal is not None and total is not None:
+        computed = subtotal + (tax or Decimal("0")) - (discount or Decimal("0"))
+        if computed != total:
+            warnings.append("Subtotal/tax/discount does not match total. Please review.")
+    if total is None:
+        warnings.append("Total amount was not confidently detected. Please review.")
+    if payload.merchant_name is None:
+        warnings.append("Merchant name was not detected.")
+    if payload.transaction_date is None:
+        warnings.append("Transaction date was not detected.")
+    # line item consistency
+    if payload.line_items:
+        line_sum = sum((item.amount or Decimal("0")) for item in payload.line_items)
+        if total is not None and line_sum and line_sum != total and subtotal is None:
+            warnings.append("Line item totals do not match receipt total. Please review.")
+    currency = (payload.currency or "").upper() or None
+    if currency and len(currency) != 3:
+        currency = None
+        warnings.append("Currency was unclear. Please review.")
+    return ReceiptExtraction(
+        merchant_name=payload.merchant_name,
+        receipt_number=payload.receipt_number,
+        transaction_date=_parse_date(payload.transaction_date),
+        currency=currency,
+        subtotal=subtotal,
+        tax=tax,
+        discount=discount,
+        total_amount=total,
+        line_items=payload.line_items,
+        suggested_category_name=payload.suggested_category_name,
+        confidence=payload.confidence,
+        warnings=warnings,
+    )
+
+
 class GeminiReceiptExtractionProvider:
     name = "gemini"
 
     def __init__(self, settings: Settings):
         self.settings = settings
         self.model = settings.gemini_model
+        self.timeout_seconds = 30
 
     def extract(self, *, content_type: str, data: bytes, filename: str) -> ReceiptExtraction:
         if not self.settings.gemini_api_key:
             raise ReceiptExtractionUnavailable("AI receipt extraction is not configured.")
+        if content_type not in {"application/pdf", "image/jpeg", "image/png", "image/webp"}:
+            raise ReceiptExtractionUnavailable("Unsupported receipt format for extraction.")
         try:
             from google import genai
             from google.genai import types
@@ -96,7 +152,7 @@ class GeminiReceiptExtractionProvider:
             "discount, total_amount, line_items "
             "(list of {description,quantity,unit_price,amount}), "
             "suggested_category_name, confidence (low|medium|high), warnings (list of strings). "
-            "Do not invent missing values; use null/empty list."
+            "Do not invent missing values; use null/empty list. Use decimal numbers for money."
         )
         config = types.GenerateContentConfig(
             temperature=0.1,
@@ -115,23 +171,18 @@ class GeminiReceiptExtractionProvider:
             parsed = ExtractionPayload.model_validate_json(text)
         except ReceiptExtractionUnavailable:
             raise
-        except (ValidationError, json.JSONDecodeError, Exception) as exc:
+        except (ValidationError, json.JSONDecodeError) as exc:
+            logger.warning(
+                "receipt.extraction_invalid",
+                extra={"provider": self.name, "exception_type": type(exc).__name__},
+            )
+            raise ReceiptExtractionUnavailable("Receipt extraction result was invalid.") from exc
+        except Exception as exc:
             logger.warning(
                 "receipt.extraction_failed",
                 extra={"provider": self.name, "exception_type": type(exc).__name__},
             )
-            raise ReceiptExtractionUnavailable("Receipt extraction result was invalid.") from exc
-        return ReceiptExtraction(
-            merchant_name=parsed.merchant_name,
-            receipt_number=parsed.receipt_number,
-            transaction_date=None,
-            currency=parsed.currency,
-            subtotal=parsed.subtotal,
-            tax=parsed.tax,
-            discount=parsed.discount,
-            total_amount=parsed.total_amount,
-            line_items=parsed.line_items,
-            suggested_category_name=parsed.suggested_category_name,
-            confidence=parsed.confidence,
-            warnings=parsed.warnings,
-        )
+            raise ReceiptExtractionUnavailable(
+                "Receipt extraction is temporarily unavailable."
+            ) from exc
+        return _normalize_extraction(parsed)

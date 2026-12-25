@@ -121,3 +121,27 @@ Run full backend pytest, pip check, frontend lint/unit/build, dedicated Step 8B+
 - Targeted test: `backend/tests/test_receipt_service.py` (1 passed) covers upload+duplicate detection, mock extraction, review edit, explicit confirmation, idempotent re-confirm.
 - Not implemented yet: full 8D frontend (drag/drop/camera/preview/history/search/filter/retry/confirmation UI), full endpoint tests (invalid MIME/signature/oversized/corrupt/unsafe dimensions/path traversal/cross-user/unauthorized download/invalid extraction/inconsistent totals/concurrent confirm/rollback/balance accuracy), Step 8D browser tests, 8C remaining gaps (import categorization browser coverage, broader frontend unit tests), full regression rerun after categorization locator fix, docs README/RECEIPT_PROCESSING.md updates.
 - Safety: no live Gemini calls; auto-sync paused; no DB reset; no secrets exposed.
+
+## Step 8D implementation checkpoint (session continuation)
+
+### Completed in this session
+- Migration `0011_receipt_hash_and_extraction` already applied to `fintrack_dev` (do not repeat). Backup: `/tmp/opencode/fintrack_dev_pre0011_20261225_165058.dump`.
+- Backend hardening/additions:
+  - `backend/app/services/receipt_extraction.py`: added `_normalize_extraction` (date parse, currency normalization, inconsistent total/line-item warnings, missing-field warnings); Gemini provider validates supported content types, uses structured JSON parse, sanitized errors; mock provider remains deterministic.
+  - `backend/app/services/receipt_service.py`: SHA-256 duplicate detection with PG advisory xact lock by owner+hash; upload stores hash/duplicate marker; extraction uses consent+quota guard for non-mock providers via `AIService`; review update persists edited extraction; confirmation is owner-scoped, validates account/category active/type/currency/amount, uses existing `finance.create_transaction` (no duplicate finance logic), atomic single-commit link, idempotent by existing receipt transaction link / idempotency key, rollback on failure.
+  - `backend/app/api/v1/endpoints/receipts.py`: standalone upload/list/detail/extract/review/confirm endpoints added; existing attach/download/delete preserved; extract supports `use_ai` flag (Gemini path gated).
+  - `backend/app/schemas/receipts.py`: structured extraction/review/confirm schemas.
+  - `frontend/src/services/financeService.js`: added `allReceipts/uploadReceiptStandalone/extractReceipt/reviewReceipt/confirmReceipt`.
+  - `frontend/src/pages/transactions/Receipts.jsx`: drag-drop + file/camera upload, duplicate warning, explicit extract/review/save/confirm actions, editable review fields, account/category selection, confirmation dialog, secure preview/download/delete.
+- Targeted tests passed: `pytest tests/test_receipt_service.py tests/test_receipts_api.py -q` (**2 passed**). Frontend lint PASS; frontend tests **48 passed**.
+
+### Still pending (must complete before Step 8D-ready)
+- Gemini provider: mocked SDK/provider request-construction + response-handling tests; timeout/config hardening as needed; PDF/image multimodal coverage via mocked provider.
+- Backend security/integrity gaps to verify/add: configurable size limits exposure, unsafe dimension/PDF limits review, path traversal tests, concurrent duplicate upload test, storage/DB failure cleanup tests, confirm rollback/balance-accuracy/concurrent-confirm tests, consent/quota enforcement tests for extraction endpoint, invalid structured extraction/inconsistent totals/decimal accuracy tests.
+- Frontend: full receipt management UX (history/search/filters/status/retry/manual-entry fallback, linked transaction navigation/details, richer line-item editing, consent/provider state display), dedicated Vitest tests, dedicated Playwright receipt tests (mock provider injection, no live Gemini).
+- Step 8C remaining gaps: import categorization browser coverage; transaction-form suggestion accept/reject/persistence unit tests; merchant preference persistence unit tests; import-review interaction unit tests.
+- Full verification not run: full backend pytest, pip check, Ruff full, DB migration tests, frontend build, dedicated 8B/8C/import/8D Playwright, full Playwright regression (and rerun after earlier categorization selector fix), infra checks.
+- Docs not updated: `docs/RECEIPT_PROCESSING.md`, `docs/FEATURE_CHECKLIST.md`, `docs/DEVELOPMENT_ROADMAP.md`, `README.md` (and `.env.example` only if needed).
+
+### Safety
+- No live Gemini calls. No paid API usage. No DB reset. No secrets/Google OAuth changes. Auto-sync paused. No force-push.

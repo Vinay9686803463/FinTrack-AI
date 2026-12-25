@@ -63,6 +63,7 @@ export const finance = {
   reverseTransfer: (id) => send('post', `/transfers/${id}/reverse`),
 
   receipts: (transactionId) => p(`/transactions/${transactionId}/receipts`),
+  allReceipts: () => p('/receipts'),
   uploadReceipt: async (transactionId, file) => {
     const form = new FormData()
     form.append('file', file)
@@ -72,9 +73,22 @@ export const finance = {
     })
     return res.data
   },
+  uploadReceiptStandalone: async (file, transactionId) => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await api.post('/receipts/upload', form, {
+      private: true,
+      params: transactionId ? { transaction_id: transactionId } : {},
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return res.data
+  },
   receiptBlob: (id) => api.get(`/receipts/${id}/download`, {
     private: true, responseType: 'blob',
   }).then((response) => response.data),
+  extractReceipt: (id, useAi = false) => send('post', `/receipts/${id}/extract${useAi ? '?use_ai=true' : ''}`, {}),
+  reviewReceipt: (id, data) => send('patch', `/receipts/${id}/review`, data),
+  confirmReceipt: (id, data) => send('post', `/receipts/${id}/confirm`, data),
   deleteReceipt: (id) => api.delete(`/receipts/${id}`, { private: true }).then((r) => r.data),
 
   budgets: (params, signal) => read('/budgets', params, signal),
