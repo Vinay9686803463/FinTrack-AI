@@ -76,6 +76,16 @@ def test_forecast_summary_insufficient_data(db, ledger):
 
 def test_forecast_ignores_non_expense_types(db, ledger):
     # INCOME should not be counted as expense
-    _add_expense(db, ledger, amount='999.00', when=date(2026, 1, 10), transaction_type='INCOME')
+    t = Transaction(
+        user_id=ledger.user,
+        account_id=ledger.bank,
+        category_id=ledger.income,
+        transaction_type='INCOME',
+        title='salary',
+        amount=Decimal('999.00'),
+        transaction_date=date(2026, 1, 10),
+    )
+    db.add(t)
+    db.flush()
     result = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency='INR', method='moving_average')
     assert result == {}
