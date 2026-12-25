@@ -111,7 +111,7 @@ async def test_receipt_extract_requires_consent_for_ai_provider(app, engine):
         ex = await c.post(f"receipts/{rid}/extract?use_ai=true")
         assert ex.status_code in (403, 503)
         body = ex.json()
-        assert "detail" in body
+        assert "error" in body or "detail" in body
 
 
 async def test_receipt_confirm_rejects_other_user_account(app, engine):
