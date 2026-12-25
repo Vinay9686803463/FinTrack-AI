@@ -72,6 +72,18 @@ def _add_months(d: date, n: int) -> date:
 # ---------------------------------------------------------------------------
 
 
+def _history_window(months: int) -> tuple[date, date]:
+    """Return inclusive first/last day of the last `months` complete calendar months."""
+    current_month = _month_start(date.today())
+    first = _add_months(current_month, -max(months, 1))
+    last = current_month - timedelta(days=1)
+    return first, last
+
+
+def _month_key(value: object) -> date:
+    return value.date() if hasattr(value, "date") else value  # type: ignore[no-any-return]
+
+
 def _monthly_spending_history(
     db: Session,
     user_id: UUID,
@@ -81,12 +93,8 @@ def _monthly_spending_history(
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
-    """Return a dict of {date (month start): expense_total} for the last N months."""
-    first = date.today().replace(day=1) - timedelta(days=365 * 2)
-    first = date(first.year, first.month, 1)
-    last = date.today().replace(day=1) - timedelta(days=1)
-    last = date(last.year, last.month, 1)
-
+    """Return a dict of {date (month start): expense_total} for the last N complete months."""
+    first, last = _history_window(months)
     month = func.date_trunc("month", Transaction.transaction_date)
     rows = db.execute(
         select(
@@ -98,6 +106,7 @@ def _monthly_spending_history(
             Transaction.user_id == user_id,
             Account.user_id == user_id,
             Account.currency == currency,
+            Account.is_active.is_(True),
             Transaction.transaction_type == "EXPENSE",
             Transaction.transaction_date >= first,
             Transaction.transaction_date <= last,
@@ -108,10 +117,7 @@ def _monthly_spending_history(
         .group_by(month)
         .order_by(month)
     ).all()
-    history: dict[date, Decimal] = {}
-    for row in rows:
-        history[row.m] = row.total
-    return history
+    return {_month_key(row.m): row.total for row in rows}
 
 
 def _monthly_income_history(
@@ -123,12 +129,8 @@ def _monthly_income_history(
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
-    """Return a dict of {date (month start): income_total} for the last N months."""
-    first = date.today().replace(day=1) - timedelta(days=365 * 2)
-    first = date(first.year, first.month, 1)
-    last = date.today().replace(day=1) - timedelta(days=1)
-    last = date(last.year, last.month, 1)
-
+    """Return a dict of {date (month start): income_total} for the last N complete months."""
+    first, last = _history_window(months)
     month = func.date_trunc("month", Transaction.transaction_date)
     rows = db.execute(
         select(
@@ -140,6 +142,7 @@ def _monthly_income_history(
             Transaction.user_id == user_id,
             Account.user_id == user_id,
             Account.currency == currency,
+            Account.is_active.is_(True),
             Transaction.transaction_type == "INCOME",
             Transaction.transaction_date >= first,
             Transaction.transaction_date <= last,
@@ -150,10 +153,7 @@ def _monthly_income_history(
         .group_by(month)
         .order_by(month)
     ).all()
-    history: dict[date, Decimal] = {}
-    for row in rows:
-        history[row.m] = row.total
-    return history
+    return {_month_key(row.m): row.total for row in rows}
 
 
 def _moving_average(values: list[Decimal], window: int) -> Decimal:
@@ -606,6 +606,7 @@ def forecast_budget_utilization(
                 Transaction.user_id == user_id,
                 Account.user_id == user_id,
                 Account.currency == currency,
+                Account.is_active.is_(True),
                 Transaction.transaction_type == "EXPENSE",
                 Transaction.is_void.is_(False),
                 Transaction.transaction_date >= start,
@@ -745,6 +746,7 @@ def forecast_category_spending(
             Transaction.user_id == user_id,
             Account.user_id == user_id,
             Account.currency == currency,
+            Account.is_active.is_(True),
             Transaction.transaction_type == "EXPENSE",
             Transaction.is_void.is_(False),
             Transaction.transaction_date >= start,

@@ -197,8 +197,10 @@ async def test_forecast_summary_account_filter_and_invalid_uuid(app, engine):
         # invalid UUID
         bad = await c.get('forecast/summary?account_id=not-a-uuid')
         assert bad.status_code == 422
-        # unknown but valid UUID should not leak other data; returns insufficient/empty for this owner
-        r = await c.get('forecast/summary?months=3&currency=INR&account_id=00000000-0000-0000-0000-000000000000')
+        # unknown but valid UUID should not leak data; returns insufficient/empty
+        r = await c.get(
+            'forecast/summary?months=3&currency=INR&account_id=00000000-0000-0000-0000-000000000000'
+        )
         assert r.status_code == 200
         body = r.json()
         assert body['expenses'] == {}

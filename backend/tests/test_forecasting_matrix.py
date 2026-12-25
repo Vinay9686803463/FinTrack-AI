@@ -58,19 +58,29 @@ def test_method_and_horizon_matrix(db, ledger, method, months):
 
 
 @pytest.mark.parametrize("method", ["moving_average", "weighted_ma", "trend"])
-def test_backtest_zero_and_positive_denominators(db, ledger, method):
-    # zero-denominator history: five months of zero expenses
-    for month in range(1, 6):
-        _add_transaction(db, ledger, amount="0.00", when=date(2026, month, 10))
+def test_backtest_zero_and_positive_denominators(db, ledger, method, monkeypatch):
+    # Transactions must be strictly positive, so a zero actuals denominator is
+    # exercised by supplying a deterministic flat-zero history to the backtest.
+    zero_history = {
+        date(2026, month, 1): Decimal("0.00") for month in range(1, 7)
+    }
+    monkeypatch.setattr(fs, "_monthly_spending_history", lambda *a, **kw: zero_history)
     zero = fs.backtest_expenses(db, ledger.user, method=method, window=2)
     assert zero["samples"] == 2
     assert zero["mae"] == "0.00"
     assert zero["wape"] is None
     assert zero["insufficient_data"] is False
+    monkeypatch.undo()
 
     # positive-denominator history with a spike
-    _add_transaction(db, ledger, amount="100.00", when=date(2026, 6, 10))
-    _add_transaction(db, ledger, amount="300.00", when=date(2026, 7, 10))
+    monkeypatch.setattr(
+        fs,
+        "_monthly_spending_history",
+        lambda *a, **kw: {
+            date(2026, month, 1): Decimal("100.00" if month < 6 else "300.00")
+            for month in range(1, 7)
+        },
+    )
     positive = fs.backtest_expenses(db, ledger.user, method=method, window=2)
     assert positive["samples"] == 2
     assert Decimal(positive["mae"]) >= 0
@@ -93,8 +103,12 @@ def test_currency_and_account_separation(db, ledger):
 
     inr = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency="INR")
     usd_f = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency="USD")
-    assert next(iter(inr.values())) == Decimal("100.00")
-    assert next(iter(usd_f.values())) == Decimal("200.00")
+    assert inr == {date(2026, 2, 1): Decimal("150.00")}
+    assert usd_f == {date(2026, 2, 1): Decimal("200.00")}
+    assert fs._monthly_spending_history(db, ledger.user, currency="INR") == {
+        date(2026, 1, 1): Decimal("100.00"),
+        date(2026, 2, 1): Decimal("150.00"),
+    }
 
     cash_only = fs.forecast_monthly_expenses(
         db, ledger.user, months=1, currency="INR", account_id=ledger.cash

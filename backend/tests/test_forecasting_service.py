@@ -218,6 +218,8 @@ def test_month_boundary_and_projection_accuracy(db, ledger):
     # Jan/Feb history should produce March forecast (next month) with exact moving average
     _add_expense(db, ledger, amount='100.00', when=date(2026, 1, 31))
     _add_expense(db, ledger, amount='200.00', when=date(2026, 2, 1))
-    result = fs.forecast_monthly_expenses(db, ledger.user, months=2, currency='INR', method='moving_average')
+    result = fs.forecast_monthly_expenses(
+        db, ledger.user, months=2, currency='INR', method='moving_average'
+    )
     assert list(result.keys()) == [date(2026, 3, 1), date(2026, 4, 1)]
     assert list(result.values()) == [Decimal('150.00'), Decimal('150.00')]
