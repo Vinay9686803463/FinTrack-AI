@@ -94,7 +94,7 @@ async def test_savings_goal_forecast_owner_scoped(app, engine):
     # create goal directly
     with Session(engine) as db:
         user = db.query(User).filter(User.email == h.EMAIL).one()
-        goal = SavingsGoal(user_id=user.id, name="Trip", target_amount=Decimal("1000.00"), current_amount=Decimal("0.00"), currency="INR", target_date=date(2027, 1, 1), status="ACTIVE")
+        goal = SavingsGoal(user_id=user.id, title="Trip", target_amount=Decimal("1000.00"), currency="INR", target_date=date(2027, 1, 1), status="ACTIVE")
         db.add(goal)
         db.commit()
         goal_id = goal.id

@@ -73,6 +73,20 @@ export default function Forecast() {
           </table>
         </div>
       </div>
+
+      {Array.isArray(q.data.category_projections) && q.data.category_projections.length > 0 && <div className="panel stack">
+        <h2 className="panel-title">Category spending projections</h2>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Category</th><th>Average monthly</th><th>Projected next month</th></tr></thead>
+            <tbody>
+              {q.data.category_projections.map((c) => (
+                <tr key={c.category_id || c.category_name}><td>{c.category_name}</td><td><Money value={c.average_monthly} /></td><td><Money value={c.projected_next_month} /></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>}
     </>}
   </div>
 }
