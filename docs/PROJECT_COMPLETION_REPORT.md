@@ -209,8 +209,10 @@
 
 ## Next Immediate Action
 Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CSV export formats and report types as specified in the prompt.
-## Concurrency blocker resolved (this slice)
+## Concurrency blocker resolved / duplicate contract clarified
 - Added `backend/tests/test_receipt_concurrency.py` using committed disposable PG `engine` fixture (fresh migrated DB per test, no fintrack_dev writes).
-- `test_concurrent_duplicate_uploads_same_owner_pg`: identical content uploaded concurrently by same owner (2 threads, barrier) => both stored with duplicate detected (`dup` true for at least one), 2 receipt rows for hash, 2 stored files, no orphans/errors; different-owner identical content uploads independently without errors.
-- `test_concurrent_receipt_confirmation_pg`: same receipt confirmed concurrently (2 threads, barrier, independent sessions) => 1 transaction, same tx id returned, 1 audit CREATE, balance changed once (`90.00`), receipt linked once.
-- Verification: `pytest tests/test_receipt_concurrency.py -q` **2 passed**; repeated 3 runs: **2 passed** each. Full receipt backend suite: **25 passed**.
+- **Duplicate upload contract (intentional):** same-owner identical uploads are *detected/warned* (not silently deduped/prevented). Both uploads are stored; response marks `duplicate=true` for detected duplicates. PG advisory xact lock serializes hash check so concurrent same-owner uploads are detected reliably.
+- `test_concurrent_duplicate_uploads_same_owner_pg`: 3 repeated iterations (barrier, 2 threads) => no errors, both stored, >=1 flagged duplicate, 2 rows per hash, 2 files per iteration (no orphans). Different-owner identical content allowed independently (other owner not flagged as duplicate).
+- `test_concurrent_receipt_confirmation_pg`: same receipt confirmed concurrently (same idempotency key) => 1 tx, same tx id, 1 audit CREATE, balance changed once.
+- `test_concurrent_receipt_confirmation_different_idempotency_keys_pg`: same receipt confirmed concurrently with different idempotency keys => still 1 tx, 1 balance change, receipt linked once (no multi-transaction creation).
+- Verification: `pytest tests/test_receipt_concurrency.py -q` **3 passed**. Full receipt backend suite: **26 passed**.

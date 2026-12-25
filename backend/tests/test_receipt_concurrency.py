@@ -14,13 +14,13 @@ from app.services.financial_calculations import available_funds
 from app.services.receipt_storage import LocalReceiptStorage
 
 
-def _png_bytes():
+def _png_bytes(seed=255):
     from io import BytesIO
 
     from PIL import Image
 
     buf = BytesIO()
-    Image.new("RGB", (10, 10), color=(255, 255, 255)).save(buf, format="PNG")
+    Image.new("RGB", (10, 10), color=(seed, seed, seed)).save(buf, format="PNG")
     return buf.getvalue()
 
 
@@ -51,55 +51,62 @@ def _setup(session: Session):
 
 
 def test_concurrent_duplicate_uploads_same_owner_pg(tmp_path: Path, engine):
+    """Duplicate detection/warning contract (not silent dedupe).
+
+    Same-owner identical uploads are stored (warning model) but detected as duplicates.
+    PG advisory lock serializes hash check so at least one concurrent upload is flagged.
+    """
     storage = LocalReceiptStorage(tmp_path)
     with Session(engine) as session:
         user_id, other_id, *_ = _setup(session)
-    data = _png_bytes()
-    results = []
-    errors = []
-    barrier = threading.Barrier(2)
 
-    def run(name):
-        try:
-            barrier.wait(timeout=10)
-            with Session(engine) as session:
-                actor = session.get(User, user_id)
-                assert actor is not None
-                receipt, dup = receipt_service.upload_receipt(
-                    session,
-                    actor,
-                    transaction_id=None,
-                    content_type="image/png",
-                    filename=name,
-                    data=data,
-                    storage=storage,
-                )
-                results.append({"id": str(receipt.id), "dup": dup, "hash": receipt.file_hash})
-        except Exception as exc:  # noqa: BLE001
-            errors.append(exc)
+    for i in range(3):  # repeat to reduce flake risk
+        data = _png_bytes(seed=50 + i)
+        results = []
+        errors = []
+        barrier = threading.Barrier(2)
 
-    t1 = threading.Thread(target=run, args=("a.png",))
-    t2 = threading.Thread(target=run, args=("b.png",))
-    t1.start()
-    t2.start()
-    t1.join(timeout=30)
-    t2.join(timeout=30)
+        def run(name, payload=data, b=barrier, res=results, errs=errors):
+            try:
+                b.wait(timeout=10)
+                with Session(engine) as session:
+                    actor = session.get(User, user_id)
+                    assert actor is not None
+                    receipt, dup = receipt_service.upload_receipt(
+                        session,
+                        actor,
+                        transaction_id=None,
+                        content_type="image/png",
+                        filename=name,
+                        data=payload,
+                        storage=storage,
+                    )
+                    res.append({"id": str(receipt.id), "dup": dup, "hash": receipt.file_hash})
+            except Exception as exc:  # noqa: BLE001
+                errs.append(exc)
 
-    assert not errors, errors
-    assert len(results) == 2
-    assert sum(1 for r in results if r["dup"]) >= 1
-    with Session(engine) as session:
-        count = session.scalar(
-            select(func.count())
-            .select_from(Receipt)
-            .where(Receipt.user_id == user_id, Receipt.file_hash == results[0]["hash"])
-        )
-        assert count == 2  # both stored (warning model), but duplicate detected
-    # no orphaned storage files beyond the two stored receipts
-    files = list((tmp_path).rglob("*.png"))
-    assert len(files) == 2
+        t1 = threading.Thread(target=run, args=(f"a{i}.png",))
+        t2 = threading.Thread(target=run, args=(f"b{i}.png",))
+        t1.start()
+        t2.start()
+        t1.join(timeout=30)
+        t2.join(timeout=30)
+
+        assert not errors, errors
+        assert len(results) == 2
+        assert sum(1 for r in results if r["dup"]) >= 1
+        with Session(engine) as session:
+            count = session.scalar(
+                select(func.count())
+                .select_from(Receipt)
+                .where(Receipt.user_id == user_id, Receipt.file_hash == results[0]["hash"])
+            )
+            assert count == 2
+        files = list((tmp_path / user_id.hex).rglob("*.png"))
+        assert len(files) == (i + 1) * 2  # no orphaned files
 
     # different owners can upload identical content independently
+    shared = _png_bytes(seed=200)
     results2 = []
     errors2 = []
     barrier2 = threading.Barrier(2)
@@ -115,22 +122,23 @@ def test_concurrent_duplicate_uploads_same_owner_pg(tmp_path: Path, engine):
                     transaction_id=None,
                     content_type="image/png",
                     filename=name,
-                    data=data,
+                    data=shared,
                     storage=storage,
                 )
-                results2.append(dup)
+                results2.append({"dup": dup, "user_id": str(uid)})
         except Exception as exc:  # noqa: BLE001
             errors2.append(exc)
 
-    t3 = threading.Thread(target=run_other, args=(user_id, "c.png"))
-    t4 = threading.Thread(target=run_other, args=(other_id, "d.png"))
+    t3 = threading.Thread(target=run_other, args=(user_id, "other-owner-a.png"))
+    t4 = threading.Thread(target=run_other, args=(other_id, "other-owner-b.png"))
     t3.start()
     t4.start()
     t3.join(timeout=30)
     t4.join(timeout=30)
     assert not errors2, errors2
-    # other owner is not a duplicate of first owner's hash scope? depends on impl; just no errors
     assert len(results2) == 2
+    by_user = {r["user_id"]: r["dup"] for r in results2}
+    assert by_user[str(other_id)] is False
 
 
 def test_concurrent_receipt_confirmation_pg(tmp_path: Path, engine):
@@ -207,3 +215,66 @@ def test_concurrent_receipt_confirmation_pg(tmp_path: Path, engine):
             )
         )
         assert len(audits) == 1
+
+
+def test_concurrent_receipt_confirmation_different_idempotency_keys_pg(tmp_path: Path, engine):
+    """Same receipt must not create multiple transactions even with different keys."""
+    storage = LocalReceiptStorage(tmp_path)
+    with Session(engine) as session:
+        user_id, _, account_id, _, category_id, _ = _setup(session)
+        actor = session.get(User, user_id)
+        receipt, _ = receipt_service.upload_receipt(
+            session,
+            actor,
+            transaction_id=None,
+            content_type="image/png",
+            filename="r.png",
+            data=_png_bytes(seed=77),
+            storage=storage,
+        )
+        receipt_id = receipt.id
+        session.commit()
+
+    results = []
+    errors = []
+    barrier = threading.Barrier(2)
+
+    def run(key):
+        try:
+            barrier.wait(timeout=10)
+            with Session(engine) as session:
+                actor = session.get(User, user_id)
+                payload = ReceiptConfirmRequest(
+                    account_id=account_id,
+                    category_id=category_id,
+                    title="Receipt",
+                    amount=Decimal("10.00"),
+                    transaction_date=date(2026, 1, 1),
+                    currency="INR",
+                    merchant_name="Shop",
+                    idempotency_key=key,
+                )
+                out = receipt_service.confirm_receipt_transaction(
+                    session, actor, receipt_id, payload
+                )
+                results.append(str(out.transaction_id) if out.transaction_id else None)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    t1 = threading.Thread(target=run, args=("key-a",))
+    t2 = threading.Thread(target=run, args=("key-b",))
+    t1.start()
+    t2.start()
+    t1.join(timeout=30)
+    t2.join(timeout=30)
+
+    assert not errors, errors
+    assert len(results) == 2
+    assert results[0] == results[1]
+    with Session(engine) as session:
+        tx_count = session.scalar(
+            select(func.count()).select_from(Transaction).where(Transaction.user_id == user_id)
+        )
+        assert tx_count == 1
+        account = session.get(Account, account_id)
+        assert available_funds(session, account) == Decimal("90.00")
