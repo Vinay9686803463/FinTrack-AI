@@ -1,24 +1,32 @@
-from __future__ import annotations
+"""Forecasting API: deterministic, owner-scoped financial projections."""
 
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 from app.api.dependencies import DB, Verified
 from app.services import forecasting_service as fs
 
 router = APIRouter(prefix="/forecast", tags=["Forecasting"])
 
+Months = Annotated[int, Query(ge=1, le=24)]
+Currency = Annotated[str, Query(min_length=3, max_length=3)]
+Method = Annotated[
+    Literal["moving_average", "weighted_ma", "trend"], Query(default="weighted_ma")
+]
+Window = Annotated[int, Query(ge=1, le=12)]
+
 
 @router.get("/summary", response_model=dict)
 def forecast_summary(
     db: DB,
     user: Verified,
-    months: int = Query(default=6, ge=1, le=24),
-    currency: str = Query(default="INR", min_length=3, max_length=3),
-    method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
-    account_id: UUID | None = Query(default=None),
-    category_id: UUID | None = Query(default=None),
+    months: Months = 6,
+    currency: Currency = "INR",
+    method: Method = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ):
     return fs.forecast_summary(
         db,
@@ -35,12 +43,20 @@ def forecast_summary(
 def monthly_expenses(
     db: DB,
     user: Verified,
-    months: int = Query(default=6, ge=1, le=24),
-    currency: str = Query(default="INR", min_length=3, max_length=3),
-    method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
+    months: Months = 6,
+    currency: Currency = "INR",
+    method: Method = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ):
     result = fs.forecast_monthly_expenses(
-        db, user.id, months=months, currency=currency.upper(), method=method
+        db,
+        user.id,
+        months=months,
+        currency=currency.upper(),
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
     )
     return {
         "forecast": {str(k): str(v) for k, v in result.items()},
@@ -54,12 +70,20 @@ def monthly_expenses(
 def monthly_income(
     db: DB,
     user: Verified,
-    months: int = Query(default=6, ge=1, le=24),
-    currency: str = Query(default="INR", min_length=3, max_length=3),
-    method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
+    months: Months = 6,
+    currency: Currency = "INR",
+    method: Method = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ):
     result = fs.forecast_monthly_income(
-        db, user.id, months=months, currency=currency.upper(), method=method
+        db,
+        user.id,
+        months=months,
+        currency=currency.upper(),
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
     )
     return {
         "forecast": {str(k): str(v) for k, v in result.items()},
@@ -73,12 +97,20 @@ def monthly_income(
 def cashflow(
     db: DB,
     user: Verified,
-    months: int = Query(default=6, ge=1, le=24),
-    currency: str = Query(default="INR", min_length=3, max_length=3),
-    method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
+    months: Months = 6,
+    currency: Currency = "INR",
+    method: Method = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ):
     result = fs.forecast_cashflow(
-        db, user.id, months=months, currency=currency.upper(), method=method
+        db,
+        user.id,
+        months=months,
+        currency=currency.upper(),
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
     )
     return {
         "forecast": {str(k): {kk: str(vv) for kk, vv in v.items()} for k, v in result.items()},
@@ -92,8 +124,8 @@ def cashflow(
 def account_balances(
     db: DB,
     user: Verified,
-    months: int = Query(default=6, ge=1, le=24),
-    currency: str = Query(default="INR", min_length=3, max_length=3),
+    months: Months = 6,
+    currency: Currency = "INR",
 ):
     result = fs.forecast_account_balance(db, user.id, months=months, currency=currency.upper())
     return {
@@ -108,10 +140,12 @@ def savings_goal_progress(
     db: DB,
     user: Verified,
     goal_id: UUID,
-    months: int = Query(default=12, ge=1, le=24),
+    months: Months = 12,
 ):
     result = fs.forecast_savings_goal_progress(db, user.id, goal_id=goal_id, months=months)
     if not result:
+        from fastapi import HTTPException
+
         raise HTTPException(status_code=404, detail="Savings goal not found")
     return {
         "forecast": {str(k): str(v) for k, v in result.items()},
@@ -124,9 +158,9 @@ def savings_goal_progress(
 def backtest(
     db: DB,
     user: Verified,
-    currency: str = Query(default="INR", min_length=3, max_length=3),
-    method: str = Query(default="weighted_ma", pattern="^(moving_average|weighted_ma|trend)$"),
-    window: int = Query(default=3, ge=1, le=12),
+    currency: Currency = "INR",
+    method: Method = "weighted_ma",
+    window: Window = 3,
 ):
     return fs.backtest_expenses(
         db, user.id, currency=currency.upper(), method=method, window=window

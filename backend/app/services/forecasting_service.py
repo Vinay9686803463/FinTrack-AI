@@ -518,7 +518,7 @@ def backtest_expenses(
         actuals.append(history[dates[i]])
     if not actuals:
         return {"mae": None, "wape": None, "samples": 0, "insufficient_data": True}
-    errors = [abs(a - p) for a, p in zip(actuals, preds)]
+    errors = [abs(a - p) for a, p in zip(actuals, preds, strict=True)]
     mae = (sum(errors) / Decimal(len(errors))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     denom = sum(actuals)
     wape = (
@@ -773,12 +773,14 @@ def forecast_summary(
             f"Forecast uses {method.replace('_', ' ')} over available owner-scoped history."
         )
         explanation.append(
-            "Voided transactions and archived accounts are excluded; transfers are not counted as income/expense."
+            "Voided transactions and archived accounts are excluded; "
+            "transfers are not counted as income/expense."
         )
         explanation.append("Category projections use recent 3-month average spending per category.")
         if backtest.get("samples", 0):
             explanation.append(
-                f"Backtest on recent months: MAE={backtest['mae']}, WAPE={backtest['wape']}% ({backtest['samples']} samples)."
+                f"Backtest on recent months: MAE={backtest['mae']}, "
+                f"WAPE={backtest['wape']}% ({backtest['samples']} samples)."
             )
     categories = forecast_category_spending(
         db, user_id, months=months, currency=currency, method=method
