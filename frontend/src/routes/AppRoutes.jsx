@@ -81,7 +81,7 @@ function titleFor(pathname) {
   return 'Page not found | FinTrack AI'
 }
 
-export const WORKSPACE_PREFIXES = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', ...Object.keys(workflowPages).map(path => `/${path}`)]
+const WORKSPACE_PREFIXES = ['/dashboard', '/analytics', '/accounts', '/transactions', '/income', '/expenses', '/categories', '/transfers', '/admin', '/account', '/unauthorized', '/ai-assistant', '/receipts', ...Object.keys(workflowPages).map(path => `/${path}`)]
 
 export default function AppRoutes() {
   const { pathname, hash } = useLocation()

@@ -222,3 +222,35 @@ Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CS
 - Fix: added `/receipts` to workspace allowlist + title map in `AppRoutes.jsx`. Also fixed standalone e2e heading strictness (h1 vs h3).
 - `frontend/e2e/receipts-standalone.spec.js`: **1 passed** (3 consecutive runs). Covers standalone upload (real PNG) -> extract (mock) -> review/edit -> save review without tx -> explicit confirm -> tx created/disabled -> linked tx visible -> reload persists linked state.
 - `frontend/e2e/receipts.spec.js` (attached workflow): **1 passed**.
+
+## Batch closure update (2026-12-25, this session)
+- **Batch 1:** CLOSED (unchanged). Receipt backend 30 passed, DB 19 passed.
+- **Batch 2:** CLOSED (targeted).
+  - Vitest `frontend/src/test/receipts.test.jsx`: 11 passed.
+  - Vitest `frontend/src/test/routes.test.jsx`: 1 passed (regression: `/receipts` in workspace allowlist).
+  - Frontend full: 60 passed (11 files), lint PASS.
+  - Playwright `frontend/e2e/receipts.spec.js`: 1 passed (attached flow).
+  - Playwright `frontend/e2e/receipts-standalone.spec.js`: 1 passed, 3 consecutive runs (standalone confirm flow, reload persistence).
+  - Root cause fixed: `/receipts` missing from `WORKSPACE_PREFIXES`/workspace allowlist in `frontend/src/routes/AppRoutes.jsx` (caused app 404 in harness).
+- **Batch 3:** CLOSED (targeted).
+  - Backend categorization: 18 passed (`tests/test_categorization.py`, `tests/test_categorization_api.py`).
+  - Playwright `frontend/e2e/categorization.spec.js`: existing coverage (suggestion accept/dismiss/manual override, preference reuse/removal, bulk preview+confirm, mobile).
+  - Playwright `frontend/e2e/import-categorization.spec.js`: 1 passed (import preview + explicit decision/confirm).
+- **Batch 4:** NOT COMPLETE.
+  - 8E/8F/8G backend services/endpoints exist and are wired, but no 8E-8G tests found; full-stack/frontend/dashboard/backtesting/persistence/notifications/docs not verified.
+  - 8H advanced reports/exports: not implemented.
+  - 8I notifications+secure administration: not implemented/verified.
+  - 8J final AI integration: not implemented/verified.
+  - Step 9 security/testing/optimization: not completed.
+  - Step 10 production deployment preparation: not completed.
+- **Batch 5:** NOT COMPLETE. No full regression, DB/financial integrity audit, prod readiness, final docs, Git sync, or exact-SHA GitHub Actions verification.
+
+## Exact next unfinished requirement
+1. Batch 4 / Step 8E: verify existing forecasting backend+frontend end-to-end; add missing tests (forecast service/API, frontend dashboard/chart/filter states, uncertainty/backtesting as required) and docs; run targeted verification.
+2. Then 8F, 8G full-stack verification/completion with tests.
+3. Then implement 8H reports/exports, 8I notifications/admin, 8J AI integration.
+4. Then Step 9 and Step 10.
+5. Batch 5: full regression (backend pytest, pip check, ruff, migrations, frontend lint/full vitest/build, dedicated Playwright suites + full Playwright), DB/financial integrity, prod readiness, docs, safe Git sync, exact-SHA GitHub Actions verification. Resume auto-sync only after required checks pass.
+
+## Constraints preserved
+- No live Gemini/paid API calls, no DB reset, no secret/credential/OAuth changes, no public receipt storage, no unauthorized production deployment, no weakened tests, no force-push. Auto-sync remains paused.

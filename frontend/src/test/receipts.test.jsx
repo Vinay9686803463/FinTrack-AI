@@ -149,10 +149,10 @@ describe('Receipts', () => {
   })
 
   it('handles preview and download actions', async () => {
-    const origCreateObjectURL = global.URL.createObjectURL
-    const origRevoke = global.URL.revokeObjectURL
-    global.URL.createObjectURL = vi.fn(() => 'blob:test')
-    global.URL.revokeObjectURL = vi.fn()
+    const origCreateObjectURL = globalThis.URL.createObjectURL
+    const origRevoke = globalThis.URL.revokeObjectURL
+    globalThis.URL.createObjectURL = vi.fn(() => 'blob:test')
+    globalThis.URL.revokeObjectURL = vi.fn()
     const click = vi.fn()
     const origCreate = document.createElement.bind(document)
     const spy = vi.spyOn(document, 'createElement').mockImplementation((tag) => {
@@ -170,6 +170,6 @@ describe('Receipts', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }))
     expect(svc.receiptBlob).toHaveBeenCalledTimes(2)
     spy.mockRestore(); showSpy.mockRestore(); closeSpy.mockRestore()
-    global.URL.createObjectURL = origCreateObjectURL; global.URL.revokeObjectURL = origRevoke
+    globalThis.URL.createObjectURL = origCreateObjectURL; globalThis.URL.revokeObjectURL = origRevoke
   })
 })
