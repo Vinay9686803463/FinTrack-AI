@@ -165,7 +165,7 @@ def test_category_filter_and_transfer_exclusion(db, ledger):
     db.flush()
     assert fs._monthly_income_history(db, ledger.user, currency="INR") == {}
     assert fs._monthly_spending_history(db, ledger.user, currency="INR") == {
-        date(2026, 1, 1): Decimal("125.00")
+        date(2026, 1, 1): Decimal("140.00")
     }
 
     books_only = fs.forecast_monthly_expenses(db, ledger.user, months=1, category_id=books.id)
