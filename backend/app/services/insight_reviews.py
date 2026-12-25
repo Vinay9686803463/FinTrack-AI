@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -67,9 +66,7 @@ def review_map(db: Session, user_id: UUID, keys: set[str]) -> dict[str, Notifica
     """Fetch persisted review records for the given keys, scoped to the owner."""
     if not keys:
         return {}
-    rows = db.scalars(
-        owned(Notification, user_id).where(Notification.dedupe_key.in_(keys))
-    ).all()
+    rows = db.scalars(owned(Notification, user_id).where(Notification.dedupe_key.in_(keys))).all()
     return {row.dedupe_key: row for row in rows if row.dedupe_key}
 
 

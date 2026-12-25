@@ -1,79 +1,76 @@
-from __future__ import annotations
+"""Owner-scoped, deterministic savings recommendation review endpoints."""
 
-from typing import Any
+from typing import Annotated, Literal
 
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.api.dependencies import DB, Verified
+from app.api.dependencies import DB, Verified, csrf, workflow_limit
+from app.services import insight_reviews as reviews
 from app.services import savings_recommendations as sr
 
-router = APIRouter(prefix="/savings-recs", tags=["Savings Recommendations"])
+router = APIRouter(
+    prefix="/savings-recs",
+    tags=["Savings Recommendations"],
+    dependencies=[Depends(csrf), Depends(workflow_limit)],
+)
+
+Currency = Annotated[str, Query(pattern=r"^[A-Z]{3}$")]
+Priority = Literal["high", "medium", "low"]
 
 
-@router.get("", response_model=list[dict[str, Any]])
+@router.get("")
 def list_recommendations(
     db: DB,
     user: Verified,
-    currency: str = "INR",
+    currency: Currency = "INR",
+    min_priority: Priority | None = None,
 ):
-    """Generate personalized savings recommendations.
-
-    Analyzes spending patterns, recurring expenses, budget utilization,
-    savings goals, and discretionary spending to produce actionable
-    recommendations with estimated potential savings and calculation
-    methodology.
-    """
-    try:
-        recs = sr.generate_all_recommendations(db, user.id, currency=currency)
-        return [
-            {
-                "id": r.id,
-                "title": r.title,
-                "explanation": r.explanation,
-                "estimated_potential_savings": str(r.estimated_potential_savings)
-                if r.estimated_potential_savings
-                else None,
-                "calculation_methodology": r.calculation_methodology,
-                "assumptions": r.assumptions,
-                "priority": r.priority,
-                "related_category": r.related_category,
-                "is_consent_gated": r.is_consent_gated,
-            }
-            for r in recs
-        ]
-    except Exception as exc:
-        return JSONResponse(status_code=500, content={"detail": str(exc)})
+    """Return personalized recommendations with persisted review state."""
+    return sr.list_recommendations(db, user.id, currency, min_priority=min_priority)
 
 
-@router.get("/priority", response_model=list[dict[str, Any]])
+@router.get("/priority")
 def recommendations_by_priority(
     db: DB,
     user: Verified,
-    currency: str = "INR",
-    min_priority: str = "medium",
+    currency: Currency = "INR",
+    min_priority: Priority = "medium",
 ):
-    """Get recommendations filtered by minimum priority level."""
-    try:
-        all_recs = sr.generate_all_recommendations(db, user.id, currency=currency)
-        priority_order = {"high": 0, "medium": 1, "low": 2}
-        filtered = [
-            r
-            for r in all_recs
-            if priority_order.get(r.priority, 99) <= priority_order.get(min_priority, 99)
-        ]
-        return [
-            {
-                "id": r.id,
-                "title": r.title,
-                "explanation": r.explanation,
-                "estimated_potential_savings": str(r.estimated_potential_savings)
-                if r.estimated_potential_savings
-                else None,
-                "priority": r.priority,
-                "related_category": r.related_category,
-            }
-            for r in filtered
-        ]
-    except Exception as exc:
-        return JSONResponse(status_code=500, content={"detail": str(exc)})
+    """Return recommendations at or above the requested priority."""
+    return sr.list_recommendations(db, user.id, currency, min_priority=min_priority)
+
+
+@router.get("/history")
+def recommendation_history(db: DB, user: Verified):
+    """Return persisted recommendation review history, including dismissed items."""
+    return {"items": reviews.history(db, user.id, sr.PREFIX)}
+
+
+@router.post("/generate")
+def generate_recommendations(db: DB, user: Verified, currency: Currency = "INR"):
+    """Persist new recommendations for review without overwriting existing decisions."""
+    return sr.persist_recommendations(db, user.id, currency)
+
+
+@router.post("/{recommendation_id}/acknowledge")
+def acknowledge_recommendation(db: DB, user: Verified, recommendation_id: str):
+    """Persist acknowledgment for one recommendation owned by the signed-in user."""
+    key = reviews.dedupe_key(sr.PREFIX, recommendation_id)
+    row = reviews.acknowledge(db, user.id, key)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Recommendation not found")
+    return {
+        "id": recommendation_id,
+        "acknowledged": True,
+        "review": reviews.review_state(row),
+    }
+
+
+@router.post("/{recommendation_id}/dismiss")
+def dismiss_recommendation(db: DB, user: Verified, recommendation_id: str):
+    """Persist dismissal of one recommendation as not applicable."""
+    key = reviews.dedupe_key(sr.PREFIX, recommendation_id)
+    row = reviews.dismiss(db, user.id, key)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Recommendation not found")
+    return {"id": recommendation_id, "dismissed": True, "review": reviews.review_state(row)}

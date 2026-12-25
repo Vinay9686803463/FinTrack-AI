@@ -1,0 +1,414 @@
+"""Grouped, parameterized verification for deterministic 8F/8G insights."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.models import (
+    Account,
+    Budget,
+    Category,
+    GoalContribution,
+    SavingsGoal,
+    Subscription,
+    Transaction,
+    User,
+)
+from app.services import anomaly_detection as ad
+from app.services import insight_reviews as reviews
+from app.services import savings_recommendations as sr
+from tests import auth_helpers as h
+
+TODAY = date.today()
+
+
+def _month_start(day: date) -> date:
+    return day.replace(day=1)
+
+
+def _shift_month(day: date, months: int) -> date:
+    index = day.year * 12 + (day.month - 1) + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def _seed_expense(
+    db,
+    ledger,
+    amount,
+    when,
+    title="Shop",
+    *,
+    merchant=None,
+    is_void=False,
+    account_id=None,
+    category_id=None,
+):
+    row = Transaction(
+        user_id=ledger.user,
+        account_id=account_id or ledger.bank,
+        category_id=category_id or ledger.expense,
+        transaction_type="EXPENSE",
+        title=title,
+        merchant_name=merchant,
+        amount=Decimal(amount),
+        transaction_date=when,
+        is_void=is_void,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _findings(grouped):
+    return [item for group in grouped.values() for item in group]
+
+
+@pytest.mark.parametrize(
+    ("amount", "expected"),
+    [("50.00", False), ("5000.00", True)],
+)
+def test_large_expense_threshold_matrix(db, ledger, amount, expected):
+    for month in range(6, 0, -1):
+        day = _shift_month(TODAY, -month).replace(day=10)
+        _seed_expense(db, ledger, "100.00", day, title="Regular")
+    spike = _seed_expense(db, ledger, amount, TODAY - timedelta(days=2), title="Outlier")
+    found = ad.detect_large_expense(db, ledger.user, today=TODAY)
+    assert (spike.id in {item.entity_id for item in found}) is expected
+    if expected:
+        item = next(item for item in found if item.entity_id == spike.id)
+        assert item.type == ad.ANOMALY_LARGE_EXPENSE
+        assert item.severity in {"medium", "high"}
+        assert "historical average" in item.historical_comparison
+        assert item.dedupe_key == reviews.dedupe_key(ad.PREFIX, item.id)
+
+
+@pytest.mark.parametrize("gap_days", [2, 20])
+def test_duplicate_window_matrix(db, ledger, gap_days):
+    first = _seed_expense(
+        db,
+        ledger,
+        "250.00",
+        TODAY - timedelta(days=gap_days + 2),
+        title="Cafe A",
+        merchant="Cafe A",
+    )
+    second = _seed_expense(
+        db, ledger, "250.00", TODAY - timedelta(days=2), title="Cafe A", merchant="Cafe A"
+    )
+    found = ad.detect_potential_duplicate(db, ledger.user, today=TODAY)
+    ids = {item.entity_id for item in found}
+    assert (second.id in ids) is (gap_days <= 7)
+    assert first.id not in ids
+
+
+@pytest.mark.parametrize("currency,expected", [("INR", True), ("USD", False)])
+def test_owner_currency_and_void_exclusion_matrix(db, ledger, currency, expected):
+    for month in range(6, 0, -1):
+        _seed_expense(db, ledger, "100.00", _shift_month(TODAY, -month).replace(day=10))
+    spike = _seed_expense(db, ledger, "9000.00", TODAY - timedelta(days=1), title="Big")
+    void = _seed_expense(
+        db, ledger, "9500.00", TODAY - timedelta(days=1), title="Void", is_void=True
+    )
+    other_acc = Account(
+        user_id=ledger.user,
+        name="USD",
+        account_type="BANK",
+        opening_balance=Decimal("100.00"),
+        currency="USD",
+    )
+    db.add(other_acc)
+    db.flush()
+    foreign_spike = _seed_expense(
+        db, ledger, "9000.00", TODAY - timedelta(days=1), title="USD", account_id=other_acc.id
+    )
+    found = {
+        item.entity_id for item in ad.detect_large_expense(db, ledger.user, currency, today=TODAY)
+    }
+    assert (spike.id in found) is expected
+    assert void.id not in found
+    assert foreign_spike.id not in (found if currency == "USD" else set())
+    other_user = User(email=f"{uuid4()}@example.test", full_name="Other")
+    db.add(other_user)
+    db.flush()
+    assert ad.detect_large_expense(db, other_user.id, "INR", today=TODAY) == []
+
+
+@pytest.mark.parametrize(
+    "detector",
+    [
+        ad.detect_large_expense,
+        ad.detect_potential_duplicate,
+        ad.detect_unusual_merchant,
+        ad.detect_unusual_frequency,
+        ad.detect_spending_increase,
+        ad.detect_category_spending_spike,
+        ad.detect_budget_deviation,
+    ],
+)
+def test_all_detectors_stable_ids_and_serialization(db, ledger, detector):
+    for month in range(4, 0, -1):
+        for day in (5, 12, 20):
+            _seed_expense(
+                db, ledger, "100.00", _shift_month(TODAY, -month).replace(day=day), title="Shop"
+            )
+    budget = Budget(
+        user_id=ledger.user,
+        name="Monthly",
+        category_id=ledger.expense,
+        amount=Decimal("100.00"),
+        currency="INR",
+        period_type="MONTHLY",
+        start_date=_month_start(TODAY),
+        end_date=_shift_month(_month_start(TODAY), 1) - timedelta(days=1),
+        alert_threshold=80,
+    )
+    db.add(budget)
+    db.flush()
+    first = detector(db, ledger.user, "INR", today=TODAY)
+    second = detector(db, ledger.user, "INR", today=TODAY)
+    assert [(item.id, item.dedupe_key) for item in first] == [
+        (item.id, item.dedupe_key) for item in second
+    ]
+    for item in first:
+        payload = item.as_dict()
+        assert payload["id"] == item.id
+        assert payload["acknowledged"] is False
+        assert payload["dismissed"] is False
+        assert payload["review_id"] is None
+
+
+def test_anomaly_persistence_ack_dismiss_and_history(db, ledger):
+    for month in range(6, 0, -1):
+        _seed_expense(db, ledger, "100.00", _shift_month(TODAY, -month).replace(day=10))
+    spike = _seed_expense(db, ledger, "9000.00", TODAY - timedelta(days=1), title="Outlier")
+    first = ad.persist_user_anomalies(db, ledger.user, "INR", today=TODAY)
+    assert first["created"] >= 1
+    second = ad.persist_user_anomalies(db, ledger.user, "INR", today=TODAY)
+    assert second["created"] == 0
+    finding = next(
+        item
+        for item in _findings(ad.detect_all_user_anomalies(db, ledger.user, "INR", today=TODAY))
+        if item.entity_id == spike.id
+    )
+    row = reviews.resolve(db, ledger.user, finding.dedupe_key, lock=False)
+    assert row is not None and row.is_read is False
+    acked = reviews.acknowledge(db, ledger.user, finding.dedupe_key)
+    assert acked.is_read and acked.read_at is not None
+    assert ad.get_user_anomalies(db, ledger.user, "INR", today=TODAY)["total_count"] >= 1
+    dismissed = reviews.dismiss(db, ledger.user, finding.dedupe_key)
+    assert dismissed.dismissed_at is not None
+    history = reviews.history(db, ledger.user, ad.PREFIX)
+    assert any(entry["id"] == finding.id and entry["dismissed"] for entry in history)
+    assert reviews.resolve(db, uuid4(), finding.dedupe_key, lock=False) is None
+
+
+@pytest.mark.parametrize("priority", ["high", "medium", "low"])
+def test_recommendation_priority_filter(db, ledger, priority):
+    sub = Subscription(
+        user_id=ledger.user,
+        name="Streaming",
+        amount=Decimal("600.00"),
+        currency="INR",
+        billing_cycle="MONTHLY",
+        start_date=_shift_month(TODAY, -3),
+        next_renewal_date=TODAY + timedelta(days=5),
+    )
+    db.add(sub)
+    db.flush()
+    full = sr.list_recommendations(db, ledger.user, "INR", today=TODAY)
+    filtered = sr.list_recommendations(db, ledger.user, "INR", min_priority=priority, today=TODAY)
+    order = {"high": 0, "medium": 1, "low": 2}
+    assert all(order[i["priority"]] <= order[priority] for i in filtered["items"])
+    assert len(filtered["items"]) <= len(full["items"])
+    assert any(i["type"] == "SUBSCRIPTION_REVIEW" for i in full["items"])
+    assert all("calculation_methodology" in i and "assumptions" in i for i in full["items"])
+
+
+@pytest.mark.parametrize("deposit", [True, False])
+def test_goal_recommendation_and_currency_isolation(db, ledger, deposit):
+    goal = SavingsGoal(
+        user_id=ledger.user, title="Trip", target_amount=Decimal("6000.00"), currency="INR"
+    )
+    db.add(goal)
+    db.flush()
+    if deposit:
+        db.add(
+            GoalContribution(
+                user_id=ledger.user,
+                goal_id=goal.id,
+                account_id=ledger.bank,
+                amount=Decimal("100.00"),
+                contribution_date=TODAY - timedelta(days=10),
+                contribution_type="DEPOSIT",
+            )
+        )
+    db.flush()
+    items = sr.generate_all_recommendations(db, ledger.user, "INR", today=TODAY)
+    assert any(i.type == "SAVINGS_GOAL_CONTRIBUTION" and i.entity_id == goal.id for i in items) is (
+        not deposit
+    )
+    assert sr.generate_all_recommendations(db, ledger.user, "USD", today=TODAY) == []
+
+
+def test_recommendation_persistence_and_review(db, ledger):
+    sub = Subscription(
+        user_id=ledger.user,
+        name="Cloud",
+        amount=Decimal("1200.00"),
+        currency="INR",
+        billing_cycle="YEARLY",
+        start_date=_shift_month(TODAY, -2),
+        next_renewal_date=TODAY + timedelta(days=10),
+    )
+    db.add(sub)
+    db.flush()
+    assert sr.persist_recommendations(db, ledger.user, "INR", today=TODAY)["created"] >= 1
+    assert sr.persist_recommendations(db, ledger.user, "INR", today=TODAY)["created"] == 0
+    rec = next(
+        i
+        for i in sr.generate_all_recommendations(db, ledger.user, "INR", today=TODAY)
+        if i.entity_id == sub.id
+    )
+    assert rec.estimated_potential_savings == Decimal("100.00")
+    assert reviews.acknowledge(db, ledger.user, rec.dedupe_key).is_read
+    assert reviews.dismiss(db, ledger.user, rec.dedupe_key).dismissed_at is not None
+    assert any(
+        e["id"] == rec.id and e["dismissed"] for e in reviews.history(db, ledger.user, sr.PREFIX)
+    )
+
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+@pytest.fixture
+def app(engine):
+    app = h.test_app(engine)
+    yield app
+    app.state.database.dispose()
+
+
+def _api_seed(engine):
+    with Session(engine) as db, db.begin():
+        user = h.get_user(db)
+        account = db.query(Account).filter(Account.user_id == user.id).first()
+        expense = (
+            db.query(Category)
+            .filter(Category.user_id == user.id, Category.category_type == "EXPENSE")
+            .first()
+        )
+        for month in range(6, 0, -1):
+            db.add(
+                Transaction(
+                    user_id=user.id,
+                    account_id=account.id,
+                    category_id=expense.id,
+                    transaction_type="EXPENSE",
+                    title="Regular",
+                    amount=Decimal("100.00"),
+                    transaction_date=_shift_month(TODAY, -month).replace(day=10),
+                )
+            )
+        spike = Transaction(
+            user_id=user.id,
+            account_id=account.id,
+            category_id=expense.id,
+            transaction_type="EXPENSE",
+            title="Outlier",
+            amount=Decimal("9000.00"),
+            transaction_date=TODAY - timedelta(days=1),
+        )
+        db.add(spike)
+        db.flush()
+        db.add(
+            Subscription(
+                user_id=user.id,
+                name="Premium",
+                amount=Decimal("600.00"),
+                currency="INR",
+                billing_cycle="MONTHLY",
+                start_date=_shift_month(TODAY, -2),
+                next_renewal_date=TODAY + timedelta(days=5),
+            )
+        )
+        db.flush()
+        return str(spike.id)
+
+
+@pytest.mark.parametrize(
+    ("path", "expected_status"),
+    [
+        ("anomaly/user", 200),
+        ("anomaly/history", 200),
+        ("anomaly/generate", 200),
+        ("savings-recs", 200),
+        ("savings-recs/priority?min_priority=high", 200),
+        ("savings-recs/history", 200),
+        ("savings-recs/generate", 200),
+        ("anomaly/user?currency=usd", 422),
+        ("savings-recs?min_priority=urgent", 422),
+    ],
+)
+async def test_insight_api_routes(app, engine, path, expected_status):
+    h.account(engine)
+    _api_seed(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        response = (
+            await c.get(path)
+            if path.startswith("anomaly/user")
+            or path.startswith("savings-recs")
+            or path.startswith("anomaly/history")
+            else await c.post(path)
+        )
+        assert response.status_code == expected_status, response.text
+
+
+async def test_insight_review_persistence_via_api(app, engine):
+    h.account(engine)
+    spike_id = _api_seed(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        generated = await c.post("anomaly/generate")
+        assert generated.status_code == 200 and generated.json()["created"] >= 1
+        assert (await c.post("savings-recs/generate")).json()["created"] >= 1
+
+        anomalies = (await c.get("anomaly/user")).json()["anomalies"]
+        large = next(
+            item for item in anomalies[ad.ANOMALY_LARGE_EXPENSE] if item["entity_id"] == spike_id
+        )
+        assert large["acknowledged"] is False
+        ack = await c.post(f"anomaly/{large['id']}/acknowledge")
+        assert ack.status_code == 200 and ack.json()["acknowledged"] is True
+        dismiss = await c.post(f"anomaly/{large['id']}/dismiss")
+        assert dismiss.status_code == 200 and dismiss.json()["dismissed"] is True
+        missing = await c.post("anomaly/unknown-id/acknowledge")
+        assert missing.status_code == 404
+        assert any(
+            e["id"] == large["id"] and e["dismissed"]
+            for e in (await c.get("anomaly/history")).json()["items"]
+        )
+
+        tx = await c.get(f"anomaly/transaction/{spike_id}")
+        assert tx.status_code == 200 and tx.json()["total_count"] >= 1
+        assert (
+            await c.get("anomaly/transaction/00000000-0000-0000-0000-000000000000")
+        ).status_code == 404
+        assert (await c.get("anomaly/transaction/not-a-uuid")).status_code == 422
+
+        recs = (await c.get("savings-recs")).json()["items"]
+        sub = next(r for r in recs if r["type"] == "SUBSCRIPTION_REVIEW")
+        assert (await c.post(f"savings-recs/{sub['id']}/acknowledge")).status_code == 200
+        assert (await c.post(f"savings-recs/{sub['id']}/dismiss")).status_code == 200
+        assert any(
+            e["id"] == sub["id"] and e["dismissed"]
+            for e in (await c.get("savings-recs/history")).json()["items"]
+        )
+        assert (await c.post("savings-recs/unknown/dismiss")).status_code == 404

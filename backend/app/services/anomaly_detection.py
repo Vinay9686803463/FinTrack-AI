@@ -18,8 +18,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Account, Budget, Category, Notification, Transaction
-from app.services import forecasting_service as forecast
 from app.services import insight_reviews as reviews
+from app.services import schedules
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -193,7 +193,7 @@ def detect_large_expense(
     threshold_multiplier: float = 2.0,
 ) -> list[Anomaly]:
     """Flag recent expenses well above the owner's historical distribution."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     start = day - timedelta(days=30)
     rows = _expenses(db, user_id, currency)
     findings: list[Anomaly] = []
@@ -211,10 +211,10 @@ def detect_large_expense(
             continue
         avg = mean(history)
         spread = pstdev(history)
-        cutoff = avg + threshold_multiplier * spread
-        if float(row["amount"]) <= cutoff or row["amount"] <= max(avg * 2, Decimal("500.00")):
+        cutoff = avg + Decimal(str(threshold_multiplier)) * spread
+        if row["amount"] <= cutoff or row["amount"] <= max(avg * 2, Decimal("500.00")):
             continue
-        severity = "high" if float(row["amount"]) > avg + 3 * spread else "medium"
+        severity = "high" if row["amount"] > avg + Decimal(3) * spread else "medium"
         findings.append(
             _finding(
                 ident=f"large:{row['id']}",
@@ -250,7 +250,7 @@ def detect_potential_duplicate(
     window_days: int = 7,
 ) -> list[Anomaly]:
     """Flag repeated same-merchant, same-amount expenses in a short window."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     start = day - timedelta(days=30)
     rows = _expenses(db, user_id, currency)
     findings: list[Anomaly] = []
@@ -304,7 +304,7 @@ def detect_unusual_merchant(
     today: date | None = None,
 ) -> list[Anomaly]:
     """Flag recent merchants absent from the owner's prior 180 days."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     start = day - timedelta(days=30)
     rows = _expenses(db, user_id, currency)
     prior = [r for r in rows if r["date"] < start and r["date"] >= day - timedelta(days=210)]
@@ -343,7 +343,7 @@ def detect_unusual_frequency(
     today: date | None = None,
 ) -> list[Anomaly]:
     """Flag a week with substantially more expenses than the trailing baseline."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     week_start = day - timedelta(days=day.weekday())
     week_end = week_start + timedelta(days=6)
     baseline_start = week_start - timedelta(days=90)
@@ -396,13 +396,13 @@ def detect_spending_increase(
     today: date | None = None,
 ) -> list[Anomaly]:
     """Flag a complete month whose total spending jumps versus the prior three months."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     months = _complete_months(day, 4)
     rows = _expenses(db, user_id, currency)
     totals = _monthly_totals(rows, months)
     latest = months[-1]
     baseline = mean([totals[m] for m in months[:-1]])
-    if baseline < Decimal("500.00") or float(totals[latest]) <= float(baseline) * 1.4:
+    if baseline < Decimal("500.00") or totals[latest] <= baseline * Decimal("1.4"):
         return []
     return [
         _finding(
@@ -436,7 +436,7 @@ def detect_category_spending_spike(
     today: date | None = None,
 ) -> list[Anomaly]:
     """Flag categories whose last complete month exceeded their trailing baseline."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     months = _complete_months(day, 4)
     rows = _expenses(db, user_id, currency)
     latest = months[-1]
@@ -444,7 +444,11 @@ def detect_category_spending_spike(
     for cat_id in {r["category_id"] for r in rows if _month_start(r["date"]) == latest}:
         prior = [
             sum(
-                (r["amount"] for r in rows if r["category_id"] == cat_id and _month_start(r["date"]) == m),
+                (
+                    r["amount"]
+                    for r in rows
+                    if r["category_id"] == cat_id and _month_start(r["date"]) == m
+                ),
                 ZERO,
             )
             for m in months[:-1]
@@ -453,10 +457,14 @@ def detect_category_spending_spike(
             continue
         baseline = mean(prior)
         current = sum(
-            (r["amount"] for r in rows if r["category_id"] == cat_id and _month_start(r["date"]) == latest),
+            (
+                r["amount"]
+                for r in rows
+                if r["category_id"] == cat_id and _month_start(r["date"]) == latest
+            ),
             ZERO,
         )
-        if baseline < Decimal("200.00") or float(current) <= float(baseline) * 1.5:
+        if baseline < Decimal("200.00") or current <= baseline * Decimal("1.5"):
             continue
         name = next(r["category_name"] for r in rows if r["category_id"] == cat_id)
         findings.append(
@@ -491,7 +499,7 @@ def detect_budget_deviation(
     today: date | None = None,
 ) -> list[Anomaly]:
     """Flag active budgets whose month-to-date spending crossed the alert threshold."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     month_start = _month_start(day)
     month_end = month_start.replace(day=monthrange(day.year, day.month)[1])
     budgets = db.scalars(
@@ -552,7 +560,7 @@ def detect_anomalies_for_transaction(
     today: date | None = None,
 ) -> list[Anomaly]:
     """Return per-transaction findings for an owner-scoped, non-void expense."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     if transaction.user_id != user_id or transaction.transaction_type != "EXPENSE":
         return []
     account = db.scalar(
@@ -581,7 +589,7 @@ def detect_all_user_anomalies(
     today: date | None = None,
 ) -> dict[str, list[Anomaly]]:
     """Compute all deterministic findings grouped by anomaly type."""
-    day = today or forecast.local_date()
+    day = today or schedules.today(db, user_id)
     detected = (
         detect_large_expense(db, user_id, currency, today=day)
         + detect_potential_duplicate(db, user_id, currency, today=day)
@@ -593,9 +601,7 @@ def detect_all_user_anomalies(
     )
     unique: dict[str, Anomaly] = {item.id: item for item in detected}
     grouped: dict[str, list[Anomaly]] = {kind: [] for kind in ANOMALY_TYPES}
-    for item in sorted(
-        unique.values(), key=lambda a: (SEVERITY_ORDER.get(a.severity, 99), a.id)
-    ):
+    for item in sorted(unique.values(), key=lambda a: (SEVERITY_ORDER.get(a.severity, 99), a.id)):
         grouped[item.type].append(item)
     return grouped
 

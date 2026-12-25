@@ -1,102 +1,75 @@
-from __future__ import annotations
+"""Owner-scoped, explainable unusual-spending review endpoints."""
 
-from typing import Any
+from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.api.dependencies import DB, Verified
+from app.api.dependencies import DB, Verified, csrf, workflow_limit
 from app.models import Transaction
+from app.repositories.ownership import owned
 from app.services import anomaly_detection as ad
+from app.services import insight_reviews as reviews
 
-router = APIRouter(prefix="/anomaly", tags=["Anomaly Detection"])
+router = APIRouter(
+    prefix="/anomaly",
+    tags=["Anomaly Detection"],
+    dependencies=[Depends(csrf), Depends(workflow_limit)],
+)
+
+Currency = Annotated[str, Query(pattern=r"^[A-Z]{3}$")]
 
 
-@router.get("/transaction/{transaction_id}", response_model=dict[str, Any])
+@router.get("/user")
+def user_anomalies(db: DB, user: Verified, currency: Currency = "INR"):
+    """Return grouped deterministic findings with persisted review status."""
+    return ad.get_user_anomalies(db, user.id, currency)
+
+
+@router.get("/history")
+def anomaly_history(db: DB, user: Verified):
+    """Return persisted anomaly review history, including dismissed findings."""
+    return {"items": reviews.history(db, user.id, ad.PREFIX)}
+
+
+@router.post("/generate")
+def generate_anomalies(db: DB, user: Verified, currency: Currency = "INR"):
+    """Persist new findings for review without changing existing decisions."""
+    return ad.persist_user_anomalies(db, user.id, currency)
+
+
+@router.get("/transaction/{transaction_id}")
 def anomaly_for_transaction(
-    transaction_id: str,
-    db: DB,
-    user: Verified,
+    db: DB, user: Verified, transaction_id: UUID, currency: Currency = "INR"
 ):
-    """Detect anomalies for a specific transaction.
-
-    Returns a list of detected anomalies with explanations and review actions.
-    """
-    try:
-        tx = db.get(Transaction, transaction_id)
-        if tx is None or tx.user_id != user.id:
-            return JSONResponse(status_code=404, content={"detail": "Transaction not found"})
-
-        findings = ad.detect_anomalies_for_transaction(db, user.id, tx)
-        return {
-            "transaction_id": transaction_id,
-            "anomalies": [a.__dict__ for a in findings],
-            "total_count": len(findings),
-        }
-    except Exception as exc:
-        return JSONResponse(status_code=500, content={"detail": str(exc)})
-
-
-@router.get("/user", response_model=dict[str, list[dict[str, Any]]])
-def user_anomalies(
-    db: DB,
-    user: Verified,
-    include_spending_increase: bool = True,
-    include_budget_deviation: bool = True,
-):
-    """Get all user-level anomalies.
-
-    Returns a dict mapping anomaly type to list of anomalies for the user.
-    """
-    try:
-        results = ad.get_user_anomalies(
-            db,
-            user.id,
-            include_spending_increase=include_spending_increase,
-            include_budget_deviation=include_budget_deviation,
-        )
-        # Convert to serializable format
-        serializable: dict[str, list[dict[str, Any]]] = {}
-        for anomaly_type, anomalies in results.items():
-            serializable[anomaly_type] = [
-                {
-                    "id": a.id,
-                    "type": a.type,
-                    "severity": a.severity,
-                    "explanation": a.explanation,
-                    "historical_comparison": a.historical_comparison,
-                    "relevant_transaction": a.relevant_transaction,
-                    "detection_date": str(a.detection_date) if a.detection_date else None,
-                    "suggested_review_action": a.suggested_review_action,
-                    "acknowledged": a.acknowledged,
-                    "dismissed": a.dismissed,
-                }
-                for a in anomalies
-            ]
-        return {"anomalies": serializable}
-    except Exception as exc:
-        return JSONResponse(status_code=500, content={"detail": str(exc)})
+    """Return findings attached to one owner-scoped transaction."""
+    tx = db.scalar(owned(Transaction, user.id).where(Transaction.id == transaction_id))
+    if tx is None:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    findings = ad.detect_anomalies_for_transaction(db, user.id, tx, currency=currency)
+    states = reviews.review_map(db, user.id, {item.dedupe_key for item in findings})
+    return {
+        "transaction_id": str(transaction_id),
+        "anomalies": [item.as_dict(states.get(item.dedupe_key)) for item in findings],
+        "total_count": len(findings),
+    }
 
 
 @router.post("/{anomaly_id}/acknowledge")
-def acknowledge_anomaly(
-    anomaly_id: str,
-    db: DB,
-    user: Verified,
-):
-    """Mark an anomaly as acknowledged by the user."""
-    # In a full implementation, this would persist the acknowledgment
-    # For now, return success
-    return {"id": anomaly_id, "acknowledged": True, "detail": "Anomaly acknowledged"}
+def acknowledge_anomaly(db: DB, user: Verified, anomaly_id: str):
+    """Persist acknowledgment for one finding owned by the signed-in user."""
+    key = reviews.dedupe_key(ad.PREFIX, anomaly_id)
+    row = reviews.acknowledge(db, user.id, key)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Anomaly not found")
+    return {"id": anomaly_id, "acknowledged": True, "review": reviews.review_state(row)}
 
 
 @router.post("/{anomaly_id}/dismiss")
-def dismiss_anomaly(
-    anomaly_id: str,
-    db: DB,
-    user: Verified,
-):
-    """Mark an anomaly as dismissed (false positive)."""
-    # In a full implementation, this would persist the dismissal
-    # For now, return success
-    return {"id": anomaly_id, "dismissed": True, "detail": "Anomaly dismissed"}
+def dismiss_anomaly(db: DB, user: Verified, anomaly_id: str):
+    """Persist dismissal of one finding as a false positive."""
+    key = reviews.dedupe_key(ad.PREFIX, anomaly_id)
+    row = reviews.dismiss(db, user.id, key)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Anomaly not found")
+    return {"id": anomaly_id, "dismissed": True, "review": reviews.review_state(row)}
