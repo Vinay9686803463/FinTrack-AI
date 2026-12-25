@@ -1,10 +1,10 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
-    ai_chat,
     accounts,
-    analytics,
     ai,
+    ai_chat,
+    analytics,
     auth,
     bills,
     budgets,

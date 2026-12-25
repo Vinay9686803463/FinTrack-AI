@@ -176,7 +176,13 @@ class AIService:
         limit = self.settings.ai_daily_request_limit
         stmt = (
             insert(AIUsageDaily)
-            .values(user_id=user_id, usage_date=self._today(), request_count=1, prompt_tokens=0, response_tokens=0)
+            .values(
+                user_id=user_id,
+                usage_date=self._today(),
+                request_count=1,
+                prompt_tokens=0,
+                response_tokens=0,
+            )
             .on_conflict_do_update(
                 index_elements=[AIUsageDaily.user_id, AIUsageDaily.usage_date],
                 set_={"request_count": AIUsageDaily.request_count + 1},
@@ -201,7 +207,9 @@ class AIService:
         row = self._usage_row(db, user_id)
         today = self._today().isoformat()
         if row is None:
-            return AIUsageSummary(usage_date=today, request_count=0, prompt_tokens=0, response_tokens=0)
+            return AIUsageSummary(
+                usage_date=today, request_count=0, prompt_tokens=0, response_tokens=0
+            )
         return AIUsageSummary(
             usage_date=today,
             request_count=row.request_count,

@@ -1,5 +1,4 @@
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 from tests import auth_helpers as h
 

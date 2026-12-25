@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { finance } from '../../services/financeService'
@@ -22,23 +22,20 @@ function Bubble({ role, content }) {
 
 export default function Assistant() {
   const qc = useQueryClient()
-  const [activeId, setActiveId] = useState(null)
+
   const [draft, setDraft] = useState('')
   const [renameId, setRenameId] = useState(null)
   const [renameTitle, setRenameTitle] = useState('')
+  const [selectedId, setSelectedId] = useState(null)
   const status = useQuery({ queryKey: ['ai-status'], queryFn: finance.aiStatus, retry: false })
-  const usage = useQuery({ queryKey: ['ai-usage'], queryFn: finance.aiUsage, retry: false })
   const conversations = useQuery({ queryKey: ['ai-conversations'], queryFn: finance.aiConversations, retry: false })
+  const activeId = selectedId ?? conversations.data?.[0]?.id ?? null
   const messages = useQuery({
     queryKey: ['ai-messages', activeId],
     queryFn: () => finance.aiMessages(activeId),
     enabled: !!activeId,
     retry: false,
   })
-
-  useEffect(() => {
-    if (!activeId && conversations.data?.length) setActiveId(conversations.data[0].id)
-  }, [activeId, conversations.data])
 
   const consent = useMutation({
     mutationFn: (granted) => finance.aiConsent(granted),
@@ -47,7 +44,7 @@ export default function Assistant() {
   })
   const create = useMutation({
     mutationFn: () => finance.aiCreateConversation('New chat'),
-    onSuccess: (c) => { qc.invalidateQueries({ queryKey: ['ai-conversations'] }); setActiveId(c.id) },
+    onSuccess: (c) => { qc.invalidateQueries({ queryKey: ['ai-conversations'] }); setSelectedId(c.id) },
   })
   const rename = useMutation({
     mutationFn: ({ id, title }) => finance.aiRenameConversation(id, title),
@@ -58,14 +55,14 @@ export default function Assistant() {
     mutationFn: (id) => finance.aiDeleteConversation(id),
     onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ['ai-conversations'] })
-      if (activeId === id) setActiveId(null)
+      if (activeId === id) setSelectedId(null)
     },
   })
   const send = useMutation({
     mutationFn: (message) => finance.aiChat({ message, conversation_id: activeId }),
     onSuccess: (data) => {
       setDraft('')
-      setActiveId(data.conversation.id)
+      setSelectedId(data.conversation.id)
       qc.invalidateQueries({ queryKey: ['ai-conversations'] })
       qc.invalidateQueries({ queryKey: ['ai-messages', data.conversation.id] })
       qc.invalidateQueries({ queryKey: ['ai-status'] })
@@ -100,7 +97,7 @@ export default function Assistant() {
                     <button className="btn" onClick={() => rename.mutate({ id: c.id, title: renameTitle })}>Save</button>
                   </div>
                 ) : (
-                  <button className="text-left w-full" onClick={() => setActiveId(c.id)}>{c.title}</button>
+                  <button className="text-left w-full" onClick={() => setSelectedId(c.id)}>{c.title}</button>
                 )}
                 <div className="flex gap-2 mt-2 text-sm">
                   <button className="text-link" onClick={() => { setRenameId(c.id); setRenameTitle(c.title) }}>Rename</button>

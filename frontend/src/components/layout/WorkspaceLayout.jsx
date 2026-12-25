@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X, Banknote, Target } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, Bot, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X, Banknote, Target } from 'lucide-react'
 import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, ReceiptText, Repeat, Tag } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import NotificationBell from './NotificationBell'
@@ -31,6 +31,7 @@ const links = [
   { to: '/imports', label: 'Import CSV', icon: FileSpreadsheet, group: 'Data & reports' },
   { to: '/exports', label: 'Export CSV', icon: FileDown },
   { to: '/reports', label: 'Reports', icon: FileText },
+  { to: '/ai-assistant', label: 'AI Assistant', icon: Bot },
 ]
 
 export default function WorkspaceLayout() {

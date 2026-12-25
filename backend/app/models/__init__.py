@@ -3,6 +3,7 @@
 from app.models.account import Account
 from app.models.ai_conversation import AIConversation
 from app.models.ai_message import AIMessage
+from app.models.ai_usage import AIUsageDaily
 from app.models.announcement import Announcement
 from app.models.audit_log import AuditLog
 from app.models.bill_reminder import BillReminder
@@ -25,9 +26,9 @@ from app.models.transaction_tag import TransactionTag, TransactionTagLink
 from app.models.transfer import Transfer
 from app.models.user import User
 from app.models.user_settings import UserSettings
-from app.models.ai_usage import AIUsageDaily
 
 __all__ = [
+    "AIUsageDaily",
     "AIConversation",
     "AIMessage",
     "Account",
