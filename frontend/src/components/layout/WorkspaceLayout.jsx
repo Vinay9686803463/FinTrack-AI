@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BarChart3, Bot, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X, Banknote, Target } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, Bot, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X, Banknote, Target, TrendingUp } from 'lucide-react'
 import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, ReceiptText, Repeat, Tag } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import NotificationBell from './NotificationBell'

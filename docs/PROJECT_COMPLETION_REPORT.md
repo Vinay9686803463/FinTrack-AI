@@ -267,3 +267,13 @@ Begin Phase 6 - Implement Step 8H: Advanced Reports and Exports with PDF/XLSX/CS
 
 ## Exact next unfinished requirement
 - Continue Step 8E: audit/fix `forecasting_service.py` remaining logic (account balance/savings goal/cashflow/category/budget/recurring methods), harden `forecast.py` responses/errors, add service+API tests (insufficient data, methods, currency/void/transfer exclusion, backtesting), then build/verify frontend Forecast dashboard + route/nav + states/charts/tables/tests/docs. Then proceed 8F→8G→8H→8I→8J→Step 9→Step 10→Batch 5.
+
+## Batch 4 / 8E progress update (this session continued - still NOT complete)
+- **8E-A (partial):** `forecasting_service.py` remains single implementation. Added `forecast_cashflow()`, `backtest_expenses()` (MAE/WAPE), `forecast_summary()` (structured explanation/uncertainty/insufficient-data/backtest/currency). Fixed account-balance projection to aggregate active accounts in currency. Fixed income moving-average branch bug introduced during earlier patch. Still missing: category/budget projections, recurring-expense integration, full uncertainty model, richer backtesting, and complete edge-case audit.
+- **8E-B (partial):** `forecast.py` hardened (no broad AIUnavailable masking; validated params; 404 for unknown savings goal; added `/summary`, `/cashflow`, `/backtest`). Added `backend/tests/test_forecast_api.py` (**2 passed**: summary/cashflow/backtest/expenses owner-scoped flow; auth+param validation). Total forecast tests now **5 passed**.
+- **8E-C (partial):** Added minimal frontend Forecast page (`frontend/src/pages/analytics/Forecast.jsx`), service methods, route `/forecast`, workspace allowlist/title, sidebar nav link. Shows filters, explanation/uncertainty/backtest, cashflow/balance table, loading/error/insufficient-data states. Not fully complete (no charts, no category/budget/goal projections UI, no dedicated Vitest/Playwright).
+- **8E-D:** not complete (no dedicated frontend/browser verification/docs beyond this checkpoint).
+- **8F-8J, Step 9, Step 10, Batch 5:** not started.
+
+## Exact next unfinished task
+Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage + tests, harden remaining service edge cases, add frontend Vitest + Playwright for forecast page, then run targeted lint/build/tests and mark 8E complete. Then continue 8F→8G→8H→8I→8J→Step 9→Step 10→Batch 5.
