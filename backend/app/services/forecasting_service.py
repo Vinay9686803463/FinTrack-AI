@@ -42,7 +42,7 @@ def _month_start(d: date) -> date:
 
 def _month_end(d: date) -> date:
     from calendar import monthrange
-    return date(d.year, monthrange(d.year, d.month)[1], 1)
+    return date(d.year, d.month, monthrange(d.year, d.month)[1])
 
 
 def _previous_month(d: date) -> date:
@@ -356,11 +356,15 @@ def forecast_savings_goal_progress(
     result: dict[date, Decimal] = {}
 
     if avg_monthly <= ZERO:
-        months_remaining = max((goal.target_date.year - start.year) * 12 + goal.target_date.month - start.month, 1)
-        monthly_needed = (target / Decimal(months_remaining)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else ZERO
+        if goal.target_date:
+            months_remaining = max((goal.target_date.year - start.year) * 12 + goal.target_date.month - start.month, 1)
+            monthly_needed = (target / Decimal(months_remaining)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else ZERO
+        else:
+            monthly_needed = ZERO
         for i in range(1, months + 1):
             m = _add_months(start, i)
-            result[m] = min((monthly_needed * i), target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else ZERO
+            projected = (monthly_needed * i) if monthly_needed > ZERO else current
+            result[m] = min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if target > ZERO else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         return result
 
     for i in range(1, months + 1):
@@ -443,6 +447,69 @@ def backtest_expenses(
     return {"mae": str(mae), "wape": str(wape) if wape is not None else None, "samples": len(actuals), "insufficient_data": False}
 
 
+def forecast_budget_utilization(db: Session, user_id: UUID, *, currency: str = "INR") -> list[dict[str, object]]:
+    from app.models import Budget
+    today = date.today()
+    start = _month_start(today)
+    end = _month_end(today)
+    budgets = db.scalars(select(Budget).where(Budget.user_id == user_id, Budget.is_archived.is_(False))).all()
+    out = []
+    for b in budgets:
+        # sum expenses for budget scope
+        q = select(func.coalesce(func.sum(Transaction.amount), ZERO)).join(Account, Transaction.account_id == Account.id).where(
+            Transaction.user_id == user_id,
+            Account.user_id == user_id,
+            Account.currency == currency,
+            Transaction.transaction_type == "EXPENSE",
+            Transaction.is_void.is_(False),
+            Transaction.transaction_date >= start,
+            Transaction.transaction_date <= end,
+        )
+        if getattr(b, 'category_id', None):
+            q = q.where(Transaction.category_id == b.category_id)
+        spent = db.execute(q).scalar() or ZERO
+        limit = Decimal(getattr(b, 'amount', ZERO) or ZERO)
+        remaining = (limit - spent).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        pct = ((spent / limit) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if limit > 0 else None
+        out.append({
+            "budget_id": str(b.id),
+            "name": getattr(b, "name", "Budget"),
+            "currency": currency,
+            "limit": str(limit),
+            "spent_this_month": str(Decimal(spent).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            "remaining": str(remaining),
+            "utilization_percent": str(pct) if pct is not None else None,
+            "projected_exhausted": bool(limit > 0 and spent >= limit),
+        })
+    return out
+
+
+def forecast_recurring_impact(db: Session, user_id: UUID, *, currency: str = "INR") -> dict[str, object]:
+    from app.models import RecurringTransaction
+    rows = db.scalars(select(RecurringTransaction).where(RecurringTransaction.user_id == user_id, RecurringTransaction.is_active.is_(True))).all()
+    income = ZERO
+    expense = ZERO
+    items = []
+    for r in rows:
+        amt = Decimal(getattr(r, 'amount', ZERO) or ZERO)
+        ttype = getattr(r, 'transaction_type', '')
+        if ttype == 'INCOME':
+            income += amt
+        elif ttype == 'EXPENSE':
+            expense += amt
+        items.append({"id": str(r.id), "title": getattr(r, 'title', ''), "type": ttype, "amount": str(amt), "frequency": getattr(r, 'frequency', None)})
+    return {"monthly_income": str(income.quantize(Decimal('0.01'))), "monthly_expense": str(expense.quantize(Decimal('0.01'))), "items": items[:10]}
+
+
+def forecast_savings_goals(db: Session, user_id: UUID, *, months: int = 6) -> list[dict[str, object]]:
+    goals = db.scalars(select(SavingsGoal).where(SavingsGoal.user_id == user_id, SavingsGoal.is_archived.is_(False))).all()
+    out = []
+    for g in goals:
+        proj = forecast_savings_goal_progress(db, user_id, goal_id=g.id, months=months)
+        out.append({"goal_id": str(g.id), "title": g.title, "target_amount": str(g.target_amount), "currency": g.currency, "projection": {str(k): str(v) for k, v in proj.items()}})
+    return out
+
+
 def forecast_category_spending(
     db: Session, user_id: UUID, *, months: int = 6, currency: str = "INR", method: str = "weighted_ma"
 ) -> list[dict[str, object]]:
@@ -508,6 +575,9 @@ def forecast_summary(
         if backtest.get("samples", 0):
             explanation.append(f"Backtest on recent months: MAE={backtest['mae']}, WAPE={backtest['wape']}% ({backtest['samples']} samples).")
     categories = forecast_category_spending(db, user_id, months=months, currency=currency, method=method)
+    budgets = forecast_budget_utilization(db, user_id, currency=currency)
+    recurring = forecast_recurring_impact(db, user_id, currency=currency)
+    goals = forecast_savings_goals(db, user_id, months=months)
     return {
         "currency": currency,
         "months": months,
@@ -520,5 +590,8 @@ def forecast_summary(
         "cashflow": {str(k): {kk: str(vv) for kk, vv in v.items()} for k, v in cashflow.items()},
         "account_balance": {str(k): str(v) for k, v in balances.items()},
         "category_projections": categories,
+        "budget_projections": budgets,
+        "recurring_impact": recurring,
+        "savings_goal_projections": goals,
         "backtest": backtest,
     }

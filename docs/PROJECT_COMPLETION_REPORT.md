@@ -283,3 +283,9 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 - Frontend: Forecast page now renders category projections table; route/allowlist/sidebar/title wired. Frontend Vitest: **61 passed** (12 files) including `src/test/forecast.test.jsx` (1 passed). Frontend lint PASS. Frontend build PASS.
 - Still missing for Step 8E completion: budget utilization projections, recurring income/expense integration, savings-goal projections in UI, income/expense/cash-flow/balance charts (visual), full uncertainty/backtesting explanation completeness, MAE/WAPE zero-denominator explicit tests, transfer/refund/void/month-boundary/currency-separation parameterized tests, owner-isolation API test, dedicated Forecast Playwright workflow, forecasting docs, and final 8E signoff.
 - 8F-8J, Step 9, Step 10, Batch 5 remain not started.
+
+## Batch 4 / 8E progress update (latest - still NOT complete)
+- Backend summary now includes `budget_projections`, `recurring_impact`, `savings_goal_projections`, `category_projections`. Fixed `_month_end` bug and savings-goal no-target-date handling.
+- Forecast tests: **6 passed** (`tests/test_forecasting_service.py`, `tests/test_forecast_api.py`).
+- Frontend Forecast page renders budget/recurring/savings-goal sections. Lint PASS. Forecast Vitest PASS (1). Full frontend tests previously 61 passed; build previously PASS.
+- **8E still not closed:** missing charts (visual), complete filters (account/category), recurring item detail table, budget/savings projection charts/tables depth, full required backend test matrix (MAE/WAPE zero-denom, transfer/refund/void/month-boundary/currency-separation/owner-isolation parameterized cases), dedicated Forecast Playwright, forecasting docs. 8F-8J, Step 9, Step 10, Batch 5 not started.
