@@ -161,3 +161,35 @@ async def test_savings_goal_forecast_owner_scoped(app, engine):
         body = r.json()
         assert body["goal_id"] == str(goal_id)
         assert len(body["forecast"]) == 3
+
+async def test_forecast_owner_isolation(app, engine):
+    h.account(engine)
+    _seed(engine)
+    # create second user with different data
+    from tests.auth_helpers import OTHER_EMAIL, PASSWORD
+    with Session(engine) as db:
+        # create other user directly
+        from app.models import User
+        from app.core.security import hash_password
+        other = User(email=OTHER_EMAIL, hashed_password=hash_password(PASSWORD), full_name='Other', is_active=True, is_verified=True)
+        db.add(other); db.commit()
+    async with h.client(app) as c:
+        # login as other user
+        res = await c.post('auth/login', json={'email': OTHER_EMAIL, 'password': PASSWORD})
+        assert res.status_code == 200
+        r = await c.get('forecast/summary?months=3&currency=INR')
+        assert r.status_code == 200
+        body = r.json()
+        # other user has no history
+        assert body['insufficient_data'] is True
+        assert body['expenses'] == {}
+
+
+async def test_forecast_invalid_goal_id_and_params(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        bad = await c.get('forecast/savings-goal/not-a-uuid')
+        assert bad.status_code == 422
+        missing = await c.get('forecast/savings-goal/00000000-0000-0000-0000-000000000000')
+        assert missing.status_code == 404

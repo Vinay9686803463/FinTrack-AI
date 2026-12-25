@@ -490,9 +490,13 @@ def backtest_expenses(
     currency: str = "INR",
     method: str = "weighted_ma",
     window: int = 3,
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[str, object]:
     """Simple backtest: forecast each of last `window` months from prior history."""
-    history = _monthly_spending_history(db, user_id, currency=currency, months=24)
+    history = _monthly_spending_history(
+        db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id
+    )
     dates = sorted(history.keys())
     if len(dates) < window + 2:
         return {"mae": None, "wape": None, "samples": 0, "insufficient_data": True}
@@ -574,6 +578,7 @@ def forecast_budget_utilization(
         out.append(
             {
                 "budget_id": str(b.id),
+                "category_id": str(b.category_id) if getattr(b, "category_id", None) else None,
                 "name": getattr(b, "name", "Budget"),
                 "currency": currency,
                 "limit": str(limit),
@@ -654,6 +659,8 @@ def forecast_category_spending(
     months: int = 6,
     currency: str = "INR",
     method: str = "weighted_ma",
+    account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> list[dict[str, object]]:
     # average recent monthly spend per category (last 3 complete months)
     from datetime import date as _date
@@ -676,6 +683,8 @@ def forecast_category_spending(
             Transaction.is_void.is_(False),
             Transaction.transaction_date >= start,
             Transaction.transaction_date <= end,
+            *([Transaction.account_id == account_id] if account_id else []),
+            *([Transaction.category_id == category_id] if category_id else []),
         )
         .group_by(Category.id, Category.name)
         .order_by(func.sum(Transaction.amount).desc())
@@ -754,7 +763,14 @@ def forecast_summary(
         else {}
     )
     balances = forecast_account_balance(db, user_id, months=months, currency=currency)
-    backtest = backtest_expenses(db, user_id, currency=currency, method=method)
+    backtest = backtest_expenses(
+        db,
+        user_id,
+        currency=currency,
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
+    )
     exp_vals = list(expenses.values())
     inc_vals = list(income.values())
     uncertainty = {
@@ -783,15 +799,27 @@ def forecast_summary(
                 f"WAPE={backtest['wape']}% ({backtest['samples']} samples)."
             )
     categories = forecast_category_spending(
-        db, user_id, months=months, currency=currency, method=method
+        db,
+        user_id,
+        months=months,
+        currency=currency,
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
     )
     budgets = forecast_budget_utilization(db, user_id, currency=currency)
+    if category_id:
+        budgets = [b for b in budgets if b.get("category_id") in (None, str(category_id))]
     recurring = forecast_recurring_impact(db, user_id, currency=currency)
     goals = forecast_savings_goals(db, user_id, months=months)
     return {
         "currency": currency,
         "months": months,
         "method": method,
+        "filters": {
+            "account_id": str(account_id) if account_id else None,
+            "category_id": str(category_id) if category_id else None,
+        },
         "insufficient_data": insufficient,
         "explanation": explanation,
         "uncertainty": uncertainty,
