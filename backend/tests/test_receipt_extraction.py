@@ -5,7 +5,10 @@ from decimal import Decimal
 import pytest
 
 from app.core.config import Settings
-from app.services.receipt_extraction import GeminiReceiptExtractionProvider, ReceiptExtractionUnavailable
+from app.services.receipt_extraction import (
+    GeminiReceiptExtractionProvider,
+    ReceiptExtractionUnavailable,
+)
 
 
 class _FakePart:
@@ -27,10 +30,13 @@ class _FakeModels:
 class _FakeClient:
     def __init__(self, api_key):
         self.api_key = api_key
-        self.models = _FakeModels('{"merchant_name":"Cafe","receipt_number":"R1","transaction_date":"2026-01-02","currency":"inr","subtotal":"10.00","tax":"1.00","discount":"0.00","total_amount":"11.00","line_items":[{"description":"Tea","quantity":"1","unit_price":"10.00","amount":"10.00"}],"suggested_category_name":"Food","confidence":"high","warnings":[]}')
-
-    def __call__(self, *a, **k):
-        return self
+        self.models = _FakeModels(
+            '{"merchant_name":"Cafe","receipt_number":"R1","transaction_date":"2026-01-02",'
+            '"currency":"inr","subtotal":"10.00","tax":"1.00","discount":"0.00",'
+            '"total_amount":"11.00","line_items":[{"description":"Tea","quantity":"1",'
+            '"unit_price":"10.00","amount":"10.00"}],"suggested_category_name":"Food",'
+            '"confidence":"high","warnings":[]}'
+        )
 
 
 def test_gemini_provider_builds_request_and_parses_response(monkeypatch):
@@ -53,8 +59,7 @@ def test_gemini_provider_builds_request_and_parses_response(monkeypatch):
     assert result.currency == "INR"
     assert result.total_amount == Decimal("11.00")
     assert result.line_items[0].description == "Tea"
-    call = provider  # ensure no crash; inspect client via created instance not stored
-    # reconstruct to inspect: create a new provider and capture
+
     captured = {}
 
     class CapturingClient(_FakeClient):
