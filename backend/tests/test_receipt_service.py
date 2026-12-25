@@ -115,3 +115,35 @@ def test_upload_duplicate_and_extract_and_confirm(tmp_path, db, ledger):
         ),
     )
     assert again.transaction_id == confirmed.transaction_id
+
+def test_receipt_confirm_idempotent_keeps_balance(tmp_path, db, ledger):
+    from app.models import Account
+    from app.services.finance_service import available_balance
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+    data = _png_bytes()
+    receipt, _ = receipt_service.upload_receipt(
+        db, actor, transaction_id=None, content_type="image/png", filename="r.png", data=data, storage=storage
+    )
+    account = db.get(Account, ledger.bank)
+    category = Category(user_id=ledger.user, name="Food2", category_type="EXPENSE")
+    db.add(category)
+    db.flush()
+    before = available_balance(db, account)
+    payload = ReceiptConfirmRequest(
+        account_id=account.id,
+        category_id=category.id,
+        title="Receipt purchase",
+        amount=Decimal("10.00"),
+        transaction_date=__import__("datetime").date(2026, 1, 1),
+        currency="INR",
+        merchant_name="Shop",
+        idempotency_key="receipt-confirm-balance",
+    )
+    r1 = receipt_service.confirm_receipt_transaction(db, actor, receipt.id, payload)
+    after = available_balance(db, account)
+    r2 = receipt_service.confirm_receipt_transaction(db, actor, receipt.id, payload)
+    after2 = available_balance(db, account)
+    assert r1.transaction_id == r2.transaction_id
+    assert before - after == Decimal("10.00")
+    assert after2 == after

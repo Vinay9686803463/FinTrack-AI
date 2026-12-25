@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { QueryState, RecordTable } from '../../components/common/FinanceControls'
 import { financeError, useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
@@ -7,16 +8,13 @@ import { useAuthStore } from '../../store/authStore'
 
 function Preview({ receipt, close }) {
   const dialog = useRef(null)
-  const image = useRef(null)
+  const media = useRef(null)
   useEffect(() => {
     const modal = dialog.current
     const url = URL.createObjectURL(receipt.blob)
-    image.current.src = url
+    media.current.src = url
     modal.showModal()
-    return () => {
-      modal.close()
-      URL.revokeObjectURL(url)
-    }
+    return () => { modal.close(); URL.revokeObjectURL(url) }
   }, [receipt])
   return <dialog className="receipt-preview panel" ref={dialog} aria-label="Receipt preview" onCancel={close}>
     <div className="panel-head">
@@ -24,30 +22,46 @@ function Preview({ receipt, close }) {
       <button className="btn btn-secondary" onClick={close}>Close preview</button>
     </div>
     {receipt.content_type === 'application/pdf'
-      ? <iframe ref={image} title="PDF receipt" />
-      : <img ref={image} alt={receipt.original_filename} />}
+      ? <iframe ref={media} title="PDF receipt" />
+      : <img ref={media} alt={receipt.original_filename} />}
   </dialog>
 }
 
-function ExtractionReview({ receipt, accounts, categories, onDone }) {
+function num(v) { return v === '' || v == null ? null : Number(v) }
+function moneyStr(v) { return v === '' || v == null ? '' : String(v) }
+
+function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
+  const data = receipt.extracted_data || {}
   const [form, setForm] = useState({
     merchant_name: receipt.merchant_name || '',
-    receipt_number: receipt.extracted_data?.receipt_number || '',
+    receipt_number: data.receipt_number || '',
     transaction_date: receipt.extracted_date || '',
-    currency: receipt.extracted_data?.currency || accounts?.[0]?.currency || 'INR',
-    subtotal: receipt.extracted_data?.subtotal ?? '',
-    tax: receipt.extracted_data?.tax ?? '',
-    discount: receipt.extracted_data?.discount ?? '',
-    total_amount: receipt.extracted_amount ?? '',
-    suggested_category_name: receipt.extracted_data?.suggested_category_name || '',
-    notes: receipt.extracted_data?.notes || '',
+    currency: data.currency || accounts?.[0]?.currency || 'INR',
+    subtotal: moneyStr(data.subtotal),
+    tax: moneyStr(data.tax),
+    discount: moneyStr(data.discount),
+    total_amount: moneyStr(receipt.extracted_amount ?? data.total_amount),
+    notes: data.notes || '',
     account_id: accounts?.[0]?.id || '',
     category_id: '',
     title: receipt.merchant_name || 'Receipt purchase',
+    line_items: (data.line_items || []).map((i) => ({ description: i.description || '', quantity: moneyStr(i.quantity), unit_price: moneyStr(i.unit_price), amount: moneyStr(i.amount) })),
   })
-  const save = useFinanceMutation((data) => finance.reviewReceipt(receipt.id, { extraction: data }), 'Receipt review saved.', onDone)
-  const confirmTx = useFinanceMutation((data) => finance.confirmReceipt(receipt.id, data), 'Transaction created from receipt.', onDone)
-  const warnings = receipt.extracted_data?.warnings || []
+  const [localError, setLocalError] = useState('')
+  const save = useFinanceMutation((payload) => finance.reviewReceipt(receipt.id, { extraction: payload }), 'Receipt review saved.', onDone)
+  const confirmTx = useFinanceMutation((payload) => finance.confirmReceipt(receipt.id, payload), 'Transaction created from receipt.', onDone)
+  const suggest = useFinanceMutation(async () => {
+    const res = await finance.categorizePreview({ merchant_name: form.merchant_name || undefined, description: form.title || undefined, transaction_type: 'EXPENSE' })
+    if (res?.category_id) setForm((f) => ({ ...f, category_id: res.category_id }))
+    return res
+  }, null)
+  const warnings = [...(data.warnings || [])]
+  const subtotal = num(form.subtotal); const tax = num(form.tax); const discount = num(form.discount); const total = num(form.total_amount)
+  if (subtotal != null && total != null) {
+    const computed = subtotal + (tax || 0) - (discount || 0)
+    if (Math.abs(computed - total) > 0.01) warnings.push('Subtotal/tax/discount does not match total. Please review.')
+  }
+  if (total == null) warnings.push('Total amount is required before confirmation.')
 
   function extractionPayload() {
     return {
@@ -59,16 +73,34 @@ function ExtractionReview({ receipt, accounts, categories, onDone }) {
       tax: form.tax === '' ? null : form.tax,
       discount: form.discount === '' ? null : form.discount,
       total_amount: form.total_amount === '' ? null : form.total_amount,
-      line_items: receipt.extracted_data?.line_items || [],
-      suggested_category_name: form.suggested_category_name || null,
+      line_items: form.line_items.filter((i) => i.description.trim()).map((i) => ({ description: i.description, quantity: i.quantity === '' ? null : i.quantity, unit_price: i.unit_price === '' ? null : i.unit_price, amount: i.amount === '' ? null : i.amount })),
+      suggested_category_name: data.suggested_category_name || null,
       notes: form.notes || null,
       warnings,
     }
   }
 
+  function validate() {
+    if (!form.total_amount || Number(form.total_amount) <= 0) return 'Total amount must be greater than zero.'
+    if (!form.transaction_date) return 'Transaction date is required.'
+    if (!form.account_id) return 'Select an account.'
+    if (!form.category_id) return 'Select a category.'
+    return ''
+  }
+
+  function updateItem(index, key, value) {
+    setForm((f) => {
+      const line_items = f.line_items.map((it, i) => i === index ? { ...it, [key]: value } : it)
+      return { ...f, line_items }
+    })
+  }
+
   return <div className="panel stack">
     <h4 className="panel-title">Receipt review</h4>
-    {warnings.length > 0 && <ul className="muted">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+    {receipt.transaction_id && <p role="status">Linked transaction: <Link className="text-link" to={`/transactions/${receipt.transaction_id}`}>{receipt.transaction_id}</Link></p>}
+    {aiStatus && !aiStatus.consent_granted && <p className="muted">AI consent is not granted. Mock/manual review still works; AI extraction requires consent.</p>}
+    {warnings.length > 0 && <ul className="muted" aria-label="Receipt warnings">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+    {localError && <p role="alert" className="error-text">{localError}</p>}
     <div className="form-grid">
       <label className="field-wrap">Merchant<input className="input" value={form.merchant_name} onChange={(e) => setForm({ ...form, merchant_name: e.target.value })} /></label>
       <label className="field-wrap">Receipt number<input className="input" value={form.receipt_number} onChange={(e) => setForm({ ...form, receipt_number: e.target.value })} /></label>
@@ -90,20 +122,25 @@ function ExtractionReview({ receipt, accounts, categories, onDone }) {
       <label className="field-wrap">Notes<textarea className="input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
     </div>
     <div className="row">
-      <button className="btn btn-secondary" disabled={save.busy} onClick={() => save.submit(extractionPayload())}>Save review</button>
-      <button className="btn btn-primary" disabled={confirmTx.busy || !form.account_id || !form.category_id || !form.total_amount || !form.transaction_date} onClick={() => { if (confirm('Create a transaction from this receipt? This will affect balances.')) confirmTx.submit({
-        account_id: form.account_id,
-        category_id: form.category_id,
-        title: form.title || form.merchant_name || 'Receipt purchase',
-        amount: form.total_amount,
-        transaction_date: form.transaction_date,
-        currency: form.currency || null,
-        description: form.notes || null,
-        merchant_name: form.merchant_name || null,
-        reference_number: form.receipt_number || null,
-        notes: form.notes || null,
-        idempotency_key: `receipt-${receipt.id}`,
-      }) }}>{confirmTx.busy ? 'Creating...' : 'Create transaction'}</button>
+      <button type="button" className="btn btn-secondary" disabled={suggest.busy} onClick={() => suggest.submit()}>Suggest category</button>
+      <button type="button" className="btn btn-secondary" onClick={() => setForm((f) => ({ ...f, line_items: [...f.line_items, { description: '', quantity: '1', unit_price: '', amount: '' }] }))}>Add line item</button>
+    </div>
+    {form.line_items.length > 0 && <div className="stack" aria-label="Line items">
+      {form.line_items.map((item, i) => <div className="form-grid" key={i}>
+        <label className="field-wrap">Item<input className="input" value={item.description} onChange={(e) => updateItem(i, 'description', e.target.value)} /></label>
+        <label className="field-wrap">Qty<input className="input" value={item.quantity} onChange={(e) => updateItem(i, 'quantity', e.target.value)} /></label>
+        <label className="field-wrap">Unit price<input className="input" value={item.unit_price} onChange={(e) => updateItem(i, 'unit_price', e.target.value)} /></label>
+        <label className="field-wrap">Amount<input className="input" value={item.amount} onChange={(e) => updateItem(i, 'amount', e.target.value)} /></label>
+        <div className="field-wrap"><span className="muted"> </span><button type="button" className="btn btn-secondary" onClick={() => setForm((f) => ({ ...f, line_items: f.line_items.filter((_, idx) => idx !== i) }))}>Remove item</button></div>
+      </div>)}
+    </div>}
+    <div className="row">
+      <button className="btn btn-secondary" disabled={save.busy} onClick={() => { setLocalError(''); save.submit(extractionPayload()) }}>Save review</button>
+      <button className="btn btn-primary" disabled={confirmTx.busy || !!receipt.transaction_id} onClick={() => {
+        const err = validate(); if (err) { setLocalError(err); return }
+        if (!confirm('Create a transaction from this receipt? This will affect balances.')) return
+        confirmTx.submit({ account_id: form.account_id, category_id: form.category_id, title: form.title || form.merchant_name || 'Receipt purchase', amount: form.total_amount, transaction_date: form.transaction_date, currency: form.currency || null, description: form.notes || null, merchant_name: form.merchant_name || null, reference_number: form.receipt_number || null, notes: form.notes || null, idempotency_key: `receipt-${receipt.id}` })
+      }}>{confirmTx.busy ? 'Creating...' : receipt.transaction_id ? 'Transaction created' : 'Create transaction'}</button>
     </div>
   </div>
 }
@@ -113,15 +150,17 @@ export default function Receipts({ entry }) {
   const [loading, setLoading] = useState(false)
   const [drag, setDrag] = useState(false)
   const [reviewId, setReviewId] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [search, setSearch] = useState('')
   const trigger = useRef(null)
   const receipts = useFinanceQuery(['receipts', entry.id], () => finance.receipts(entry.id))
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const categories = useFinanceQuery(['categories', ''], () => finance.categories({ include_archived: false }))
-  const [notice, setNotice] = useState('')
+  const aiStatus = useFinanceQuery(['ai-status'], finance.aiStatus)
   const upload = useFinanceMutation(async (file) => {
     const res = await finance.uploadReceipt(entry.id, file)
-    if (res?.duplicate) setNotice('Possible duplicate receipt detected. Review before confirming.')
-    else setNotice('')
+    setNotice(res?.duplicate ? 'Possible duplicate receipt detected. Review before confirming.' : '')
     return res
   }, 'Receipt uploaded.')
   const extract = useFinanceMutation((id) => finance.extractReceipt(id, false), 'Receipt extraction completed.')
@@ -129,10 +168,7 @@ export default function Receipts({ entry }) {
   const busy = loading || upload.busy || remove.busy || extract.busy
 
   useEffect(() => {
-    if (!loading && !preview && trigger.current) {
-      trigger.current.focus()
-      trigger.current = null
-    }
+    if (!loading && !preview && trigger.current) { trigger.current.focus(); trigger.current = null }
   }, [loading, preview])
 
   async function open(receipt, download) {
@@ -141,66 +177,47 @@ export default function Receipts({ entry }) {
     try {
       const blob = await finance.receiptBlob(receipt.id)
       if (generation !== useAuthStore.getState().generation) return
-      if (!download) {
-        setPreview({ ...receipt, blob })
-        return
-      }
+      if (!download) { setPreview({ ...receipt, blob }); return }
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
       link.download = receipt.original_filename
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
-    } catch (error) {
-      toast.error(financeError(error))
-    } finally {
-      setLoading(false)
-    }
+    } catch (error) { toast.error(financeError(error)) } finally { setLoading(false) }
   }
 
-  function handleFiles(files) {
-    const file = files?.[0]
-    if (file) upload.submit(file)
-  }
-
+  function handleFiles(files) { const file = files?.[0]; if (file) upload.submit(file) }
+  const rows = (receipts.data || []).filter((r) => (!statusFilter || r.processing_status === statusFilter) && (!search || (r.original_filename || '').toLowerCase().includes(search.toLowerCase()) || (r.merchant_name || '').toLowerCase().includes(search.toLowerCase())))
   const selected = receipts.data?.find((r) => r.id === reviewId)
 
   return <section className="stack" aria-label="Receipts">
     <h3 className="panel-title">Receipts</h3>
-    {!entry.is_void && <div
-      className={`panel ${drag ? 'dragging' : ''}`}
-      onDragOver={(e) => { e.preventDefault(); setDrag(true) }}
-      onDragLeave={() => setDrag(false)}
-      onDrop={(e) => { e.preventDefault(); setDrag(false); handleFiles(e.dataTransfer.files) }}
-      style={{ border: drag ? '2px dashed var(--accent, #3b82f6)' : undefined }}
-    >
+    {!entry.is_void && <div className={`panel ${drag ? 'dragging' : ''}`} onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); handleFiles(e.dataTransfer.files) }} style={{ border: drag ? '2px dashed var(--accent, #3b82f6)' : undefined }}>
       <p className="muted">Drag and drop a receipt, or choose a file (PDF, JPEG, PNG or WebP, up to 5 MB).</p>
       <div className="row">
-        <label className="btn btn-secondary">
-          Choose file
-          <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden disabled={busy} onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }} />
-        </label>
-        <label className="btn btn-secondary">
-          Use camera
-          <input type="file" accept="image/*" capture="environment" hidden disabled={busy} onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }} />
-        </label>
+        <label className="btn btn-secondary">Choose file<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden disabled={busy} onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }} /></label>
+        <label className="btn btn-secondary">Use camera<input type="file" accept="image/*" capture="environment" hidden disabled={busy} onChange={(e) => { handleFiles(e.target.files); e.target.value = '' }} /></label>
       </div>
     </div>}
     {notice && <p role="status" className="muted">{notice}</p>}
     {busy && <span role="status">Processing receipt…</span>}
+    <div className="row">
+      <label className="field-wrap">Search receipts<input className="input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filename or merchant" /></label>
+      <label className="field-wrap">Status<select className="select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">All</option><option value="PENDING">Pending</option><option value="PROCESSING">Processing</option><option value="COMPLETED">Completed</option><option value="FAILED">Failed</option></select></label>
+    </div>
     <QueryState query={receipts} label="receipts" />
-    {receipts.data?.length === 0 && <p className="muted">No receipts attached.</p>}
-    {receipts.data?.length > 0 && <RecordTable label="Receipts" rows={receipts.data}
-      columns={['Name', 'Status', 'Type', 'Size', 'Actions']} cells={(r) => [
-        r.original_filename, r.processing_status || 'PENDING', r.content_type, `${Math.ceil(r.size_bytes / 1024)} KB`,
-        <div className="row">
-          <button className="btn btn-secondary" disabled={busy} onClick={(e) => { trigger.current = e.currentTarget; open(r, false) }}>Preview</button>
-          <button className="btn btn-secondary" disabled={busy} onClick={() => open(r, true)}>Download</button>
-          <button className="btn btn-secondary" disabled={busy || r.processing_status === 'PROCESSING'} onClick={() => extract.submit(r.id)}>Extract receipt</button>
-          <button className="btn btn-secondary" disabled={busy} onClick={() => setReviewId(r.id)}>Review</button>
-          <button className="btn btn-danger" disabled={busy} onClick={() => { if (confirm('Permanently remove this receipt?')) remove.submit(r.id) }}>Remove</button>
-        </div>,
-      ]} />}
-    {selected && <ExtractionReview receipt={selected} accounts={accounts.data} categories={categories.data} onDone={() => { receipts.refetch?.(); }} />}
+    {rows.length === 0 && <p className="muted">No receipts found.</p>}
+    {rows.length > 0 && <RecordTable label="Receipts" rows={rows} columns={['Name', 'Status', 'Merchant', 'Type', 'Size', 'Actions']} cells={(r) => [
+      r.original_filename, r.processing_status || 'PENDING', r.merchant_name || '—', r.content_type, `${Math.ceil((r.size_bytes || 0) / 1024)} KB`,
+      <div className="row">
+        <button className="btn btn-secondary" disabled={busy} onClick={(e) => { trigger.current = e.currentTarget; open(r, false) }}>Preview</button>
+        <button className="btn btn-secondary" disabled={busy} onClick={() => open(r, true)}>Download</button>
+        <button className="btn btn-secondary" disabled={busy || r.processing_status === 'PROCESSING'} onClick={() => extract.submit(r.id)}>{r.processing_status === 'FAILED' ? 'Retry extraction' : 'Extract receipt'}</button>
+        <button className="btn btn-secondary" disabled={busy} onClick={() => setReviewId(r.id)}>Review</button>
+        <button className="btn btn-danger" disabled={busy} onClick={() => { if (confirm('Permanently remove this receipt?')) remove.submit(r.id) }}>Remove</button>
+      </div>,
+    ]} />}
+    {selected && <ExtractionReview receipt={selected} accounts={accounts.data} categories={categories.data} onDone={() => { receipts.refetch?.() }} aiStatus={aiStatus.data} />}
     {preview && <Preview receipt={preview} close={() => setPreview(null)} />}
   </section>
 }
