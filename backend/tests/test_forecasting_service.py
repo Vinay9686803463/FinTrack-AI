@@ -58,3 +58,24 @@ def test_forecast_summary_smoke(db, ledger):
     result = fs.forecast_summary(db, ledger.user, months=3, currency='INR', method='moving_average')
     assert result['insufficient_data'] is False
     assert len(result['expenses']) == 3
+
+def test_backtest_insufficient_data_and_zero_denominator(db, ledger):
+    # no history
+    result = fs.backtest_expenses(db, ledger.user, currency='INR', method='moving_average', window=3)
+    assert result['insufficient_data'] is True
+    assert result['mae'] is None
+    assert result['wape'] is None
+
+
+def test_forecast_summary_insufficient_data(db, ledger):
+    result = fs.forecast_summary(db, ledger.user, months=3, currency='INR', method='moving_average')
+    assert result['insufficient_data'] is True
+    assert result['expenses'] == {}
+    assert result['income'] == {}
+
+
+def test_forecast_ignores_non_expense_types(db, ledger):
+    # INCOME should not be counted as expense
+    _add_expense(db, ledger, amount='999.00', when=date(2026, 1, 10), transaction_type='INCOME')
+    result = fs.forecast_monthly_expenses(db, ledger.user, months=1, currency='INR', method='moving_average')
+    assert result == {}
