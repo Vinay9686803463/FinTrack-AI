@@ -9,7 +9,11 @@ export default function Forecast() {
   const [months, setMonths] = useState(6)
   const [method, setMethod] = useState('weighted_ma')
   const [currency, setCurrency] = useState('INR')
-  const q = useFinanceQuery(['forecast-summary', months, currency, method], () => finance.forecastSummary({ months, currency, method }))
+  const [accountId, setAccountId] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const accounts = useFinanceQuery(['accounts'], finance.accounts)
+  const categories = useFinanceQuery(['categories', ''], () => finance.categories({ include_archived: false }))
+  const q = useFinanceQuery(['forecast-summary', months, currency, method, accountId, categoryId], () => finance.forecastSummary({ months, currency, method, account_id: accountId || undefined, category_id: categoryId || undefined }))
 
   return <div className="stack">
     <div className="page-head">
@@ -27,6 +31,8 @@ export default function Forecast() {
         <option value="moving_average">Moving average</option>
         <option value="trend">Trend</option>
       </select></label>
+      <label className="field-wrap">Account<select className="select" value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">All accounts</option>{(accounts.data || []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+      <label className="field-wrap">Category<select className="select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     </div>
 
     {q.isLoading && <p role="status">Loading forecast…</p>}
