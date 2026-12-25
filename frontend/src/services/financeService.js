@@ -133,6 +133,9 @@ export const finance = {
     const q = new URLSearchParams()
     if (params.currency) q.set('currency', params.currency)
     if (params.method) q.set('method', params.method)
+    if (params.window) q.set('window', params.window)
+    if (params.account_id) q.set('account_id', params.account_id)
+    if (params.category_id) q.set('category_id', params.category_id)
     const s = q.toString()
     return p(`/forecast/backtest${s ? `?${s}` : ''}`)
   },
