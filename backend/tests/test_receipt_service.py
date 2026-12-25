@@ -549,3 +549,112 @@ def test_confirm_rejects_invalid_amount_and_category_type(tmp_path, db, ledger):
         ),
     )
     assert ok.transaction_id is not None
+
+
+def test_extract_quota_enforced_for_non_mock_provider(tmp_path, db, ledger):
+    import pytest
+
+    from app.core.config import Settings
+    from app.services.ai_service import AIService, AIUnavailable
+
+    class FakeProvider:
+        name = "gemini"
+        model = "fake"
+
+        def extract(self, *, content_type, data, filename):
+            from app.schemas.receipts import ReceiptExtraction
+
+            return ReceiptExtraction(merchant_name="X", total_amount=Decimal("1.00"))
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
+    ai = AIService(settings=Settings(_env_file=None, gemini_api_key="x", ai_daily_request_limit=1))
+    ai.set_consent(db, actor.id, granted=True)
+    ai.reserve_quota(db, actor.id)  # exhaust
+    db.commit()
+    with pytest.raises(AIUnavailable):
+        receipt_service.extract_receipt(
+            db,
+            actor=actor,
+            receipt_id=receipt.id,
+            storage=storage,
+            provider=FakeProvider(),
+            ai=ai,
+        )
+
+
+def test_extract_incomplete_and_inconsistent_totals_normalized():
+    from app.services.receipt_extraction import ExtractionPayload, _normalize_extraction
+
+    result = _normalize_extraction(
+        ExtractionPayload(
+            merchant_name=None,
+            transaction_date=None,
+            subtotal=Decimal("10.00"),
+            tax=Decimal("1.00"),
+            discount=Decimal("0.00"),
+            total_amount=Decimal("12.00"),
+            line_items=[],
+            currency="usd",
+        )
+    )
+    assert result.currency == "USD"
+    assert result.total_amount == Decimal("12.00")
+    assert any("does not match total" in w for w in result.warnings)
+    assert any("Merchant name" in w for w in result.warnings)
+    assert any("date" in w.lower() for w in result.warnings)
+
+
+def test_confirm_rejects_other_user_category(tmp_path, db, ledger):
+    import pytest
+
+    from app.core.security import hasher
+    from app.models import User
+    from app.repositories.finance_repository import NotFound
+
+    storage = LocalReceiptStorage(tmp_path)
+    actor = _user(db, ledger)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="r.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
+    account = db.get(Account, ledger.bank)
+    other = User(
+        full_name="Other",
+        email="other4@example.com",
+        password_hash=hasher.hash("Str0ng!Pass99"),
+        is_verified=True,
+    )
+    db.add(other)
+    db.flush()
+    other_cat = Category(user_id=other.id, name="OtherCat", category_type="EXPENSE")
+    db.add(other_cat)
+    db.flush()
+    with pytest.raises(NotFound):
+        receipt_service.confirm_receipt_transaction(
+            db,
+            actor,
+            receipt.id,
+            ReceiptConfirmRequest(
+                account_id=account.id,
+                category_id=other_cat.id,
+                title="x",
+                amount=Decimal("1.00"),
+                transaction_date=__import__("datetime").date(2026, 1, 1),
+                currency="INR",
+            ),
+        )
