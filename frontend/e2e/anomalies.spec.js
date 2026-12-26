@@ -55,21 +55,27 @@ test('anomalies detects, filters, acknowledges and persists review history', asy
   }
   await client.post('/transactions', { account_id: account.id, category_id: expense.id, transaction_type: 'EXPENSE', title: 'Laptop spike', amount: '9000.00', transaction_date: daysAgo(2) })
 
-  const gen = await page.request.post(`${api}/anomaly/generate?currency=INR`, { headers: { Authorization: `Bearer ${(await (await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email, password } })).json()).access_token}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' } })
+  const loginRes = await page.request.post(`${api}/auth/login`, {
+    headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' },
+    data: { email, password },
+  })
+  const token = (await loginRes.json()).access_token
+  const auth = { Authorization: `Bearer ${token}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }
+  const gen = await page.request.post(`${api}/anomaly/generate?currency=INR`, { headers: auth })
   expect(gen.status()).toBe(200)
-  const listed = await page.request.get(`${api}/anomaly/user?currency=INR`, { headers: { Authorization: `Bearer ${(await (await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email, password } })).json()).access_token}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' } })
+  const listed = await page.request.get(`${api}/anomaly/user?currency=INR`, { headers: auth })
   const body = await listed.json()
   expect(body.total_count, JSON.stringify(body)).toBeGreaterThan(0)
 
   await page.goto('/anomalies')
   await expect(page.getByRole('heading', { name: 'Unusual spending', level: 1 })).toBeVisible()
-  await expect(page.getByText('Unusually large expense: Laptop spike')).toBeVisible()
-  await expect(page.getByText(/historical average/i)).toBeVisible()
+  await expect(page.getByRole('cell', { name: /Unusually large expense: Laptop spike/ }).first()).toBeVisible()
+  await expect(page.locator('tbody').first()).toContainText('historical average')
 
-  await page.getByLabel('Severity', { exact: true }).selectOption('low')
+  await page.getByRole('combobox', { name: 'Severity', exact: true }).selectOption('low')
   await expect(page.getByText(/No unusual spending signals/)).toBeVisible()
-  await page.getByLabel('Severity', { exact: true }).selectOption('high')
-  await expect(page.getByText('Unusually large expense: Laptop spike')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Severity', exact: true }).selectOption('high')
+  await expect(page.getByRole('cell', { name: /Unusually large expense: Laptop spike/ }).first()).toBeVisible()
 
   await page.getByRole('button', { name: 'Acknowledge' }).first().click()
   await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
@@ -77,7 +83,6 @@ test('anomalies detects, filters, acknowledges and persists review history', asy
   await expect(page.getByRole('cell', { name: 'Dismissed' }).first()).toBeVisible()
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Unusual spending', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Review history', level: 2 })).toBeVisible()
-  await expect(page.getByText('Unusually large expense: Laptop spike').first()).toBeVisible()
+  await expect(page.getByRole('cell', { name: /Unusually large expense: Laptop spike/ }).first()).toBeVisible()
 })

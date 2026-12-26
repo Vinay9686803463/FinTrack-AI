@@ -136,6 +136,34 @@ def test_owner_currency_and_void_exclusion_matrix(db, ledger, currency, expected
     assert ad.detect_large_expense(db, other_user.id, "INR", today=TODAY) == []
 
 
+def test_default_global_category_is_included_in_detection(db, ledger):
+    """Regression: default categories have user_id NULL and must not be excluded."""
+    default_cat = Category(
+        name="Global Food", category_type="EXPENSE", is_default=True, user_id=None
+    )
+    db.add(default_cat)
+    db.flush()
+    for month in range(6, 0, -1):
+        _seed_expense(
+            db,
+            ledger,
+            "100.00",
+            _shift_month(TODAY, -month).replace(day=10),
+            category_id=default_cat.id,
+        )
+    spike = _seed_expense(
+        db,
+        ledger,
+        "9000.00",
+        TODAY - timedelta(days=1),
+        title="Global spike",
+        category_id=default_cat.id,
+    )
+    found = ad.detect_large_expense(db, ledger.user, "INR", today=TODAY)
+    assert spike.id in {item.entity_id for item in found}
+
+
+
 @pytest.mark.parametrize(
     "detector",
     [

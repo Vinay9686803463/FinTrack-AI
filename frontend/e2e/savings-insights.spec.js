@@ -37,11 +37,53 @@ test('savings insights page shows empty state and supports navigation', async ({
   await signIn(page, email, password, name)
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Savings insights' }).click()
   await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
-  await expect(page.getByText(/No savings recommendations/)).toBeAttached()
+  await expect(page.getByText(/No savings recommendations/)).toBeVisible()
   await page.goto('/savings-insights')
   await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
-  await page.waitForTimeout(1000)
-  console.log('URL=' + page.url())
-  console.log('BODY=' + await page.locator('main').innerText())
-  await expect(page.locator('tbody td').getByText('Review subscription: Streaming').first()).toBeAttached()
+})
+
+test('savings insights generates, reviews and persists history', async ({ page }) => {
+  const [email, password, name] = await registerVerified(page, 'Savings Reviewer')
+  await signIn(page, email, password, name)
+  const client = await apiClient(page, email, password)
+
+  const account = await client.post('/accounts', { name: 'Main', account_type: 'BANK', opening_balance: '10000.00', currency: 'INR' })
+  const categories = await client.get('/categories')
+  const expense = categories.find((c) => c.category_type === 'EXPENSE')
+  await client.post('/subscriptions', {
+    name: 'Streaming',
+    account_id: account.id,
+    category_id: expense.id,
+    amount: '600.00',
+    billing_cycle: 'MONTHLY',
+    currency: 'INR',
+    start_date: monthDate(2, 1),
+    next_renewal_date: monthDate(-1, 1),
+  })
+
+  const loginRes = await page.request.post(`${api}/auth/login`, {
+    headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' },
+    data: { email, password },
+  })
+  const token = (await loginRes.json()).access_token
+  const auth = { Authorization: `Bearer ${token}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }
+  const gen = await page.request.post(`${api}/savings-recs/generate?currency=INR`, { headers: auth })
+  expect(gen.status()).toBe(200)
+  const listed = await page.request.get(`${api}/savings-recs?currency=INR`, { headers: auth })
+  expect((await listed.json()).total_count).toBeGreaterThan(0)
+
+  await page.goto('/savings-insights')
+  await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
+  await expect(page.locator('tbody').first()).toContainText('Review subscription: Streaming')
+  await expect(page.getByText(/Estimated monthly savings/)).toBeVisible()
+  await expect(page.locator('tbody').first()).toContainText('600.00')
+
+  await page.getByRole('button', { name: 'Acknowledge' }).first().click()
+  await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Dismiss' }).first().click()
+  await expect(page.getByRole('cell', { name: 'Dismissed' }).first()).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Review history', level: 2 })).toBeVisible()
+  await expect(page.locator('tbody').first()).toContainText('Review subscription: Streaming')
 })

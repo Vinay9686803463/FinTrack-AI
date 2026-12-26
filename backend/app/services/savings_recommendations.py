@@ -150,7 +150,7 @@ def _monthly_expenses(db: Session, user_id: UUID, currency: str, today: date) ->
         .where(
             Transaction.user_id == user_id,
             Account.user_id == user_id,
-            Category.user_id == user_id,
+            (Category.user_id == user_id) | (Category.user_id.is_(None)),
             Account.is_active.is_(True),
             Account.currency == currency,
             Transaction.transaction_type == "EXPENSE",
