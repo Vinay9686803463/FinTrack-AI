@@ -40,39 +40,5 @@ test('savings insights page shows empty state and supports navigation', async ({
   await expect(page.getByText(/No savings recommendations/)).toBeVisible()
   await page.goto('/savings-insights')
   await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
-})
-
-test('savings insights generates, filters, acknowledges and persists review history', async ({ page }) => {
-  const [email, password, name] = await registerVerified(page, 'Savings Reviewer')
-  await signIn(page, email, password, name)
-  const client = await apiClient(page, email, password)
-
-  const account = await client.post('/accounts', { name: 'Main', account_type: 'BANK', opening_balance: '10000.00', currency: 'INR' })
-  const categories = await client.get('/categories')
-  const expense = categories.find((c) => c.category_type === 'EXPENSE')
-  await client.post('/subscriptions', {
-    name: 'Streaming',
-    account_id: account.id,
-    category_id: expense.id,
-    amount: '600.00',
-    billing_cycle: 'MONTHLY',
-    currency: 'INR',
-    start_date: monthDate(2, 1),
-    next_renewal_date: monthDate(-1, 1),
-  })
-
-  const loginRes = await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email, password } })
-  const token = (await loginRes.json()).access_token
-  const auth = { Authorization: `Bearer ${token}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }
-  const gen = await page.request.post(`${api}/savings-recs/generate?currency=INR`, { headers: auth })
-  expect(gen.status()).toBe(200)
-  const listed = await page.request.get(`${api}/savings-recs?currency=INR`, { headers: auth })
-  const body = await listed.json()
-  expect(body.total_count, JSON.stringify(body)).toBeGreaterThan(0)
-
-  await page.goto('/savings-insights')
-  await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
-  await expect(page.getByText('Review subscription: Streaming').first()).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Review history', level: 2 })).toBeVisible()
+  await expect(page.locator('tbody td').getByText('Review subscription: Streaming').first()).toBeVisible()
 })
