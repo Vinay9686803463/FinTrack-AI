@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, Transaction, User
+from app.models import Account, Budget, Category, Transaction, User
 from tests import auth_helpers as h
 
 pytestmark = pytest.mark.anyio
@@ -25,7 +25,14 @@ def app(engine):
     app.state.database.dispose()
 
 
-def _seed(engine, *, email=h.EMAIL, title="=SUM(A1:A2)", amount=Decimal("123.45")):
+def _seed(
+    engine,
+    *,
+    email=h.EMAIL,
+    title="=SUM(A1:A2)",
+    amount=Decimal("123.45"),
+    transaction_date=date(2026, 1, 10),
+):
     with Session(engine) as db, db.begin():
         user = db.query(User).filter(User.email == email).first() or h.get_user(db)
         account = Account(
@@ -54,7 +61,7 @@ def _seed(engine, *, email=h.EMAIL, title="=SUM(A1:A2)", amount=Decimal("123.45"
                 transaction_type="EXPENSE",
                 title=title,
                 amount=amount,
-                transaction_date=date(2026, 1, 10),
+                transaction_date=transaction_date,
             )
         )
         return user.id
@@ -175,6 +182,57 @@ async def test_report_preview_unauthorized_and_empty_state(app, engine):
         assert (
             data["totals"]["transactions"] in {"0", "0.00", 0, None} or data["transactions"] == []
         )
+
+
+async def test_partial_month_report_preview_with_projected_budget(app, engine):
+    h.account(engine)
+    today = date.today()
+    user_id = _seed(
+        engine,
+        title="Current month spending",
+        amount=Decimal("500.00"),
+        transaction_date=today,
+    )
+    start = today.replace(day=1)
+    if start.month == 12:
+        end = date(start.year + 1, 1, 1) - date.resolution
+    else:
+        end = date(start.year, start.month + 1, 1) - date.resolution
+    with Session(engine) as db, db.begin():
+        transaction = (
+            db.query(Transaction)
+            .filter(Transaction.user_id == user_id, Transaction.title == "Current month spending")
+            .one()
+        )
+        category = db.get(Category, transaction.category_id)
+        db.add(
+            Budget(
+                user_id=user_id,
+                name="Current month budget",
+                category_id=category.id,
+                amount=Decimal("100.00"),
+                currency="INR",
+                period_type="MONTHLY",
+                start_date=start,
+                end_date=end,
+                alert_threshold=80,
+            )
+        )
+    async with h.client(app) as c:
+        await h.login(c)
+        preview = await c.get(
+            "reports/preview",
+            params={
+                "report": "monthly",
+                "start_date": start,
+                "end_date": today,
+                "currency": "INR",
+            },
+        )
+    assert preview.status_code == 200, preview.text
+    payload = preview.json()
+    assert payload["totals"]["expenses"] == "500.00"
+    assert any(section["title"] == "Savings ideas" for section in payload["sections"])
 
 
 async def test_export_owner_isolation(app, engine):

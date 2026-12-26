@@ -20,6 +20,8 @@ import statistics
 import sys
 import threading
 import time
+import traceback
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -43,6 +45,7 @@ benchmark_logger.addHandler(logging.NullHandler())
 from app.core.config import Settings  # noqa: E402
 from app.core.security import hasher  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.middleware import request_log  # noqa: E402
 from app.models import User, UserSettings  # noqa: E402
 from app.services.ai_service import AIService, MockAIProvider  # noqa: E402
 from scripts.benchmark_database import OWNER_ROWS, populate  # noqa: E402
@@ -59,6 +62,7 @@ CONCURRENCY_LEVELS = (1, 5, 10)
 REQUEST_ID = contextvars.ContextVar("fintrack_benchmark_request_id", default=None)
 REQUEST_METRICS: dict[str, dict[str, float | int]] = {}
 METRICS_LOCK = threading.Lock()
+EXCEPTION_DIAGNOSTICS: list[dict[str, object]] = []
 
 
 class RequestContextMiddleware:
@@ -91,8 +95,14 @@ def measure_stats(samples: list[dict[str, float | int]], elapsed: float) -> dict
     payloads = [int(item["payload_bytes"]) for item in samples]
     query_counts = [int(item["query_count"]) for item in samples]
     errors = sum(int(item["status"] < 200 or item["status"] >= 300) for item in samples)
+    statuses = Counter(str(item["status"]) for item in samples)
+    rate_limited = statuses.get("429", 0)
     return {
         "samples": len(samples),
+        "status_distribution": dict(sorted(statuses.items())),
+        "successful_requests": len(samples) - errors,
+        "expected_rate_limit_count": rate_limited,
+        "unexpected_error_count": errors - rate_limited,
         "median_http_ms": round(statistics.median(latencies), 3),
         "p95_http_ms": round(percentile(latencies, 95), 3),
         "p99_http_ms": round(percentile(latencies, 99), 3) if len(samples) >= 100 else None,
@@ -201,6 +211,46 @@ def run_login_benchmark(client: httpx.Client, base_url: str, app, email: str) ->
 
 
 def main() -> None:
+    original_unexpected_error = request_log.unexpected_error
+
+    def capture_unexpected_error(request, exc):
+        frames = traceback.extract_tb(exc.__traceback__)
+        safe_frames = []
+        for frame in frames[-12:]:
+            try:
+                filename = str(Path(frame.filename).resolve().relative_to(Path.cwd().resolve()))
+            except ValueError:
+                filename = Path(frame.filename).name
+            safe_frames.append({"file": filename, "line": frame.lineno, "function": frame.name})
+        diagnostic = next(
+            (
+                item
+                for item in EXCEPTION_DIAGNOSTICS
+                if item["route"] == request.url.path
+                and item["exception_type"] == type(exc).__name__
+                and item["missing_key"]
+                == (str(exc.args[0])[:100] if isinstance(exc, KeyError) and exc.args else None)
+            ),
+            None,
+        )
+        if diagnostic is not None:
+            diagnostic["occurrences"] = int(diagnostic["occurrences"]) + 1
+        else:
+            EXCEPTION_DIAGNOSTICS.append(
+                {
+                    "route": request.url.path,
+                    "query_parameters": dict(request.query_params),
+                    "exception_type": type(exc).__name__,
+                    "missing_key": str(exc.args[0])[:100]
+                    if isinstance(exc, KeyError) and exc.args
+                    else None,
+                    "occurrences": 1,
+                    "frames": safe_frames,
+                }
+            )
+        return original_unexpected_error(request, exc)
+
+    request_log.unexpected_error = capture_unexpected_error
     memory_before = memory_mib()
     with (
         private_cluster() as server,
@@ -316,12 +366,12 @@ def main() -> None:
                 "financial_report_preview": (
                     "GET",
                     "/reports/preview?report=monthly&currency=INR&start_date=2026-12-01&end_date=2026-12-26",
-                    60,
+                    30,
                 ),
                 "csv_export": (
                     "GET",
                     "/exports/transactions?" + date_window + "&include_transfers=false",
-                    50,
+                    30,
                 ),
                 "xlsx_export": (
                     "GET",
@@ -349,6 +399,7 @@ def main() -> None:
                 routes = {name: value for name, value in routes.items() if name in requested}
 
             results: dict[str, dict[str, object]] = {}
+            csv_window_started = None
             for name, (method, path, samples_count) in routes.items():
                 if name == "ai_summary_preparation_mocked":
                     # Keep context construction and serialization in the measured request;
@@ -365,7 +416,16 @@ def main() -> None:
                 for _ in range(WARMUPS):
                     request_with_body(client, method, base_url, path_for_call, token, body)
                 for concurrency in CONCURRENCY_LEVELS:
-                    clear_test_limiter(app)
+                    if name == "csv_export" and concurrency > 1:
+                        assert csv_window_started is not None
+                        remaining = 60.1 - (time.monotonic() - csv_window_started)
+                        if remaining > 0:
+                            time.sleep(remaining)
+                        csv_window_started = time.monotonic()
+                    elif name == "csv_export":
+                        csv_window_started = time.monotonic()
+                    else:
+                        clear_test_limiter(app)
                     started = time.perf_counter()
                     if concurrency == 1:
                         samples = [
@@ -393,6 +453,26 @@ def main() -> None:
                             samples = list(pool.map(perform_request, range(samples_count)))
                     elapsed = time.perf_counter() - started
                     results.setdefault(name, {})[str(concurrency)] = measure_stats(samples, elapsed)
+
+                if name == "csv_export":
+                    clear_test_limiter(app)
+                    enforcement_samples = [
+                        request_with_body(client, method, base_url, path_for_call, token, body)
+                        for _ in range(41)
+                    ]
+                    distribution = Counter(str(item["status"]) for item in enforcement_samples)
+                    retry_after = enforcement_samples[-1]["retry_after"]
+                    if distribution != Counter({"200": 40, "429": 1}) or not retry_after:
+                        raise RuntimeError(
+                            "CSV limiter enforcement did not produce 40 successful requests "
+                            "and one 429 response with Retry-After"
+                        )
+                    results[name]["rate_limit_enforcement"] = {
+                        "window_seconds": 60,
+                        "configured_limit": 40,
+                        "status_distribution": dict(sorted(distribution.items())),
+                        "retry_after_seconds": retry_after,
+                    }
 
             login_result = run_login_benchmark(client, base_url, app, "bench-one@example.com")
             rss_after = memory_mib()
@@ -440,6 +520,7 @@ def main() -> None:
                     "sql_cursor_latency": "sum of SQLAlchemy cursor execute wall times per request",
                 },
                 "login_sequential_25": login_result,
+                "exception_diagnostics": EXCEPTION_DIAGNOSTICS,
                 "routes": results,
             }
             print(json.dumps(report, indent=2, default=str))
@@ -482,6 +563,7 @@ def request_with_body(
         "query_count": int(db["query_count"]),
         "payload_bytes": len(response.content),
         "status": response.status_code,
+        "retry_after": response.headers.get("Retry-After"),
     }
 
 

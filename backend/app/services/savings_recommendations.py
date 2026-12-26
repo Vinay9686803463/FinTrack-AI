@@ -223,7 +223,7 @@ def recommend_budget_adjustment(
         if item.get("projected_exhausted") is not True:
             continue
         projected = Decimal(str(item["projected_month_end"]))
-        limit = Decimal(str(item["amount"]))
+        limit = Decimal(str(item["limit"]))
         if projected <= limit:
             continue
         budget_id = UUID(str(item["budget_id"]))

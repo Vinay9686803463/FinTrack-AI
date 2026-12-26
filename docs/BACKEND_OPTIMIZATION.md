@@ -18,12 +18,20 @@ two receipt records and 200 notifications. PostgreSQL was 18.7, Python 3.12.16,
 on a 12 logical CPU Intel i5-1334U host. The app used the default SQLAlchemy
 `NullPool`; Gemini used `MockAIProvider`. Google, SMTP and Redis were not called.
 
-The default command runs 100 requests per route at concurrency 1, 5 and 10,
-after four warmups per scenario. It measures client wall time over real local
+The default command runs 100 requests for ordinary routes (30 for report and
+CSV exports, 30 for XLSX and 60 for anomaly analysis) at concurrency 1, 5 and
+10, after four warmups per route. It measures client wall time over real local
 TCP, SQLAlchemy cursor execution wall time and statement count, response bytes,
-errors and throughput. P95 uses nearest rank; P99 is reported only for 100
-samples. Cursor timings include driver and database round-trip time, not only
-PostgreSQL executor time. They are not browser navigation timings.
+status distribution and throughput. P95 uses nearest rank; P99 is reported only
+for 100 samples. Cursor timings include driver and database round-trip time, not
+only PostgreSQL executor time. They are not browser navigation timings.
+
+CSV's three concurrency batches use separate 60-second windows. The harness
+allows 30 measured requests per window and waits 60.1 seconds before opening the
+next window, keeping each batch below the configured 40 requests per 60 seconds
+including its first-window warmups. A separate enforcement check sends 41
+requests in one fresh window to verify 40 successes, then HTTP 429 and
+`Retry-After` on request 41.
 
 ```bash
 cd backend
@@ -129,9 +137,91 @@ second owner and both currencies. Authentication and session checks remain
 unchanged. No cache was added, so there are no new invalidation or stale-data
 paths.
 
-Outstanding: report preview and recommendation fixture `KeyError`s need
-investigation; CSV benchmark samples must remain below its route limiter or be
-run as separate windows; live Google, SMTP, Upstash and Gemini checks, global
-request-body limit verification, full dependency CVE scans, persistent DB
-verification and production-scale performance remain outside this isolated
-benchmark. The persistent dev database was not started. No browser code changed.
+## Corrective follow-up
+
+### Root cause and fix
+
+The prior benchmark reproduced HTTP 500 independently at
+`GET /api/v1/savings-recs?currency=INR` and
+`GET /api/v1/reports/preview?report=monthly&currency=INR&start_date=2026-12-01&end_date=2026-12-26`.
+Sanitized traces identified the same application expression in
+`app/services/savings_recommendations.py:226`, inside
+`recommend_budget_adjustment`: it indexed `item["amount"]`. The report trace
+passed through `portability.report_preview` → `_report_preview` →
+`report_sections.sections` → `generate_all_recommendations`; the direct
+recommendations trace passed through the endpoint and
+`list_recommendations` → `generate_all_recommendations`. The forecast
+service returns the budget cap as `item["limit"]` alongside
+`projected_month_end` and `projected_exhausted`. A fresh isolated replay of the
+fixed-seed fixture confirmed the owner's active INR monthly budget had a
+`2000.00` cap, `6679.34` month-to-date spend and a `7963.83` month-end
+projection, so `projected_exhausted` was true. This valid state triggered the
+same bug with real application data. The report preview reached
+its savings-ideas section, which calls the recommendation generator; its
+partial-month date parameters were valid. This was an application defect, not
+an invalid fixture, missing configuration or bad request.
+
+The service now reads `item["limit"]`. No fallback or broad exception handling
+was added. The benchmark captures sanitized route parameters, exception type,
+missing key and repository-relative stack frames when an unexpected error
+occurs; successful corrected runs produced no diagnostic exceptions.
+
+### Corrective benchmark results
+
+All corrected requests used the same fixed-seed 13,200-transaction fixture.
+The report and CSV workloads use 30 requests per concurrency window to stay
+inside the endpoint policy; savings recommendations, summary and search use
+100. Baseline report and savings measurements below were all failures, so their
+old error latencies are not comparable to successful response latencies.
+
+| Workload | Before result | After result | SQL statements after | Response bytes after |
+| --- | --- | --- | ---: | ---: |
+| Report preview, concurrency 1 | 60/60 HTTP 500, `KeyError("amount")` | 30/30 HTTP 200; 491.516 ms median / 508.658 ms P95 | 39 | 10,340 |
+| Report preview, concurrency 5 | same failure | 30/30 HTTP 200; 1,674.158 / 1,808.004 ms | 39 | 10,340 |
+| Report preview, concurrency 10 | same failure | 30/30 HTTP 200; 3,489.703 / 3,735.590 ms | 39 | 10,340 |
+| Savings recommendations, concurrency 1 | 100/100 HTTP 500, `KeyError("amount")` | 100/100 HTTP 200; 72.678 / 79.511 ms | 10 | 1,787 |
+| Savings recommendations, concurrency 5 | same failure | 100/100 HTTP 200; 84.477 / 129.648 ms | 10 | 1,787 |
+| Savings recommendations, concurrency 10 | same failure | 100/100 HTTP 200; 144.140 / 234.103 ms | 10 | 1,787 |
+| CSV, concurrency 1 | 40/50 HTTP 200 and 10/50 HTTP 429 (20%) | 30/30 HTTP 200; 71.180 / 81.468 ms | 5 | 16,988 |
+| CSV, concurrency 5 | prior benchmark also exceeded its window | 30/30 HTTP 200; 89.953 / 148.060 ms | 5 | 16,988 |
+| CSV, concurrency 10 | prior benchmark also exceeded its window | 30/30 HTTP 200; 158.184 / 226.028 ms | 5 | 16,988 |
+
+The separate CSV enforcement run returned **40 HTTP 200 and one expected HTTP
+429** in its 60-second window. The 429 included `Retry-After: 58`. The configured
+limit remains 40 requests per 60 seconds per authenticated owner; no production
+limit was changed or bypassed. CSV download contract, exact values, formula
+injection neutralization and owner isolation are covered by existing export
+regressions.
+
+The same rerun retained six summary statements: concurrency 1 median/P95
+86.438/103.416 ms, concurrency 5 97.516/126.721 ms, concurrency 10
+138.337/218.138 ms. Transaction search remained at five statements and measured
+80.828/90.474, 84.616/119.502 and 133.601/246.815 ms at concurrency 1, 5 and
+10 respectively. These values vary by run; the summary statement reduction is
+the stable optimization evidence.
+
+### Correctness and verification
+
+- A service regression supplies the forecast's real `limit` field and checks a
+  USD budget adjustment produces exactly `250.00` savings from a `1250.00`
+  projection against a `1000.00` cap.
+- Empty expense history does not create a budget-adjustment recommendation;
+  existing savings goals can still produce their independent pacing suggestion.
+- API regression seeds a current-month expense and exceeded INR budget, then
+  verifies `/savings-recs` returns a budget adjustment successfully.
+- Report-preview regression uses a partial current-month range, an exceeded
+  budget and a `500.00` expense; it verifies the exact expense total and the
+  populated savings-ideas section. Existing report tests also cover empty
+  reports, report types, owner isolation and currencies.
+- Corrected benchmark status distribution: report 90/90 HTTP 200, savings
+  recommendations 300/300 HTTP 200, CSV performance 90/90 HTTP 200, plus the
+  separate 40/1 CSV limit check. Dashboard summary and search each returned
+  300/300 HTTP 200. There were zero unexpected exceptions.
+- Targeted report/export and insights suites: **56 passed**. Browser report,
+  savings-insights and finance regression suites: **7 passed**. Full backend
+  suite: **389 passed in 145.79s**.
+
+Remaining future work: global request-body-size verification, dependency CVE
+scanning, live Google/SMTP/Upstash/Gemini verification, production
+infrastructure security and production-scale performance. The persistent
+development database was not started. No frontend source changed.

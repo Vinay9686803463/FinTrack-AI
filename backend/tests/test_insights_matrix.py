@@ -464,3 +464,108 @@ async def test_insight_review_persistence_via_api(app, engine):
             for e in (await c.get("savings-recs/history")).json()["items"]
         )
         assert (await c.post("savings-recs/unknown/dismiss")).status_code == 404
+
+
+async def test_savings_recommendations_with_projected_budget(app, engine):
+    h.account(engine)
+    _api_seed(engine)
+    today = date.today()
+    start = today.replace(day=1)
+    end = _shift_month(start, 1) - timedelta(days=1)
+    with Session(engine) as db, db.begin():
+        user = h.get_user(db)
+        account = db.query(Account).filter(Account.user_id == user.id).one()
+        category = (
+            db.query(Category)
+            .filter(Category.user_id == user.id, Category.category_type == "EXPENSE")
+            .one()
+        )
+        db.add(
+            Budget(
+                user_id=user.id,
+                name="Current month dining",
+                category_id=category.id,
+                amount=Decimal("100.00"),
+                currency="INR",
+                period_type="MONTHLY",
+                start_date=start,
+                end_date=end,
+                alert_threshold=80,
+            )
+        )
+        other = User(
+            full_name="Other owner",
+            email="other-insights-owner@example.com",
+            password_hash=user.password_hash,
+            is_verified=True,
+        )
+        db.add(other)
+        db.flush()
+        db.add(
+            Subscription(
+                user_id=other.id,
+                name="Other private subscription",
+                amount=Decimal("999.00"),
+                currency="INR",
+                billing_cycle="MONTHLY",
+                start_date=start,
+                next_renewal_date=today + timedelta(days=5),
+            )
+        )
+        db.add(
+            Transaction(
+                user_id=user.id,
+                account_id=account.id,
+                category_id=category.id,
+                transaction_type="EXPENSE",
+                title="Current month expense",
+                amount=Decimal("500.00"),
+                transaction_date=today,
+            )
+        )
+    async with h.client(app) as c:
+        await h.login(c)
+        response = await c.get("savings-recs?currency=INR")
+        usd_response = await c.get("savings-recs?currency=USD")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["currency"] == "INR"
+    budget_recommendation = next(
+        item for item in payload["items"] if item["type"] == "BUDGET_ADJUSTMENT"
+    )
+    assert budget_recommendation["estimated_potential_savings"] is not None
+    assert all("Other private" not in item["title"] for item in payload["items"])
+    assert usd_response.status_code == 200
+    assert usd_response.json() == {"items": [], "total_count": 0, "currency": "USD"}
+
+
+def test_budget_recommendation_reads_forecast_limit_field(db, ledger, monkeypatch):
+    budget_id = uuid4()
+    calls = []
+
+    def projected(db_session, user_id, *, currency):
+        calls.append((db_session, user_id, currency))
+        return [
+            {
+                "budget_id": str(budget_id),
+                "name": "Dining",
+                "currency": currency,
+                "limit": "1000.00",
+                "projected_month_end": "1250.00",
+                "projected_exhausted": True,
+            }
+        ]
+
+    monkeypatch.setattr(sr.forecast, "forecast_budget_utilization", projected)
+    recommendations = sr.recommend_budget_adjustment(db, ledger.user, "USD", today=TODAY)
+
+    assert calls == [(db, ledger.user, "USD")]
+    assert len(recommendations) == 1
+    assert recommendations[0].entity_id == budget_id
+    assert recommendations[0].currency == "USD"
+    assert recommendations[0].estimated_potential_savings == Decimal("250.00")
+
+
+def test_empty_expense_history_skips_budget_adjustment(db, ledger):
+    recommendations = sr.generate_all_recommendations(db, ledger.user, "INR", today=TODAY)
+    assert all(item.type != "BUDGET_ADJUSTMENT" for item in recommendations)
