@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select, text
 
 from app.api.dependencies import DB, csrf, require_admin
-from app.core.config import settings
 from app.models import Notification, User
 
 router = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(csrf)])
@@ -38,9 +37,6 @@ def overview(_: Annotated[object, Depends(require_admin)], db: DB):
         "notifications": {"total": int(notifications)},
         "system": {
             "database": "healthy" if db_ok else "unavailable",
-            "ai_provider_configured": bool(getattr(settings, "GEMINI_API_KEY", None) or getattr(settings, "AI_PROVIDER", None)),
-            "scheduler_enabled": bool(getattr(settings, "SCHEDULER_ENABLED", False)),
-            "email_configured": bool(getattr(settings, "SMTP_HOST", None)),
         },
         "privacy": (
             "Aggregates only. No private financial records, AI conversations, or receipt files "
