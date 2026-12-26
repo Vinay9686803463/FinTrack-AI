@@ -72,13 +72,13 @@ test('savings insights generates, filters, acknowledges and persists review hist
 
   await page.goto('/savings-insights')
   await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
-  await expect(page.getByText('Review subscription: Streaming').first()).toBeVisible()
+  await expect(page.getByRole('table').first().getByText('Review subscription: Streaming')).toBeVisible()
   await expect(page.getByText(/billing-cycle/i).first()).toBeVisible()
 
   await page.getByLabel('Priority', { exact: true }).selectOption('low')
   await expect(page.getByText(/No savings recommendations/)).toBeVisible()
   await page.getByLabel('Priority', { exact: true }).selectOption('high')
-  await expect(page.getByText('Review subscription: Streaming').first()).toBeVisible()
+  await expect(page.getByRole('table').first().getByText('Review subscription: Streaming')).toBeVisible()
 
   await page.getByRole('button', { name: 'Acknowledge' }).first().click()
   await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
@@ -87,5 +87,5 @@ test('savings insights generates, filters, acknowledges and persists review hist
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Review history', level: 2 })).toBeVisible()
-  await expect(page.getByText('Review subscription: Streaming').first()).toBeVisible()
+  await expect(page.getByRole('table').first().getByText('Review subscription: Streaming')).toBeVisible()
 })
