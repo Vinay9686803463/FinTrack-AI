@@ -49,7 +49,7 @@
 ## Actual test results
 - Targeted: `python -m pytest -q tests/test_auth.py tests/test_google.py` → **25 passed** (35.77s).
 - Backend quality gates: `python -m pip check` → **No broken requirements found**; `python -m ruff check .` → **All checks passed**; `python -m ruff format --check .` → **188 files already formatted**.
-- Full backend: `python -m pytest -q` → **running at checkpoint time** (result recorded below when complete).
+- Full backend: `python -m pytest -q` → **384 passed in 277.93s (0:04:37)**.
 
 ## Remaining limitations
 - No code hardening changes applied for Step 9A (audit-only checkpoint).
@@ -58,4 +58,4 @@
 - Step 8J reverse patch compatibility check not executed (patch file not present).
 
 ## Step 9A completion status
-- **Audit complete; no confirmed exploitable auth/session vulnerability fixed.** Step 9A can be marked complete after full backend verification passes and checkpoint is recorded.
+- **Step 9A complete (audit + verification checkpoint).** No confirmed exploitable auth/session vulnerability required a code fix. Full backend verification passed. No 9B–9G work started.
