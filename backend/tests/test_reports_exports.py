@@ -176,21 +176,40 @@ async def test_report_preview_unauthorized_and_empty_state(app, engine):
             data["totals"]["transactions"] in {"0", "0.00", 0, None} or data["transactions"] == []
         )
 
+
 async def test_export_owner_isolation(app, engine):
     h.account(engine)
     _seed(engine)
     # second user
     with Session(engine) as db, db.begin():
-        other = User(email="other@example.com", full_name="Other", password_hash=h.get_user(db).password_hash, email_verified_at=date(2026,1,1))
+        other = User(
+            email="other@example.com", full_name="Other", password_hash=h.get_user(db).password_hash
+        )
         db.add(other)
         db.flush()
-        acc = Account(user_id=other.id, name="Other Bank", account_type="BANK", opening_balance=Decimal("1.00"), currency="INR")
+        acc = Account(
+            user_id=other.id,
+            name="Other Bank",
+            account_type="BANK",
+            opening_balance=Decimal("1.00"),
+            currency="INR",
+        )
         db.add(acc)
         db.flush()
         cat = Category(user_id=other.id, name="OtherCat", category_type="EXPENSE")
         db.add(cat)
         db.flush()
-        db.add(Transaction(user_id=other.id, account_id=acc.id, category_id=cat.id, transaction_type="EXPENSE", title="SECRET-OTHER", amount=Decimal("999.99"), transaction_date=date(2026,1,10)))
+        db.add(
+            Transaction(
+                user_id=other.id,
+                account_id=acc.id,
+                category_id=cat.id,
+                transaction_type="EXPENSE",
+                title="SECRET-OTHER",
+                amount=Decimal("999.99"),
+                transaction_date=date(2026, 1, 10),
+            )
+        )
     async with h.client(app) as c:
         await h.login(c)
         csv = await c.get("exports/transactions")
