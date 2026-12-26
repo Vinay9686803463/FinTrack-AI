@@ -62,6 +62,9 @@ def main() -> None:
             # browser suite share one IP; production keeps its strict defaults.
             register_ip_limit=200,
             login_ip_limit=500,
+            verify_ip_limit=500,
+            reset_ip_limit=200,
+            google_ip_limit=200,
         )
         logger.setLevel("WARNING")
         app.state.mail.capture = Path(inbox)

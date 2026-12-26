@@ -123,8 +123,8 @@ def end_session(
 
 
 @router.post("/verify-email", status_code=204)
-def verify_email(data: Verification, request: Request, db: DB, tasks: BackgroundTasks):
-    request.app.state.limiter.take("verify-ip", client_ip(request), 30, 900)
+def verify_email(data: Verification, request: Request, db: DB, tasks: BackgroundTasks, cfg: Config):
+    request.app.state.limiter.take("verify-ip", client_ip(request), cfg.verify_ip_limit, 900)
     auth.verify_email(db, data.token.get_secret_value(), request.app.state.mail, tasks)
 
 
@@ -157,7 +157,7 @@ def reset_password(
     cfg: Config,
     tasks: BackgroundTasks,
 ):
-    request.app.state.limiter.take("reset-ip", client_ip(request), 30, 900)
+    request.app.state.limiter.take("reset-ip", client_ip(request), cfg.reset_ip_limit, 900)
     user = tokens.consume_link(db, PasswordResetToken, data.token.get_secret_value())
     auth.replace_password(db, user, data.password.get_secret_value(), request.app.state.mail, tasks)
     tokens.clear_cookie(response, cfg)
@@ -182,7 +182,7 @@ def change_password(
 
 @router.get("/google")
 def google_start(request: Request, cfg: Config):
-    request.app.state.limiter.take("google", client_ip(request), 30, 900)
+    request.app.state.limiter.take("google", client_ip(request), cfg.google_ip_limit, 900)
     response = Response(status_code=303)
     response.headers["Location"] = google.begin(cfg, response)
     return response
@@ -202,7 +202,7 @@ def google_link(
 
 @router.get("/google/callback")
 def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code: str = ""):
-    request.app.state.limiter.take("google-callback", client_ip(request), 30, 900)
+    request.app.state.limiter.take("google-callback", client_ip(request), cfg.google_ip_limit, 900)
     destination = f"{cfg.frontend_url}auth/google/callback"
     response = RedirectResponse(destination, status_code=303)
     response.delete_cookie(

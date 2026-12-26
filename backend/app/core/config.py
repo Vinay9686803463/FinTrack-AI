@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     login_limit: PositiveInt = 5
     login_ip_limit: PositiveInt = 30
     register_ip_limit: PositiveInt = 5
+    verify_ip_limit: PositiveInt = 30
+    reset_ip_limit: PositiveInt = 30
+    google_ip_limit: PositiveInt = 30
     recovery_limit: PositiveInt = 3
     recovery_ip_limit: PositiveInt = 15
     refresh_limit: PositiveInt = 30
