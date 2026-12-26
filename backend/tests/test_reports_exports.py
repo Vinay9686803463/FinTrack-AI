@@ -181,7 +181,7 @@ async def test_export_owner_isolation(app, engine):
     _seed(engine)
     # second user
     with Session(engine) as db, db.begin():
-        other = User(email="other@example.com", full_name="Other", hashed_password=h.get_user(db).hashed_password)
+        other = User(email="other@example.com", full_name="Other", password_hash=h.get_user(db).password_hash, email_verified_at=date(2026,1,1))
         db.add(other)
         db.flush()
         acc = Account(user_id=other.id, name="Other Bank", account_type="BANK", opening_balance=Decimal("1.00"), currency="INR")
