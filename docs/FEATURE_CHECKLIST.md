@@ -94,7 +94,9 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 9B. API security hardening audit; owner scoping and API regression coverage verified
 - [x] 9C. PostgreSQL schema comparison, reproducible 13,200-entry synthetic benchmark, 15 workload measurements, execution plans and financial reconciliation test — [benchmark](PERFORMANCE_BENCHMARKS.md) and [optimization audit](DATABASE_OPTIMIZATION.md)
 - [x] 9D. Authenticated HTTP baseline, request lifecycle audit, measured finance summary query consolidation and regression verification — [backend optimization report](BACKEND_OPTIMIZATION.md)
-- [ ] 9E–9G. Remaining security and performance audits (not started)
+- [x] 9E. Transaction history and route loading optimization; see the current checkpoint below
+- [x] 9F. AI Security and Privacy review; see the current checkpoint below
+- [ ] 9G. Frontend optimization audit (not started)
 
 ### AI and machine learning
 

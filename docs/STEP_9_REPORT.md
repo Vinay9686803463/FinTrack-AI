@@ -244,3 +244,20 @@ The subsequent user-provided verification reports **91 frontend tests**, **44 br
 - Targeted backend command: `DEBUG=false .venv/bin/python -m pytest -q tests/test_ai_service.py tests/test_ai_api.py tests/test_ai_chat.py tests/test_receipt_extraction.py tests/test_receipt_service.py tests/test_receipts_api.py tests/test_receipt_concurrency.py` → **54 passed in 52.71s**. The first sandboxed attempt could not start the private PostgreSQL fixture; the successful rerun used the isolated disposable fixture. No persistent DB was accessed.
 - Targeted Ruff check and format check on the modified Python files passed.
 - Frontend and full-suite outcomes are pending and will be appended after execution.
+
+### Complete Step 9F verification results
+
+- Targeted AI, receipt, categorization and financial regression command (`tests/test_categorization*.py`, `tests/test_finance.py`, AI service/API/chat, receipt extraction/service/API/concurrency): **85 passed in 39.34s**.
+- Full backend: `pip check` passed; Ruff check passed; Ruff format check passed (190 files); **391 passed in 253.17s**.
+- Frontend: `npm run lint` passed; `VITE_HISTORY_BENCH=1 npm test -- --maxWorkers=2 --testTimeout=20000` → **91 passed in 17 files**; `npm run build` passed.
+- Dedicated browser command (`ai-integration`, `assistant`, standalone receipts, receipts): **5 passed**.
+- First complete browser run found one repeatable false positive in `logout.spec.js`: its overflow heuristic treated the intentionally ellipsized email's `scrollWidth` as layout overflow at 1024px. The page width and element bounds were valid. The check now excludes only `.workspace-user-name` from the internal-text overflow predicate and still checks viewport bounds and document width. The focused case passed and the complete browser rerun passed: **44 passed in 10.4m**.
+- Isolated PostgreSQL migration verification: sole Alembic head `0011_receipt_hash_and_extraction`; upgraded a newly created disposable database to that revision; `alembic check` reported no new upgrade operations. No persistent DB was read or modified.
+- No external provider calls, live credentials, production services, deployment, or paid APIs were used.
+
+### Step 9F completion and checkpoint
+
+- Confirmed findings: no critical/high; low UTC token-date attribution and delayed consent UI cache reflection fixed. Informational limitations include in-flight external request cancellation and provider-side retention policy not verified.
+- Step 9F changed files: `backend/app/services/ai_service.py`, `backend/tests/test_ai_service.py`, `backend/tests/test_ai_api.py`, `frontend/src/pages/assistant/Assistant.jsx`, `frontend/src/test/assistant.test.jsx`, `frontend/e2e/logout.spec.js`, `docs/AI_INTEGRATION.md`, `docs/AI_SECURITY_AND_PRIVACY.md`, `docs/FEATURE_CHECKLIST.md`, `docs/PROJECT_COMPLETION_REPORT.md`, `docs/SECURITY_AUDIT.md`, and this report.
+- The implementation and first documentation snapshots appeared in local commits `60f38e3`, `24e2eef`, and `eacf97d`, each labeled `update website`. No commit or push command was run by this agent. Despite `git-auto-sync status` reporting this repo `[paused]`, the `origin/main` reflog records each SHA as `update by push`; the remote-tracking branch now equals `eacf97d`. This conflicts with the request not to push.
+- Final verification documentation edits remain uncommitted in the worktree. Further Git writes were stopped because the observed automatic push behavior makes the requested no-push checkpoint unsafe. Step 9F implementation and verification are complete; Step 9G was not started.

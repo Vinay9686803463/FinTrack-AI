@@ -39,7 +39,16 @@ This review covers authenticated assistant chat, Gemini requests, account-specif
 
 ## Verification performed
 
-See [Step 9 report](STEP_9_REPORT.md) for the exact commands and outcomes. The targeted AI/receipt backend regression command passed **54 tests** after using the permitted disposable PostgreSQL fixture. Frontend and browser totals are recorded there after the complete run. The user-provided Step 9E checkpoint reports 91 frontend tests, 44 browser tests, and GitHub Actions run 51982108558 passed in 11m22s; these are recorded as checkpoint evidence and are not represented as a new run from this review.
+Verification completed against isolated synthetic PostgreSQL and mocked AI providers:
+
+- Targeted AI, receipt, categorization and financial backend regressions: **85 passed**.
+- Full backend suite: **391 passed**; `pip check`, Ruff check and format check passed.
+- Frontend: lint passed, **91 tests passed**, and production build passed.
+- Dedicated AI/assistant/receipt browser regressions: **5 passed**.
+- Full browser suite: **44 passed** after clarifying the existing logout layout test to exclude intentionally ellipsized account email text from its text-overflow heuristic. The element remains checked for viewport bounds and overall page width.
+- Disposable PostgreSQL Alembic upgrade reached `0011_receipt_hash_and_extraction`; `alembic heads` reports that sole head and `alembic check` detected no model differences.
+
+The user-provided Step 9E checkpoint also reports 91 frontend tests, 44 browser tests, and GitHub Actions run 51982108558 passed in 11m22s. This review reran frontend and browser verification locally; it did not run CI.
 
 ## Remaining limitations
 
