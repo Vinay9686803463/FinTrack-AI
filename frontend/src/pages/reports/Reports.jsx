@@ -45,7 +45,7 @@ export default function Reports({ csv = false }) {
 
   const preview = useFinanceQuery(
     ['report-preview', csv ? 'csv' : report, JSON.stringify(filters)],
-    (signal) => {
+    ({ signal }) => {
       if (csv || invalid) return Promise.resolve(null)
       const params = new URLSearchParams()
       for (const [k, v] of Object.entries(filters)) { if (v !== '' && v != null) params.append(k, v) }

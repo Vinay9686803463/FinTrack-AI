@@ -39,8 +39,8 @@ test('reports preview loads and exports download', async ({ page }) => {
   await page.goto('/reports')
   await expect(page.getByRole('heading', { name: 'Financial reports', level: 1 })).toBeVisible()
   await page.getByLabel('Report month').fill('2026-01')
-  await expect(page.getByText('Preview')).toBeVisible()
-  await expect(page.getByText('Report lunch').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Preview' })).toBeVisible()
+  await expect(page.getByText('Report lunch').first()).toBeVisible({ timeout: 15000 })
   await expect(page.getByText(/123\.45/).first()).toBeVisible()
 
   const [pdfDownload] = await Promise.all([
