@@ -401,3 +401,21 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 - Step 9: full auth/OAuth/session/rate-limit/CSRF/CORS/headers/upload/log-redaction/dependency security review with regression tests; financial integrity/concurrency/idempotency/rollback evidence; performance measurements (SQL/indexes/pagination/pooling/dashboard/analytics/forecast/reports/bundle) with before/after synthetic benchmarks; docs SECURITY/PERFORMANCE/TESTING/STEP_9_REPORT.
 - Step 10: Vercel/Neon/storage/OAuth/Gemini/SMTP/Upstash/scheduler/monitoring/backup-rollback configs and docs (DEPLOYMENT/PRODUCTION_CHECKLIST/BACKUP_AND_RECOVERY/STEP_10_REPORT/README updates), no live deploy.
 - Final: full fresh regression after all changes, git diff/check no secrets, meaningful commits, safe sync, exact-SHA GitHub Actions green, resume auto-sync.
+
+## 2026-12-26 continuation (local, not pushed) - execution limit checkpoint
+
+### Auto-sync
+- Paused for FinTrack-AI (`git-auto-sync pause ...`). Left paused for continuation.
+
+### New local work (uncommitted)
+- Step 8H increment: added report preview endpoint `GET /reports/preview` (`backend/app/api/v1/endpoints/portability.py`) and preview panel in `frontend/src/pages/reports/Reports.jsx` (summary cards + transaction table preview using existing API auth).
+- Step 8H validation increment: added `backend/tests/test_reports_exports.py` (programmatic CSV/XLSX/PDF/preview validation; formula-injection-safe CSV/XLSX values; PDF text contains totals; preview totals match seeded data). Test passed locally: **1 passed**.
+- Lint/format checked for touched files; frontend lint clean.
+
+### Exact next unfinished task
+1. Finish 8H: add richer report-specific previews/charts/filters per report type, broaden programmatic PDF/XLSX/CSV assertions for all report types/empty+populated/owner isolation/unauthorized, add dedicated Reports Vitest + Playwright download tests, complete `docs/REPORTS_AND_EXPORTS.md`.
+2. Then 8I (notification center bell/badge/dropdown/page/preferences/history/read-all/scheduling/dedup + admin dashboard UI/stats/AI usage/health/announcements/audit/config + tests).
+3. Then 8J integration/UI polish/accessibility/responsive/theme pass.
+4. Then Step 9 security+integrity+perf audits with measured benchmarks/docs.
+5. Then Step 10 deployment prep docs/configs.
+6. Final full regression (pip check, ruff, full pytest, migration disposable upgrade/downgrade, frontend lint/test/build, dedicated+full Playwright), docs, git diff --check, meaningful commits, safe push, exact-SHA CI verification, resume auto-sync only after green.
