@@ -88,6 +88,13 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 7E. Protected planning routes, dashboard and analytics comparisons, goal deadlines, monthly contributions, alert links and accessible charts
 - [x] 7F. [Regression suites, data preservation, performance and documentation](STEP_7_REPORT.md)
 
+### Step 9 security and PostgreSQL audit
+
+- [x] 9A. Authentication and session security audit; existing regression suite verified
+- [x] 9B. API security hardening audit; owner scoping and API regression coverage verified
+- [x] 9C. PostgreSQL schema comparison, reproducible 13,200-entry synthetic benchmark, 15 workload measurements, execution plans and financial reconciliation test — [benchmark](PERFORMANCE_BENCHMARKS.md) and [optimization audit](DATABASE_OPTIMIZATION.md)
+- [ ] 9D–9G. Remaining security and performance audits (not started)
+
 ### AI and machine learning
 
 - [x] 24. Financial assistant and consent controls — [Step 8](AI_INTEGRATION.md)

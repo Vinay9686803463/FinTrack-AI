@@ -86,6 +86,62 @@ def test_transfers_are_balanced_and_idempotent(db, ledger, transfer, entry):
         transfer_funds(db, **(transfer | {"amount": 50}))
 
 
+def test_account_balances_preserve_currency_and_transfer_totals(db, ledger, entry):
+    usd = Account(
+        name="USD account",
+        currency="USD",
+        account_type="BANK",
+        user_id=ledger.user,
+        opening_balance=Decimal("50.00"),
+    )
+    db.add(usd)
+    db.flush()
+    db.add_all(
+        [
+            Transaction(
+                **(
+                    entry
+                    | {
+                        "transaction_type": "INCOME",
+                        "category_id": ledger.income,
+                        "amount": Decimal("200.00"),
+                    }
+                )
+            ),
+            Transaction(**(entry | {"is_void": True, "amount": Decimal("900.00")})),
+            Transaction(
+                **(
+                    entry
+                    | {
+                        "user_id": ledger.user,
+                        "account_id": usd.id,
+                        "category_id": ledger.expense,
+                        "amount": Decimal("7.25"),
+                    }
+                )
+            ),
+        ]
+    )
+    db.flush()
+    transfer_funds(
+        db,
+        user_id=ledger.user,
+        source_account_id=ledger.bank,
+        destination_account_id=ledger.cash,
+        amount=Decimal("25.00"),
+        transfer_date=TODAY,
+        idempotency_key="balance-aggregation",
+    )
+
+    balances = {row.Account.id: row.balance for row in calc.accounts_with_balances(db, ledger.user)}
+    assert balances[ledger.bank] == Decimal("275.25")
+    assert balances[ledger.cash] == Decimal("25.00")
+    assert balances[usd.id] == Decimal("42.75")
+    assert calc.total_balance(db, ledger.user) == Decimal("300.25")
+    assert calc.total_balance(db, ledger.user, currency="USD") == Decimal("42.75")
+    assert calc.current_account_balance(db, ledger.user, ledger.bank) == Decimal("275.25")
+
+
 def test_transfer_rolls_back_with_parent_transaction(db, ledger, transfer):
     with pytest.raises(RuntimeError), db.begin_nested():
         transfer_funds(db, **transfer)

@@ -1,8 +1,9 @@
 # Development roadmap
 
-**Current milestone: Step 7, budget and financial goal management.**
-[Verification and release status](STEP_7_REPORT.md). Neon and live external provider verification are
-pending. Numbers in parentheses refer to the
+**Current milestone: Step 9C, PostgreSQL database optimization audit.**
+[Step 9 report](STEP_9_REPORT.md). Steps 9A–9C are complete locally; 9D–9G
+remain pending and were not started in this checkpoint. Neon and live external
+provider verification are pending. Numbers in parentheses refer to the
 [feature checklist](FEATURE_CHECKLIST.md). The
 [architecture decisions](ARCHITECTURE.md#financial-data-decisions)
 apply throughout. Add automated tests as features land; Step 14 consolidates
@@ -82,6 +83,13 @@ Core financial analytics and interactive charts were delivered locally in Step 5
 (trends, categories, cash flow, comparisons, net worth, heatmap, filters,
 accessible data tables). Any future Step 9 expansion should build on the same
 owner-scoped ledger and verified calculations.
+
+Step 9A authentication/session and 9B API security audits are recorded in the
+[Step 9 report](STEP_9_REPORT.md). Step 9C benchmarked 15 database-backed
+workloads on an isolated PostgreSQL 18.7 dataset with 12,000 ledger entries for
+one owner. No query or index change was retained because the measured candidate
+balance rewrite was slower. See [benchmark evidence](PERFORMANCE_BENCHMARKS.md)
+and the [database audit](DATABASE_OPTIMIZATION.md). Steps 9D–9G remain pending.
 
 ### Step 10 — Reports and data portability (21–23)
 

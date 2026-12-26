@@ -1,8 +1,10 @@
-# Step 9 Report (in progress)
+# Step 9 Report
 
 ## Scope completed in this checkpoint
 - **Step 9A — Authentication and session security audit** (code review + existing automated regression verification).
-- Steps 9B–9G: **not started**.
+- **Step 9B — API security hardening audit** (code review + existing automated regression verification).
+- **Step 9C — PostgreSQL database optimization audit** (isolated benchmarks, measured query review, and regression verification).
+- Steps 9D–9G: **not started**.
 
 ## Actual starting repository state
 - Repo: `/home/vinay/Windows File/1DI24CS087/FinTrack-AI`
@@ -98,3 +100,65 @@
 
 ### Step 9B status
 - **Step 9B complete (evidence/audit checkpoint).** No new critical/high confirmed API security vulnerability required a code fix. Existing controls and regression coverage verified; no 9C–9G work started.
+
+---
+
+## Step 9C — PostgreSQL database optimization
+
+### Actual starting state
+- Repository: `/home/vinay/Windows File/1DI24CS087/FinTrack-AI`, branch `main`.
+- `HEAD=e7161ce28faee3a4d1f24b4584a13dc9e3b823ed`; `origin/main=fa28a2a6cc3cb25b6913593c551aa510361e74a0`; ahead/behind `1/0`.
+- Worktree was clean. No fetch was performed. The unrelated detached worktree was not modified.
+- `git-auto-sync` was enabled at entry and was paused before development. It remains paused.
+- Persistent `backend/.local-pg` reported no PostgreSQL response. It was not started or accessed.
+
+### Architecture and schema
+- PostgreSQL 18.7, isolated temporary cluster and database; final Alembic revision `0011_receipt_hash_and_extraction`.
+- 35 application tables, 386 columns; 36 primary-key, 67 foreign-key, 31 unique, 93 check and 293 not-null constraints.
+- 119 indexes: 63 composite, 4 partial and 72 unique (counts include the public Alembic version table indexes/constraints where applicable).
+- Declared exact numeric shapes include `NUMERIC(14,2)`; 81 columns use `timestamp with time zone`. Ledger date fields remain date-only.
+- SQLAlchemy metadata comparison (`alembic check`) reported no new upgrade operations. No migration was created.
+- Owner-scoped composite foreign keys, monetary checks, same-currency transfer trigger, explicit delete behavior, idempotency constraints, receipt hash index and active notification/session indexes were inspected.
+
+### Isolated synthetic benchmark
+- Reproducible command: from `backend/`, `DEBUG=false .venv/bin/python scripts/benchmark_database.py`.
+- Seed `20261226`; 12,000 transactions for the primary synthetic owner and 1,200 for an independent owner. The full data contains 13,200 transactions, 8 accounts in INR/USD, 16 categories, 320 transfers, budgets, goals, contributions, recurring payments, tags, receipt metadata and notifications.
+- Four warmups and 25 measured calls per workload. The script performs `EXPLAIN (ANALYZE, BUFFERS)` in the disposable database and removes the temporary cluster on exit.
+- Median and P95 are local database-backed application-function call times, including fetching and Python row shaping; they do not represent HTTP or browser latency.
+
+| Workload | Median ms | P95 ms | SELECTs |
+| --- | ---: | ---: | ---: |
+| Dashboard financial summary | 8.365 | 9.168 | 1 |
+| Monthly income and expense | 3.698 | 3.953 | 2 |
+| Category spending aggregation | 19.474 | 26.943 | 1 |
+| Transaction pagination | 7.267 | 11.061 | 2 |
+| Transaction search and filtering | 20.606 | 24.817 | 2 |
+| Account balance reconciliation | 3.792 | 5.705 | 1 |
+| Budget utilization | 3.192 | 3.603 | 2 |
+| Savings goal progress | 2.601 | 2.986 | 2 |
+| Financial reports | 8.382 | 11.698 | 2 |
+| Forecast data retrieval | 7.421 | 8.135 | 1 |
+| Anomaly detection inputs | 54.135 | 129.535 | 1 |
+| Savings recommendation inputs | 4.176 | 4.851 | 1 |
+| Receipt lookup and deduplication | 1.372 | 1.800 | 1 |
+| AI financial summary retrieval | 14.614 | 16.976 | 4 |
+| Notification retrieval | 1.918 | 2.159 | 1 |
+
+### Findings and decision
+- Dashboard balance query uses correlated transaction and transfer aggregates. Its transaction bitmap heap scan has four loops and 1,572 shared buffer hits; full plan execution was 7.233 ms.
+- Transaction pagination uses `ix_transactions_user_id_transaction_date` backward, then a top-N sort; page plan execution was 1.078 ms with 573 shared buffer hits.
+- Search combines owner and account/date indexes with a bitmap AND; 2,357 candidate rows yielded 24 text matches, with 5.634 ms plan execution and 1,284 shared buffer hits.
+- Receipt and notification sequential scans were efficient at 2 and 200 rows respectively (0.017 ms and 0.087 ms plans). These scans are expected at this fixture size.
+- A grouped balance query rewrite was tested, then reverted because PostgreSQL repeated account-scoped scans and plan execution increased to 14.529 ms with 1,598 shared buffer hits. No index or query change was retained.
+- No N+1 query pattern was measured in the 15 workloads. AI context uses four fixed scoped reads; transaction listing uses two.
+- No after-optimization numbers are claimed because no optimization passed the measured comparison. Full plans and fixture instructions are in [PERFORMANCE_BENCHMARKS.md](PERFORMANCE_BENCHMARKS.md); audit details are in [DATABASE_OPTIMIZATION.md](DATABASE_OPTIMIZATION.md).
+
+### Financial integrity and verification
+- Added a PostgreSQL regression test covering account-level balances, transfer source/destination amounts, voided entries and currency-separated totals using exact `Decimal` values. Existing tests cover owner isolation and concurrent ledger operations.
+- Targeted backend result: `tests/test_finance.py` — **13 passed**.
+- Full backend: `pip check` passed; `ruff check .` passed; `ruff format --check .` passed (189 files); `pytest -q` — **385 passed in 228.01s**.
+- Browser finance regression: `npm run test:e2e -- e2e/finance.spec.js` — **2 passed**. It covered dashboard/account balances, transfers, financial history, owner isolation and responsive workflow views on the existing isolated browser harness.
+- Frontend source was unchanged; frontend lint, Vitest and production build were not needed for this backend-only change.
+
+### Step 9C status
+- **Step 9C is complete as a benchmark and optimization audit with no retained database code or schema optimization.** The existing behavior passed targeted reconciliation tests, metadata comparison and all 15 workload measurements. Steps 9D–9G were not started.
