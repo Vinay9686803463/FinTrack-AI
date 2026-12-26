@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { Editor, Field, MoneyInput, QueryState, Stat } from '../../components/common/FinanceControls'
 import { useEditor, useFinanceMutation, useFinanceQuery, useRequestKey } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 import { formatMoney, todayISO } from '../../utils/money'
 import History from './History'
-import Receipts from './Receipts'
 import { EntryTags } from './Tags'
 import { useAuthStore } from '../../store/authStore'
+
+const Receipts = lazy(() => import('./Receipts'))
 
 const methods = ['CASH', 'UPI', 'CREDIT_CARD', 'DEBIT_CARD', 'NET_BANKING', 'WALLET', 'OTHER']
 
@@ -138,7 +139,9 @@ function Details({ entry, accounts, editing, edit }) {
     <p className="muted">{[entry.payment_method.replace('_', ' '), entry.reference_number, entry.description].filter(Boolean).join(' · ')}</p>
     <p className="muted">Source: {entry.source}</p>
     <EntryTags entry={entry} />
-    <Receipts entry={entry} />
+    <Suspense fallback={<p role="status">Loading receipts…</p>}>
+      <Receipts entry={entry} />
+    </Suspense>
   </section>
 }
 

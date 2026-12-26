@@ -17,7 +17,7 @@ export default function Analytics() {
   const { user } = useAuth()
   const { report, filters, update, setParams } = useAnalytics('overview')
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
-  const categories = useFinanceQuery(['categories', ''], () => finance.categories())
+  const categories = useFinanceQuery(['categories', '', { include_archived: false }], () => finance.categories())
   const data = report.data
   const period = filters.period || (filters.start_date ? 'custom' : 'this_month')
   const custom = period === 'custom'

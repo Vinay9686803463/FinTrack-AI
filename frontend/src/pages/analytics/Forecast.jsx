@@ -12,7 +12,7 @@ export default function Forecast() {
   const [accountId, setAccountId] = useState('')
   const [categoryId, setCategoryId] = useState('')
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
-  const categories = useFinanceQuery(['categories', ''], () => finance.categories({ include_archived: false }))
+  const categories = useFinanceQuery(['categories', '', { include_archived: false }], () => finance.categories({ include_archived: false }))
   const q = useFinanceQuery(['forecast-summary', months, currency, method, accountId, categoryId], () => finance.forecastSummary({ months, currency, method, account_id: accountId || undefined, category_id: categoryId || undefined }))
 
   return <div className="stack">

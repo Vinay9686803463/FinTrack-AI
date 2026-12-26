@@ -158,7 +158,11 @@ export default function Receipts({ entry = null }) {
   const trigger = useRef(null)
   const receipts = useFinanceQuery(['receipts', entry?.id || 'all'], () => standalone ? finance.allReceipts() : finance.receipts(entry.id))
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
-  const categories = useFinanceQuery(['categories', ''], () => finance.categories({ include_archived: false }))
+  // Detail views share the parent transaction's full list. Review filters out archived options.
+  const categories = useFinanceQuery(
+    standalone ? ['categories', '', { include_archived: false }] : ['categories', ''],
+    () => finance.categories({ include_archived: !standalone }),
+  )
   const aiStatus = useFinanceQuery(['ai-status'], finance.aiStatus, { staleTime: 0 })
   const upload = useFinanceMutation(async (file) => {
     const res = standalone ? await finance.uploadReceiptStandalone(file) : await finance.uploadReceipt(entry.id, file)

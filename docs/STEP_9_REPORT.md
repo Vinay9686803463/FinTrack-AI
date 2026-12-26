@@ -192,3 +192,27 @@
 - Browser regressions `e2e/reports.spec.js`, `e2e/savings-insights.spec.js` and `e2e/finance.spec.js`: **7 passed in 1.4m**. No frontend source changed; frontend lint/unit/build were not applicable.
 - Alembic remains at `0011_receipt_hash_and_extraction`; no migration or schema edit was made.
 - **Step 9D is complete as a measured local backend optimization audit.** The initial implementation checkpoint is `aade660944043f202a109ae760991e4d2c9ff064`; corrective implementation and benchmark commit `8c45dae` resolves the two HTTP 500s and records the paced CSV methodology. Both remain local and were not pushed. Step 9E has not started.
+
+## Step 9E — Transaction history and route loading
+
+Based on the archive of b26dcff9ac65c7ddceb718a37738937b52d1af84. Selection updates now pass each memoized row its own checked state and a stable toggle handler. React Query updates still refresh edited records. Receipt controls load inside a local Suspense boundary on transaction detail. Active-only category queries use a distinct cache key from the full list. Receipt review still filters inactive categories and shares the full list on a transaction detail page.
+
+| Measurement | Original | Updated |
+| --- | ---: | ---: |
+| 50-row selection median | 25.06 ms | 9.42 ms |
+| 50-row selection P95 | 81.07 ms | 19.73 ms |
+| Static JavaScript reachable from the Transactions chunk | 566,534 bytes | 553,449 bytes |
+| Same set compressed individually with gzip level 6 | 185,621 bytes | 181,461 bytes |
+
+The timing experiment used Node 24.24.0, Vitest 5.1.2 and jsdom. One row remained selected to keep bulk actions mounted. After ten warm-ups, 100 synchronous checkbox clicks were measured using performance.now, including React updates and test dispatch overhead. This single paired run is not a browser paint or network benchmark. The app made one mocked transaction read and one tag read in both runs. To reproduce, copy the new test into the original frontend for the baseline and use the same command in both trees.
+
+```bash
+cd frontend
+VITE_HISTORY_BENCH=1 npm test -- historyPerformance --reporter=verbose --silent=false --testTimeout=20000
+```
+
+For bundle comparison build both trees using the same lockfile. Starting at dist/assets/Transactions-*.js, recursively follow static JS imports once per file. Exclude dynamic imports and CSS. Shared chunks may already be cached. The detail screen now incurs an on-demand receipt import. The main entry remains about 366 kB before compression.
+
+The existing route splitting, memoized dashboard plots, finance mutation invalidation and owner-specific keys were retained. No chart speedup is claimed. No backend, schema, CSS or theme changes. Browser checks for both themes, responsive table layout, keyboard use and receipt flows remain pending because the supplied environment lacks a working Chromium binary and PostgreSQL server tools.
+
+Verification in the extracted archive passed ESLint, the production build and 91 tests across 17 files with VITE_HISTORY_BENCH=1 and two workers. The benchmark is opt-in. Run the browser suite locally before closing 9E.

@@ -1,11 +1,11 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import { DownloadButton, Select } from '../../components/common/WorkflowControls'
 import { useWorkflow } from '../../hooks/useWorkflow'
 import { TagName } from './Tags'
 import BulkActions from './BulkActions'
 import BulkCategorize from './BulkCategorize'
-import { Field, MoneyInput, Pagination, QueryState, RecordTable } from '../../components/common/FinanceControls'
+import { Field, MoneyInput, Pagination, QueryState, RecordRow, RecordTable } from '../../components/common/FinanceControls'
 import { useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 import { formatMoney } from '../../utils/money'
@@ -73,14 +73,40 @@ function HistoryFilters({ filters, accounts, categories, tags, kind, apply }) {
   </form>
 }
 
+const columns = ['Date', 'Title', 'Type', 'Category', 'Account', 'Amount', 'Status']
+const emptyTags = []
+
+// Each row receives only its own checked state so unrelated selections skip its cells.
+const HistoryRow = memo(function HistoryRow({ t, tags, checked, toggle }) {
+  return <RecordRow columns={columns} cells={[
+    <div className="row">{t.transaction_type !== 'TRANSFER' && <input type="checkbox" aria-label={`Select ${t.title}`}
+      checked={checked} onChange={e => toggle(t.id, e.target.checked)} />}{t.transaction_date}</div>,
+    <div><Link className="text-link" to={`/${t.transaction_type === 'TRANSFER' ? 'transfers' : 'transactions'}/${t.id}`}>{t.title}</Link>
+      <p className="muted">{t.source}</p>
+      {tags.filter(tag => t.tag_ids?.includes(tag.id)).map(tag => <TagName key={tag.id} tag={tag} />)}
+    </div>,
+    <span className={`pill ${t.transaction_type.toLowerCase()}`}>{t.transaction_type}</span>,
+    t.category_name || '—', t.account_name,
+    <span className={`amount-${t.transaction_type.toLowerCase()}`}>
+      {t.transaction_type === 'INCOME' ? '+' : t.transaction_type === 'EXPENSE' ? '-' : ''}{formatMoney(t.amount, t.currency)}
+    </span>, t.is_void ? 'Voided' : 'Active',
+  ]} />
+})
+
 export default function History({ accounts, categories, kind }) {
   const [params, setParams] = useSearchParams()
   const tagQuery = useWorkflow('/tags', { include_archived: true })
-  const tags = tagQuery.data || []
+  const tags = tagQuery.data || emptyTags
   const [selection, setSelection] = useState({ page: '', ids: [] })
   const key = params.toString()
   const ids = selection.page === key ? selection.ids : []
   const select = next => setSelection({ page: key, ids: next })
+  const toggle = useCallback((id, checked) => {
+    setSelection(previous => {
+      const current = previous.page === key ? previous.ids : []
+      return { page: key, ids: checked ? [...current, id] : current.filter(value => value !== id) }
+    })
+  }, [key])
   const filters = {
     search: params.get('search') || '', kind: kind || params.get('kind') || '',
     account_id: params.get('account_id') || '', category_id: params.get('category_id') || '',
@@ -123,20 +149,9 @@ export default function History({ accounts, categories, kind }) {
     {data?.items.length > 0 && Object.entries(groups).map(([month, rows]) =>
       <div key={month}>
         {month && <h3 className="panel-title">{month}</h3>}
-        <RecordTable label={`Transaction history ${month}`} rows={rows}
-          columns={['Date', 'Title', 'Type', 'Category', 'Account', 'Amount', 'Status']} cells={(t) => [
-            <div className="row">{t.transaction_type !== 'TRANSFER' && <input type="checkbox" aria-label={`Select ${t.title}`}
-              checked={ids.includes(t.id)} onChange={e => select(e.target.checked ? [...ids, t.id] : ids.filter(id => id !== t.id))} />}{t.transaction_date}</div>,
-            <div><Link className="text-link" to={`/${t.transaction_type === 'TRANSFER' ? 'transfers' : 'transactions'}/${t.id}`}>{t.title}</Link>
-              <p className="muted">{t.source}</p>
-              {tags.filter(tag => t.tag_ids?.includes(tag.id)).map(tag => <TagName key={tag.id} tag={tag} />)}
-            </div>,
-            <span className={`pill ${t.transaction_type.toLowerCase()}`}>{t.transaction_type}</span>,
-            t.category_name || '—', t.account_name,
-            <span className={`amount-${t.transaction_type.toLowerCase()}`}>
-              {t.transaction_type === 'INCOME' ? '+' : t.transaction_type === 'EXPENSE' ? '-' : ''}{formatMoney(t.amount, t.currency)}
-            </span>, t.is_void ? 'Voided' : 'Active',
-          ]} />
+        <RecordTable label={`Transaction history ${month}`} columns={columns}>
+          {rows.map(t => <HistoryRow key={t.id} t={t} tags={tags} checked={ids.includes(t.id)} toggle={toggle} />)}
+        </RecordTable>
       </div>)}
     {data?.items.length === 0 && <div className="empty">No transactions found. Adjust filters or add your first entry.</div>}
     {data && <Pagination data={data} go={go} />}

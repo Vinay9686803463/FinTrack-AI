@@ -60,16 +60,18 @@ export function Pagination({ data, go }) {
   </div>
 }
 
-export function RecordTable({ label, columns, rows, cells }) {
+export function RecordRow({ columns, cells }) {
+  return <tr>{cells.map((cell, index) => (
+    <td key={columns[index]} data-label={columns[index]}><div>{cell}</div></td>
+  ))}</tr>
+}
+
+export function RecordTable({ label, columns, rows, cells, children }) {
   return <div className="table-wrap">
     <table className="data-table" aria-label={label}>
       <thead><tr>{columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead>
-      <tbody>{rows.map((item) => (
-        <tr key={item.id ?? item.month}>
-          {cells(item).map((cell, index) => (
-            <td key={columns[index]} data-label={columns[index]}><div>{cell}</div></td>
-          ))}
-        </tr>
+      <tbody>{children ?? rows.map((item) => (
+        <RecordRow key={item.id ?? item.month} columns={columns} cells={cells(item)} />
       ))}</tbody>
     </table>
   </div>
