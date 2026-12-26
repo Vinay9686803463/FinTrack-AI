@@ -143,17 +143,17 @@ class AIService:
     def _today(self) -> date:
         return datetime.now(UTC).date()
 
-    def _usage_row(self, db: Session, user_id: UUID) -> AIUsageDaily | None:
+    def _usage_row(self, db: Session, user_id: UUID, day: date) -> AIUsageDaily | None:
         return db.scalar(
             select(AIUsageDaily).where(
-                AIUsageDaily.user_id == user_id, AIUsageDaily.usage_date == self._today()
+                AIUsageDaily.user_id == user_id, AIUsageDaily.usage_date == day
             )
         )
 
     def status(self, db: Session, user_id: UUID) -> AIStatus:
         configured = bool(self.settings.gemini_api_key)
         prefs = _settings(db, user_id)
-        used = self._usage_row(db, user_id)
+        used = self._usage_row(db, user_id, self._today())
         used_today = used.request_count if used else 0
         limit = self.settings.ai_daily_request_limit
         return AIStatus(
@@ -180,6 +180,15 @@ class AIService:
         return self.status(db, user_id)
 
     def reserve_quota(self, db: Session, user_id: UUID) -> date:
+        # Re-read the persisted flags, even if a prior status read populated the
+        # identity map. Serialize admission with revocation, never network I/O.
+        allowed = db.scalar(
+            select(UserSettings.ai_enabled)
+            .where(UserSettings.user_id == user_id, UserSettings.ai_data_consent_at.is_not(None))
+            .with_for_update()
+        )
+        if not allowed:
+            raise AIUnavailable("AI data consent is required.")
         limit = self.settings.ai_daily_request_limit
         usage_date = self._today()
         stmt = (
@@ -221,8 +230,9 @@ class AIService:
         db.commit()
 
     def usage_summary(self, db: Session, user_id: UUID) -> AIUsageSummary:
-        row = self._usage_row(db, user_id)
-        today = self._today().isoformat()
+        day = self._today()
+        row = self._usage_row(db, user_id, day)
+        today = day.isoformat()
         if row is None:
             return AIUsageSummary(
                 usage_date=today, request_count=0, prompt_tokens=0, response_tokens=0
@@ -243,14 +253,17 @@ class AIService:
             raise AIUnavailable("A question is required.")
         if len(prompt) > self.settings.ai_max_input_chars:
             raise AIUnavailable("The request is too large.")
-        if isinstance(self.provider, GeminiProvider):
-            if not self.status(db, user_id).consent_granted:
-                raise AIUnavailable("AI data consent is required.")
-            if not self.settings.gemini_api_key:
-                raise AIUnavailable("AI provider is unavailable.")
+        if isinstance(self.provider, GeminiProvider) and not self.settings.gemini_api_key:
+            raise AIUnavailable("AI provider is unavailable.")
         usage_date = self.reserve_quota(db, user_id)
         db.commit()  # persist quota reservation before external call
-        result = self.provider.generate(prompt=prompt, system=system, schema=None)
+        try:
+            result = self.provider.generate(prompt=prompt, system=system, schema=None)
+        except Exception:
+            # Adapter exceptions can contain request or response bodies.
+            raise AIUnavailable("AI assistant is temporarily unavailable.") from None
+        if not result.text.strip():
+            raise AIUnavailable("AI assistant returned an empty response.")
         self.record_usage(db, user_id, result.usage, usage_date=usage_date)
         logger.info(
             "ai.request",

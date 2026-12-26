@@ -179,23 +179,15 @@ def extract_receipt(
         extracted = provider.extract(
             content_type=receipt.content_type, data=data, filename=receipt.original_filename
         )
-    except (ReceiptExtractionUnavailable, AIUnavailable) as exc:
+    except Exception:
         session.rollback()
         receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
         receipt.processing_status = "FAILED"
-        receipt.extracted_data = {**(receipt.extracted_data or {}), "error": str(exc)}
+        # Never persist storage or provider exception text in the owner's payload.
+        message = "Receipt extraction failed. Please retry or review manually."
+        receipt.extracted_data = {**(receipt.extracted_data or {}), "error": message}
         session.commit()
-        raise
-    except Exception as exc:
-        session.rollback()
-        receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
-        receipt.processing_status = "FAILED"
-        receipt.extracted_data = {
-            **(receipt.extracted_data or {}),
-            "error": "Receipt extraction failed.",
-        }
-        session.commit()
-        raise ReceiptExtractionUnavailable("Receipt extraction failed.") from exc
+        raise ReceiptExtractionUnavailable(message) from None
     receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
     receipt.processing_status = "COMPLETED"
     receipt.merchant_name = extracted.merchant_name

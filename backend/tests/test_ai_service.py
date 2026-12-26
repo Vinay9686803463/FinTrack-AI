@@ -61,6 +61,7 @@ def test_ai_daily_limit_enforced_atomically(db):
         Settings(_env_file=None, app_env="test", ai_daily_request_limit=1),
         provider=MockAIProvider(),
     )
+    svc.set_consent(db, user.id, granted=True)
     svc.generate_text(db=db, user_id=user.id, prompt="ok", system="s", consented=True)
     with pytest.raises(AIUnavailable):
         svc.generate_text(db=db, user_id=user.id, prompt="again", system="s", consented=True)
@@ -84,6 +85,7 @@ def test_ai_usage_tokens_stay_on_quota_reservation_utc_date(db, monkeypatch):
         Settings(_env_file=None, app_env="test"),
         provider=MockAIProvider(text="hello"),
     )
+    svc.set_consent(db, user.id, granted=True)
     dates = iter([date(2026, 12, 31), date(2027, 1, 1)])
     monkeypatch.setattr(svc, "_today", lambda: next(dates))
 
@@ -194,3 +196,38 @@ def test_context_separates_currencies_and_owners(db):
         assert f"{code} total_income=0, total_expense={value}" in text
         assert f"month_expense={value}" in text
     assert "777" not in text and "Private memo" not in text and "52.60" not in text
+
+
+def test_last_quota_slot_admits_one_request(engine):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from sqlalchemy.orm import Session
+
+    service = AIService(
+        Settings(_env_file=None, app_env="test", ai_daily_request_limit=1),
+        provider=MockAIProvider(),
+    )
+    with Session(engine) as setup:
+        uid = mk_user(setup).id
+        service.set_consent(setup, uid, granted=True)
+
+    start = Barrier(2, timeout=15)
+
+    def send():
+        with Session(engine) as session:
+            start.wait()
+            try:
+                service.generate_text(
+                    db=session, user_id=uid, prompt="test", system="test", consented=True
+                )
+            except AIUnavailable as exc:
+                assert "daily limit" in str(exc)
+                return False
+            return True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [pool.submit(send) for _ in range(2)]
+        assert sum(job.result(timeout=30) for job in results) == 1
+    with Session(engine) as check:
+        assert service.usage_summary(check, uid).request_count == 1

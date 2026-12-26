@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { useAuthStore } from '../store/authStore'
 import Assistant from '../pages/assistant/Assistant'
 import { finance } from '../services/financeService'
 
@@ -158,4 +159,37 @@ test('a failed status request can be retried', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Retry status' }))
   expect(await screen.findByText('Consent: Granted')).toBeVisible()
   expect(screen.getByLabelText('Message')).toBeEnabled()
+})
+
+test('revocation updates the composer from the consent response and keeps past messages', async () => {
+  mockApis({ status: consentedStatus })
+  finance.aiConsent.mockResolvedValue(baseStatus)
+  renderAssistant()
+  await screen.findByText('Consent: Granted')
+  await userEvent.click(screen.getByRole('button', { name: 'Revoke consent' }))
+  expect(await screen.findByText(/Consent: Required/)).toBeVisible()
+  expect(screen.getByLabelText('Message')).toBeDisabled()
+  expect(screen.getByText('Total income')).toBeVisible()
+  expect(finance.aiConsent).toHaveBeenCalledWith(false)
+  expect(finance.aiChat).not.toHaveBeenCalled()
+})
+
+test('switching owners discards private drafts and selected conversations', async () => {
+  const previous = useAuthStore.getState().user
+  try {
+    useAuthStore.setState({ user: { id: 'first' } })
+    mockApis({ status: consentedStatus })
+    renderAssistant()
+    await userEvent.click(await screen.findByText('Other chat'))
+    await userEvent.type(screen.getByLabelText('Message'), 'private draft')
+    finance.aiConversations.mockResolvedValue([])
+    finance.aiMessages.mockClear()
+    act(() => useAuthStore.setState({ user: { id: 'second' } }))
+    await screen.findByText('Consent: Granted')
+    expect(screen.getByLabelText('Message')).toHaveValue('')
+    expect(screen.queryByText('Other chat')).toBeNull()
+    expect(finance.aiMessages).not.toHaveBeenCalled()
+  } finally {
+    act(() => useAuthStore.setState({ user: previous }))
+  }
 })

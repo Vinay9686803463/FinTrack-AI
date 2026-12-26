@@ -58,3 +58,11 @@ The user-provided Step 9E checkpoint also reports 91 frontend tests, 44 browser 
 - A revocation cannot recall a request already accepted by the external provider.
 - Provider-side retention and processing terms are not verified by local automated tests.
 - No production-scale performance or penetration test was run.
+
+## Incremental review after 4832980
+
+The follow-up changes keep the existing reservation date and consent response handling. At admission, the service checks persisted consent under a row lock even for injected text providers. The lock ends at reservation commit. An already admitted operation may finish after revocation. Failures can consume a request. The usage summary samples its UTC day once.
+
+Provider exception text is no longer copied into receipt error metadata or chat error details. Existing rows are unchanged. A mock receipt extractor injected outside test mode is rejected. The optional single-transaction AI categorization fallback can send merchant, description and allowed category names. Chat uses a separate aggregate context. On account or session change the assistant clears draft and selection state. The consent mutation cancels stale status reads before updating the active owner's cache.
+
+The earlier verification totals describe the original implementation. On this candidate, frontend lint, 93 tests and build passed. Backend dependency checks, Ruff and 70 tests passed. Missing PostgreSQL tooling caused 329 skips, including the new concurrent last-slot check. Browser checks remain open. Run the included verification script in an isolated copy before accepting these changes. No database migration is required.

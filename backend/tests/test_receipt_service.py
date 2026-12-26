@@ -479,7 +479,7 @@ def test_extract_provider_unavailable_sets_failed_and_can_retry(tmp_path, db, le
         name = "mock"
 
         def extract(self, *, content_type, data, filename):
-            raise ReceiptExtractionUnavailable("temporary")
+            raise ReceiptExtractionUnavailable("sensitive-receipt-marker")
 
     with pytest.raises(ReceiptExtractionUnavailable):
         receipt_service.extract_receipt(
@@ -491,7 +491,11 @@ def test_extract_provider_unavailable_sets_failed_and_can_retry(tmp_path, db, le
         )
     db.refresh(receipt)
     assert receipt.processing_status == "FAILED"
-    assert "temporary" in (receipt.extracted_data or {}).get("error", "")
+    assert (
+        receipt.extracted_data["error"]
+        == "Receipt extraction failed. Please retry or review manually."
+    )
+    assert "sensitive-receipt-marker" not in str(receipt.extracted_data)
 
     receipt_service.extract_receipt(
         db,

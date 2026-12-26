@@ -62,7 +62,7 @@ async def test_ai_chat_conversation_is_owner_scoped(app, engine):
 async def test_ai_chat_provider_failure_returns_503(engine):
     app = h.test_app(engine)
     app.state.ai = AIService(
-        app.state.settings, provider=MockAIProvider(fail=AIUnavailable("down"))
+        app.state.settings, provider=MockAIProvider(fail=AIUnavailable("private-provider-marker"))
     )
     try:
         h.account(engine, email="fail@example.com")
@@ -73,7 +73,8 @@ async def test_ai_chat_provider_failure_returns_503(engine):
             assert chat.status_code == 503
             assert (await c.get("ai/conversations")).json() == []
             assert (await c.get("ai/status")).json()["used_today"] == 1
-            assert chat.json()["error"]["message"] == "down"
+            assert "private-provider-marker" not in chat.text
+            assert chat.json()["error"]["message"] == "AI assistant is temporarily unavailable."
     finally:
         app.state.database.dispose()
 

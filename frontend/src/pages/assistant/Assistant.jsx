@@ -30,8 +30,13 @@ function Bubble({ role, content }) {
 }
 
 export default function Assistant() {
-  const qc = useQueryClient()
   const owner = useAuthStore(state => state.user?.id)
+  const generation = useAuthStore(state => state.generation)
+  return <SessionChat key={`${owner}:${generation}`} owner={owner} generation={generation} />
+}
+
+function SessionChat({ owner, generation }) {
+  const qc = useQueryClient()
   const scope = ['finance', owner]
 
   const [draft, setDraft] = useState('')
@@ -51,10 +56,15 @@ export default function Assistant() {
 
   const consent = useMutation({
     mutationFn: (granted) => finance.aiConsent(granted),
-    onSuccess: (serverStatus) => {
-      qc.setQueryData([...scope, 'ai-status'], serverStatus)
+    onSuccess: async updated => {
+      // A pending status GET must not restore the previous consent after revocation.
+      const queryKey = [...scope, 'ai-status']
+      await qc.cancelQueries({ queryKey })
+      const session = useAuthStore.getState()
+      if (session.generation !== generation || session.user?.id !== owner) return
+      qc.setQueryData(queryKey, updated)
     },
-    onError: (e) => toast.error(e.response?.data?.error?.message || 'Could not update consent.'),
+    onError: () => toast.error('Could not update consent.'),
   })
   const create = useMutation({
     onError: () => toast.error('Could not start a conversation.'),
@@ -155,7 +165,7 @@ export default function Assistant() {
           </div>
           {status.isError && <div role="alert">Could not check AI access. <button className="text-link" onClick={() => status.refetch()}>Retry status</button></div>}
           {status.data && !available && <p role="status" className="text-sm text-muted">AI provider is not configured. Normal financial features still work.</p>}
-          <p className="muted">Consent allows Gemini to receive your question and account summaries by currency. Receipt images and PDFs require a separate confirmation. A failed provider request can count toward your daily limit. Revoking consent keeps existing chats.</p>
+          <p className="muted">Consent allows Gemini to receive your question and account summaries by currency. Optional AI categorization can share merchant names, descriptions and category names. Receipt images and PDFs require a separate confirmation. A failed provider request can count toward your daily limit. Revoking consent keeps existing chats.</p>
           {available && consented && reason && <p role="status">{reason}</p>}
           {status.data && !consented && <p role="status" className="text-sm text-muted">Grant consent to use the AI assistant.</p>}
 
