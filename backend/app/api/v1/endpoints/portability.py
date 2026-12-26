@@ -105,6 +105,22 @@ def csv_export(
     return download(kind + ".csv", exports.export(db, user.id, kind, filters))
 
 
+@downloads.get("/exports-xlsx/{kind}", response_class=Response)
+def xlsx_export(
+    user: Verified,
+    db: DB,
+    kind: Literal["transactions", "income", "expenses", "bills", "subscriptions", "occurrences"],
+    filters: Annotated[schema.Export, Query()],
+):
+    headers, rows = exports.export_rows(db, user.id, kind, filters)
+    data = exports.xlsx_bytes(headers, rows, sheet_name=kind[:31])
+    return Response(
+        data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="fintrack-{kind}.xlsx"'},
+    )
+
+
 @downloads.get(
     "/reports/pdf",
     response_class=Response,

@@ -24,8 +24,9 @@ export async function download(path, filters, signal) {
     const response = await api.get(`${path}?${queryString(filters)}`, {
       signal, private: true, responseType: 'blob', timeout: 60000,
     })
-    const filename = /filename="(fintrack-[a-z-]+\.(?:csv|pdf))"/.exec(response.headers['content-disposition'])?.[1]
-    return { blob: response.data, filename: filename || (path === '/reports/pdf' ? 'fintrack-report.pdf' : 'fintrack-export.csv') }
+    const filename = /filename="(fintrack-[a-z-]+\.(?:csv|pdf|xlsx))"/.exec(response.headers['content-disposition'])?.[1]
+    const fallback = path.includes('xlsx') ? 'fintrack-export.xlsx' : path === '/reports/pdf' ? 'fintrack-report.pdf' : 'fintrack-export.csv'
+    return { blob: response.data, filename: filename || fallback }
   } catch (error) {
     if (error.response?.data instanceof Blob) {
       error.response.data = await error.response.data.text().then(JSON.parse).catch(() => null)

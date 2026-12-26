@@ -62,8 +62,12 @@ export default function Reports({ csv = false }) {
       {csv ? <p className="muted">Dates apply to transaction, due, renewal or occurrence dates. For tag, source and amount filters, export from <Link className="text-link" to="/transactions">transaction history</Link>.</p> :
         <p className="muted">PDFs cover one currency. Dates default to this month through today. Up to 1,000 transaction lines and 1,096 days per report.</p>}
       {invalid && <p role="alert">Choose a valid period{!csv && ' through today'}.</p>}
-      <div><DownloadButton path={csv ? `/exports/${report}` : '/reports/pdf'} disabled={!!invalid || !accounts.data || !categories.data}
-        filters={filters}>Download {csv ? 'CSV' : 'PDF'}</DownloadButton></div>
+      <div className="row">
+        <DownloadButton path={csv ? `/exports/${report}` : '/reports/pdf'} disabled={!!invalid || !accounts.data || !categories.data}
+          filters={filters}>Download {csv ? 'CSV' : 'PDF'}</DownloadButton>
+        {csv && <DownloadButton path={`/exports-xlsx/${report}`} disabled={!!invalid || !accounts.data || !categories.data}
+          filters={filters}>Download XLSX</DownloadButton>}
+      </div>
     </section>
   </div>
 }

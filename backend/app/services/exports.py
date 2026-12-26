@@ -43,6 +43,25 @@ def csv_bytes(headers, rows):
     return buffer.getvalue().encode("utf-8-sig")
 
 
+def xlsx_bytes(headers, rows, *, sheet_name="Report"):
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = (sheet_name or "Report")[:31]
+    ws.append([safe_cell(h) for h in headers])
+    for row in rows:
+        ws.append([safe_cell(value) for value in row])
+    for column in ws.columns:
+        width = min(max(len(str(cell.value or "")) for cell in list(column)[:200]), 40)
+        ws.column_dimensions[column[0].column_letter].width = max(width + 2, 10)
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def ledger(db, uid, filters, limit=LIMIT):
     data = finance.list_transactions(db, uid, **filters, page_size=limit)
     if data["total"] > limit:
@@ -131,7 +150,7 @@ def obligations(db, uid, kind, filters):
     return rows
 
 
-def export(db, uid, kind, filters):
+def export_rows(db, uid, kind, filters):
     if filters.date_from and filters.date_to and filters.date_from > filters.date_to:
         raise repo.FinanceError("Check the date range.")
     if kind not in ("transactions", "income", "expenses"):
@@ -150,10 +169,14 @@ def export(db, uid, kind, filters):
         ):
             raise repo.FinanceError("Choose transaction export for ledger filters.")
         final = "billing_cycle" if kind == "subscriptions" else "payment_id"
-        return csv_bytes(
-            ("date", "name", "amount", "currency", "status", final),
-            obligations(db, uid, kind, filters),
-        )
+        return (
+            "date",
+            "name",
+            "amount",
+            "currency",
+            "status",
+            final,
+        ), obligations(db, uid, kind, filters)
     options = filters.model_dump()
     if kind != "transactions":
         options["kind"] = "INCOME" if kind == "income" else "EXPENSE"
@@ -171,24 +194,27 @@ def export(db, uid, kind, filters):
         .order_by(TransactionTag.name)
     ):
         tags[key].append(tag)
-    return csv_bytes(
-        (*HEADERS, "title", "destination", "source", "status"),
+    rows = (
         (
-            (
-                i.transaction_date,
-                i.transaction_type,
-                i.amount,
-                i.currency,
-                i.description or i.title,
-                i.account_name,
-                i.category_name,
-                i.reference_number,
-                "|".join(tags[i.id]),
-                i.title,
-                i.destination_account_name,
-                i.source,
-                "VOID" if i.is_void else "ACTIVE",
-            )
-            for i in items
-        ),
+            i.transaction_date,
+            i.transaction_type,
+            i.amount,
+            i.currency,
+            i.description or i.title,
+            i.account_name,
+            i.category_name,
+            i.reference_number,
+            "|".join(tags[i.id]),
+            i.title,
+            i.destination_account_name,
+            i.source,
+            "VOID" if i.is_void else "ACTIVE",
+        )
+        for i in items
     )
+    return (*HEADERS, "title", "destination", "source", "status"), rows
+
+
+def export(db, uid, kind, filters):
+    headers, rows = export_rows(db, uid, kind, filters)
+    return csv_bytes(headers, rows)
