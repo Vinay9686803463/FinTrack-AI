@@ -105,3 +105,25 @@ notification or transaction in these workloads; no N+1 pattern was measured.
 The current benchmark does not measure full API response time or browser
 navigation time. It is a local PostgreSQL and application-function baseline,
 not a production capacity estimate.
+
+## Step 9D authenticated HTTP benchmark
+
+The backend API benchmark uses a separate, reproducible synthetic PostgreSQL
+fixture and a temporary Uvicorn server over loopback TCP. It measures complete
+HTTP client wall time, SQLAlchemy cursor round-trip time, statement count,
+payload size, errors and throughput at concurrency 1, 5 and 10. It is not a
+browser measurement or a production capacity claim. See
+[BACKEND_OPTIMIZATION.md](BACKEND_OPTIMIZATION.md) for the environment, route
+table, request lifecycle audit, caveats and before/after values.
+
+| Workload | Baseline median / P95 HTTP ms | Baseline SQL statements | After median / P95 (1 / 5 / 10 concurrency) | After SQL statements |
+| --- | ---: | ---: | --- | ---: |
+| Finance summary | 91.926 / 111.945 at concurrency 1 | 7 | 92.142 / 110.525; 105.694 / 139.112; 143.691 / 187.655 | 6 |
+| Transaction search/filter | 80.562 / 96.959 at concurrency 1 | 5 | 79.818 / 95.598; 94.282 / 127.607; 150.980 / 240.060 | 5 |
+
+Summary consolidation retained one fewer SQL round trip and improved measured
+P95 at all three concurrency levels. Search was unchanged. Report preview and
+savings recommendations failed with a `KeyError` in this synthetic baseline;
+CSV's 50-sample scenario exceeded its existing request limiter. Those errors
+are documented in the Step 9D report and are not represented as performance
+gains.

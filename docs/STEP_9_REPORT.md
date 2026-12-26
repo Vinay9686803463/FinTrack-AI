@@ -162,3 +162,31 @@
 
 ### Step 9C status
 - **Step 9C is complete as a benchmark and optimization audit with no retained database code or schema optimization.** The existing behavior passed targeted reconciliation tests, metadata comparison and all 15 workload measurements. Steps 9D–9G were not started.
+
+---
+
+## Step 9D — backend performance optimization
+
+### Actual starting state and environment
+- Started at `9a31f043d145dd6ca8b7684809312a025126cae1`, branch `main`, two commits ahead of `origin/main=fa28a2a6cc3cb25b6913593c551aa510361e74a0`; working tree was clean. Auto-sync was paused and remains paused.
+- Persistent `backend/.local-pg` had no `postmaster.pid`; the development PostgreSQL cluster was not running and was not started.
+- New reproducible HTTP benchmark: [backend/scripts/benchmark_api.py](../backend/scripts/benchmark_api.py). It migrates/populates an isolated temporary socket-only PostgreSQL 18.7 fixture (12,000 primary-owner and 1,200 second-owner transactions), runs Uvicorn on a dynamic loopback port and cleans only its own resources. Gemini is mocked; Google, SMTP and Redis are not called.
+- The host was Python 3.12.16, Linux kernel 7.0.0-48, 12 logical CPUs, Intel i5-1334U. Requests use actual loopback TCP; SQLAlchemy cursor wall time is reported separately and includes round trips, not only PostgreSQL executor time.
+
+### Audit and performance decision
+- Authenticated routes retain token and active refresh-session verification. The request-scoped session lifecycle, security middleware, owner-scoped queries, Pydantic output contracts and rate limits remain in place.
+- The 100-sample sequential transaction search/filter baseline was 80.562 ms median / 96.959 ms P95, five SQL statements and 13,697 response bytes. This is higher than Step 9C's 20.606 / 24.817 ms because this measurement includes authentication, middleware, loopback HTTP and response serialization; the workloads are not directly comparable. No search/pagination change was justified.
+- `/finance/summary` used seven statements; inspection showed separate income and expense aggregates with identical scope. A single conditional PostgreSQL numeric aggregate now computes both values. It is exact-decimal, owner- and currency-scoped, excludes void transactions and leaves transfer, balance, count and account semantics unchanged.
+- Identical 100-sample before/after workloads at concurrency 1, 5 and 10 reduced summary queries 7→6. Summary median/P95 HTTP ms: concurrency 1, 91.926/111.945→92.142/110.525; concurrency 5, 106.731/151.012→105.694/139.112; concurrency 10, 153.270/224.048→143.691/187.655. At concurrency 10, throughput was 63.53→66.25 requests/s. Search stayed at five statements and its timing remained within run-to-run variation.
+- No cache, index, pool, pagination, API contract or external-provider changes were justified. Shared caching remains inappropriate without broad invalidation because financial data must not be stale or cross-owner.
+- Full endpoint baseline table, all response sizes, errors, SQL counts, concurrency results, methodology, audit and limitations are in [BACKEND_OPTIMIZATION.md](BACKEND_OPTIMIZATION.md). Rejected DB-plan work from 9C remains unchanged in [DATABASE_OPTIMIZATION.md](DATABASE_OPTIMIZATION.md).
+
+### Baseline failures and limitations
+- Report preview and savings recommendations returned HTTP 500 (`KeyError`) with the synthetic fixture. These errors were retained in the benchmark report and are not claimed as improved. CSV at 50 samples hit the route's existing 40-per-minute limiter for 20% of requests; XLSX had no errors. Production/provider, browser-navigation and production-scale performance were not measured.
+- Outstanding security and infrastructure items remain visible: global request-body-size limit verification, full dependency CVE scanning, live Google/SMTP/Upstash/Gemini checks, production infrastructure security, persistent development DB verification and production-scale performance.
+
+### Verification and status
+- `pip check` passed; `ruff check .` passed; `ruff format --check .` passed (190 files). Targeted finance/workflow regression: **44 passed**. Full backend suite: **385 passed in 166.64s**.
+- Browser finance regression: `DEBUG=false npm run test:e2e -- e2e/finance.spec.js` — **2 passed in 43.6s**. No frontend source changed; full frontend lint/build was not applicable.
+- Alembic remains at `0011_receipt_hash_and_extraction`; no migration or schema edit was made.
+- **Step 9D is complete as a measured local backend optimization audit.** Step 9E has not started. Local checkpoint SHA and final Git state are recorded in the completion note after commit.

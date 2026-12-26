@@ -9,7 +9,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -787,8 +787,37 @@ def settings_payload(settings) -> dict:
 
 
 def summary(session: Session, user_id: UUID, currency: str) -> dict:
-    income = calc.total_income(session, user_id, currency=currency)
-    expenses = calc.total_expenses(session, user_id, currency=currency)
+    flows = session.execute(
+        select(
+            func.coalesce(
+                func.sum(
+                    case(
+                        (Transaction.transaction_type == "INCOME", Transaction.amount),
+                        else_=calc.ZERO,
+                    )
+                ),
+                calc.ZERO,
+            ),
+            func.coalesce(
+                func.sum(
+                    case(
+                        (Transaction.transaction_type == "EXPENSE", Transaction.amount),
+                        else_=calc.ZERO,
+                    )
+                ),
+                calc.ZERO,
+            ),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .where(
+            Transaction.user_id == user_id,
+            Account.user_id == user_id,
+            Account.currency == currency,
+            Transaction.transaction_type.in_(("INCOME", "EXPENSE")),
+            Transaction.is_void.is_(False),
+        )
+    ).one()
+    income, expenses = flows
     assets, liabilities = calc.assets_and_liabilities(session, user_id, currency=currency)
     accounts = session.scalars(owned(Account, user_id).where(Account.currency == currency)).all()
     return {
