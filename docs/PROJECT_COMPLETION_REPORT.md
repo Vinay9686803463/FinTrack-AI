@@ -436,3 +436,22 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 
 ### Auto-sync
 - Remains paused. No intermediate commits/pushes/CI run.
+
+## 2026-12-26 checkpoint (this run, auto-sync paused, no push)
+
+### Completed (verified)
+- 8H frontend: `frontend/src/pages/reports/Reports.jsx` now has report-type selection, date/account/category/currency filters, preview summary cards, Recharts bar+line charts, transaction table, PDF/CSV/XLSX download buttons, loading/error/empty/refresh states (fixed react-query signal bug).
+- 8H backend validation: `backend/tests/test_reports_exports.py` expanded to 19 tests (16 report-type PDF parametrized + CSV/XLSX/PDF/preview consistency + formula-injection + unauthorized/empty + owner isolation). **19 passed**.
+- 8H frontend unit: `frontend/src/test/reports.test.jsx` **2 passed**.
+- 8H browser: `frontend/e2e/reports.spec.js` **1 passed** (preview + PDF/CSV/XLSX downloads) via disposable harness.
+- 8I backend: existing notifications endpoints confirmed (list/read/read-all/dismiss/preferences/generate). Admin overview endpoint kept secure/aggregate; added DB health field (no private data). `tests/test_admin_api.py` **1 passed**.
+- 8I frontend: existing Notifications page/bell already present (unread badge, filters, mark read/all, dismiss, preferences, generate). Added `frontend/src/pages/admin/Admin.jsx` + protected `/admin` route (aggregate stats/system status only).
+- Lint/format/build: touched backend ruff pass; frontend lint pass; frontend build pass.
+
+### Still unfinished (exact)
+- 8H: report-specific charts/tables per every report type (budgets/goals/forecast/anomalies/savings/commitments need dedicated visual sections), full filter/download matrix assertions for every format/type, filename/content-type assertions for all exports, viewport/theme browser matrix, `docs/REPORTS_AND_EXPORTS.md` needs final expansion.
+- 8I: notification dedupe/scheduler/timezone/concurrent/mocked-email verification tests; admin dashboard needs announcements/config/audit/role-confirmation workflows (no schema migration without approval) + full frontend/browser tests; docs `docs/NOTIFICATIONS.md`, `docs/ADMINISTRATION.md`.
+- 8J: full AI+finance dashboard integration, consent/quota/fallback UX, safe markdown/prompt-injection verification, explicit confirmation flows, app-wide responsive/a11y/theme polish, integration tests/docs.
+- Step 9: full security/financial-integrity/concurrency/perf audit with measured 1k/10k benchmarks and docs.
+- Step 10: full deployment prep configs/docs, no live deploy.
+- Final: full regression (pip check, ruff, full pytest, disposable migrations, frontend lint/test/build, dedicated+full Playwright), README/docs finalization, git diff --check, meaningful commits, safe push, exact-SHA CI verification, resume auto-sync only after green.
