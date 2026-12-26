@@ -163,7 +163,6 @@ def test_default_global_category_is_included_in_detection(db, ledger):
     assert spike.id in {item.entity_id for item in found}
 
 
-
 @pytest.mark.parametrize(
     "detector",
     [
