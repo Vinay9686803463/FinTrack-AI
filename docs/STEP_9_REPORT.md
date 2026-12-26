@@ -191,4 +191,4 @@
 - `pip check` passed; `ruff check .` passed; `ruff format --check .` passed (190 files). Targeted report/export and savings-insights regression: **56 passed**. Full backend suite: **389 passed in 145.79s**.
 - Browser regressions `e2e/reports.spec.js`, `e2e/savings-insights.spec.js` and `e2e/finance.spec.js`: **7 passed in 1.4m**. No frontend source changed; frontend lint/unit/build were not applicable.
 - Alembic remains at `0011_receipt_hash_and_extraction`; no migration or schema edit was made.
-- **Step 9D is complete as a measured local backend optimization audit.** The initial implementation checkpoint is `aade660944043f202a109ae760991e4d2c9ff064`; this corrective follow-up is committed separately after verification. Both remain local and were not pushed. Step 9E has not started.
+- **Step 9D is complete as a measured local backend optimization audit.** The initial implementation checkpoint is `aade660944043f202a109ae760991e4d2c9ff064`; corrective implementation and benchmark commit `8c45dae` resolves the two HTTP 500s and records the paced CSV methodology. Both remain local and were not pushed. Step 9E has not started.
