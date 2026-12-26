@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, Transaction
+from app.models import Account, Category, Transaction, User
 from tests import auth_helpers as h
 
 pytestmark = pytest.mark.anyio
@@ -25,9 +25,9 @@ def app(engine):
     app.state.database.dispose()
 
 
-def _seed(engine):
+def _seed(engine, *, email=h.EMAIL, title="=SUM(A1:A2)", amount=Decimal("123.45")):
     with Session(engine) as db, db.begin():
-        user = h.get_user(db)
+        user = db.query(User).filter(User.email == email).first() or h.get_user(db)
         account = Account(
             user_id=user.id,
             name="Bank",
@@ -52,14 +52,78 @@ def _seed(engine):
                 account_id=account.id,
                 category_id=cat.id,
                 transaction_type="EXPENSE",
-                title="=SUM(A1:A2)",
-                amount=Decimal("123.45"),
+                title=title,
+                amount=amount,
                 transaction_date=date(2026, 1, 10),
             )
         )
+        return user.id
 
 
-async def test_csv_xlsx_pdf_exports_and_preview(app, engine):
+REPORTS = [
+    "monthly",
+    "annual",
+    "custom",
+    "statement",
+    "income",
+    "expenses",
+    "categories",
+    "accounts",
+    "transactions",
+    "cashflow",
+    "budgets",
+    "goals",
+    "forecast",
+    "anomalies",
+    "savings",
+    "commitments",
+]
+
+
+@pytest.mark.parametrize("report", REPORTS)
+async def test_pdf_report_types_return_valid_pdf(app, engine, report):
+    h.account(engine)
+    _seed(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        params = f"report={report}&currency=INR"
+        if report in {
+            "monthly",
+            "annual",
+            "custom",
+            "statement",
+            "income",
+            "expenses",
+            "categories",
+            "accounts",
+            "transactions",
+            "cashflow",
+            "budgets",
+            "goals",
+            "forecast",
+            "anomalies",
+            "savings",
+            "commitments",
+        }:
+            params += "&start_date=2026-01-01&end_date=2026-01-31"
+        r = await c.get(f"reports/pdf?{params}")
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("application/pdf")
+        text = "\n".join(
+            (page.extract_text() or "") for page in PdfReader(BytesIO(r.content)).pages
+        )
+        assert "FinTrack AI" in text
+        assert "123.45" in text or report in {
+            "budgets",
+            "goals",
+            "forecast",
+            "anomalies",
+            "savings",
+            "commitments",
+        }
+
+
+async def test_csv_xlsx_pdf_exports_and_preview_consistency(app, engine):
     h.account(engine)
     _seed(engine)
     async with h.client(app) as c:
@@ -67,7 +131,8 @@ async def test_csv_xlsx_pdf_exports_and_preview(app, engine):
 
         csv = await c.get("exports/transactions")
         assert csv.status_code == 200
-        assert csv.headers["content-type"].startswith("text/csv")
+        assert "text/csv" in csv.headers["content-type"]
+        assert "attachment;" in csv.headers.get("content-disposition", "")
         body = csv.text
         assert "title" in body.splitlines()[0]
         assert "'=SUM(A1:A2)" in body
@@ -75,6 +140,8 @@ async def test_csv_xlsx_pdf_exports_and_preview(app, engine):
 
         xlsx = await c.get("exports-xlsx/transactions")
         assert xlsx.status_code == 200
+        assert "spreadsheetml.sheet" in xlsx.headers["content-type"]
+        assert "fintrack-transactions.xlsx" in xlsx.headers.get("content-disposition", "")
         wb = load_workbook(BytesIO(xlsx.content))
         ws = wb.active
         headers = [cell.value for cell in next(ws.iter_rows(min_row=1, max_row=1))]
@@ -82,17 +149,6 @@ async def test_csv_xlsx_pdf_exports_and_preview(app, engine):
         values = [cell.value for row in ws.iter_rows(min_row=2) for cell in row]
         assert "'=SUM(A1:A2)" in values
         assert "123.45" in values
-
-        pdf = await c.get(
-            "reports/pdf?report=monthly&start_date=2026-01-01&end_date=2026-01-31&currency=INR"
-        )
-        assert pdf.status_code == 200
-        assert pdf.headers["content-type"].startswith("application/pdf")
-        text = "\n".join(
-            (page.extract_text() or "") for page in PdfReader(BytesIO(pdf.content)).pages
-        )
-        assert "FinTrack AI" in text
-        assert "123.45" in text
 
         preview = await c.get(
             "reports/preview?report=monthly&start_date=2026-01-01&end_date=2026-01-31&currency=INR"
@@ -102,3 +158,20 @@ async def test_csv_xlsx_pdf_exports_and_preview(app, engine):
         assert data["currency"] == "INR"
         assert data["totals"]["expenses"] == "123.45"
         assert any(t["title"] == "=SUM(A1:A2)" for t in data["transactions"])
+
+
+async def test_report_preview_unauthorized_and_empty_state(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        denied = await c.get("reports/preview?report=monthly&currency=INR")
+        assert denied.status_code in {401, 403}
+
+        await h.login(c)
+        ok = await c.get(
+            "reports/preview?report=monthly&start_date=2026-01-01&end_date=2026-01-31&currency=INR"
+        )
+        assert ok.status_code == 200
+        data = ok.json()
+        assert (
+            data["totals"]["transactions"] in {"0", "0.00", 0, None} or data["transactions"] == []
+        )

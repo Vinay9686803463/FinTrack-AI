@@ -419,3 +419,20 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 4. Then Step 9 security+integrity+perf audits with measured benchmarks/docs.
 5. Then Step 10 deployment prep docs/configs.
 6. Final full regression (pip check, ruff, full pytest, migration disposable upgrade/downgrade, frontend lint/test/build, dedicated+full Playwright), docs, git diff --check, meaningful commits, safe push, exact-SHA CI verification, resume auto-sync only after green.
+
+## 2026-12-26 execution-limit checkpoint (8H/8I not fully complete)
+
+### Completed now (local, uncommitted, verified)
+- 8H: report preview endpoint + UI panel already present; expanded programmatic validation matrix in `backend/tests/test_reports_exports.py` (parameterized PDF for 16 report types + CSV/XLSX/PDF/preview consistency + formula-injection + unauthorized/empty state) — **18 passed**.
+- Touched files lint/format clean.
+
+### Still unfinished (exact)
+- 8H: report-specific rich previews/charts/summary cards per type, full filter UX for all report types, dedicated `frontend/src/test/reports.test.jsx` and `frontend/e2e/reports.spec.js` with actual download validation, broader owner-isolation/filename/content-type assertions for every format, `docs/REPORTS_AND_EXPORTS.md`.
+- 8I: complete notification center UI (bell unread badge/dropdown/history/read-all/preferences/filter/pagination/related navigation) + alert/reminder coverage and dedupe/scheduler verification; complete admin dashboard UI (stats/trends/health/AI usage/scheduler/provider/announcements/config/audit/confirmations) with server-side role auth preserved; backend/frontend/browser tests; docs `docs/NOTIFICATIONS.md`, `docs/ADMINISTRATION.md`.
+- 8J: full AI+finance integration, dashboard cards, consent/quota/fallback UX, safe markdown/prompt-injection verification, app-wide responsive/a11y/theme polish, integration tests/docs.
+- Step 9: security/financial integrity/concurrency/perf audits with measured before/after benchmarks and docs.
+- Step 10: deployment prep configs/docs (Vercel/Neon/storage/OAuth/SMTP/Gemini/Upstash/scheduler/monitoring/backup/rollback) no live deploy.
+- Final: full regression (pip check, ruff, full pytest, migration disposable upgrade/downgrade, frontend lint/test/build, dedicated+full Playwright), README/docs finalization, git diff --check, meaningful commits, safe push, exact-SHA CI verification, resume auto-sync only after green.
+
+### Auto-sync
+- Remains paused. No intermediate commits/pushes/CI run.
