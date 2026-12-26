@@ -32,7 +32,7 @@ export default function Anomalies() {
   const [severity, setSeverity] = useState('')
   const [status, setStatus] = useState('')
   const anomalies = useFinanceQuery(['anomalies', currency], ({ signal }) => finance.anomalies(currency, signal))
-  const history = useFinanceQuery(['anomaly-history'], ({ signal }) => finance.anomalyHistory(signal))
+  const history = useFinanceQuery(['anomalies', 'history'], ({ signal }) => finance.anomalyHistory(signal))
   const generate = useScopedFinanceMutation(['anomalies'], () => finance.generateAnomalies(currency), 'Signals refreshed.')
   const ack = useScopedFinanceMutation(['anomalies'], (id) => finance.acknowledgeAnomaly(id), 'Anomaly acknowledged.')
   const dismiss = useScopedFinanceMutation(['anomalies'], (id) => finance.dismissAnomaly(id), 'Anomaly dismissed.')
