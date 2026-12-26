@@ -93,7 +93,9 @@ test('Sign Out fits desktop, tablet and mobile with keyboard and Axe checks', as
     expect(box.x).toBeGreaterThan(bell.x)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     const overflow = await page.evaluate(() => [...document.querySelectorAll('.workspace-header *')]
-      .filter((node) => node.clientWidth && (node.getBoundingClientRect().right > innerWidth + 1 ||
+      // The signed-in email is intentionally ellipsized; its scrollWidth is the
+      // unrendered tail of the address, not a layout overflow.
+      .filter((node) => !node.classList.contains('workspace-user-name') && node.clientWidth && (node.getBoundingClientRect().right > innerWidth + 1 ||
         node.scrollWidth > node.clientWidth + 1))
       .map((node) => node.tagName + '.' + node.className))
     expect(overflow, `${width}`).toEqual([])
