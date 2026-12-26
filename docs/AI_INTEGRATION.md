@@ -10,6 +10,8 @@ Chat sends the typed question plus account, budget and goal counts and separate 
 
 The assistant cannot infer category-level amounts from these totals. Use the reports page to verify amounts. Chat cannot move money. Provider requests use the configured timeout in milliseconds after conversion from seconds.
 
+The request quota is reserved atomically per user and UTC date before provider work; provider failures remain charged. Token totals are attributed to the reservation date even if a call crosses midnight. A provider request already in flight cannot be recalled after consent revocation.
+
 ## Receipts
 
 Outside tests, use Review for manual entry. Choosing extraction requires consent, available quota, configuration and a per-file confirmation in the UI. Confirming sends the file to Gemini and may incur provider charges. Review extracted values before creating a transaction. The API rejects implicit sample extraction outside test mode. Legacy clients must explicitly request use_ai=true to request external extraction.
@@ -24,3 +26,5 @@ python -m tests.browser e2e/ai-integration.spec.js e2e/assistant.spec.js e2e/rec
 ```
 
 From frontend run npm run lint, npm test -- --maxWorkers=2 and npm run build. Test responses are synthetic. No live provider, production storage or deployment is verified by these checks.
+
+For the Step 9F threat review, confirmed boundaries, severity summary and residual limitations, see [AI Security and Privacy](AI_SECURITY_AND_PRIVACY.md).

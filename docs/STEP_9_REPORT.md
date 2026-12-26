@@ -216,3 +216,31 @@ For bundle comparison build both trees using the same lockfile. Starting at dist
 The existing route splitting, memoized dashboard plots, finance mutation invalidation and owner-specific keys were retained. No chart speedup is claimed. No backend, schema, CSS or theme changes. Browser checks for both themes, responsive table layout, keyboard use and receipt flows remain pending because the supplied environment lacks a working Chromium binary and PostgreSQL server tools.
 
 Verification in the extracted archive passed ESLint, the production build and 91 tests across 17 files with VITE_HISTORY_BENCH=1 and two workers. The benchmark is opt-in. Run the browser suite locally before closing 9E.
+
+## Step 9E user-verified checkpoint
+
+The subsequent user-provided verification reports **91 frontend tests**, **44 browser tests**, and GitHub Actions run **51982108558** passed in **11m22s**. This is checkpoint evidence supplied with the Step 9F brief, not a CI invocation performed in this continuation.
+
+## Step 9F — AI security and privacy
+
+### Actual starting repository state
+
+- Repository: `/home/vinay/Windows File/1DI24CS087/FinTrack-AI`, branch `main`.
+- `HEAD=origin/main=ea070a9c3136212d10f710d9dc3a0a0ca108189b`; ahead/behind `0/0`; worktree clean.
+- The registered FinTrack AI auto-sync entry was `[paused]`. The unrelated detached Kilo worktree was left untouched.
+- No database migration or schema edit was needed.
+
+### Review and changes
+
+- Traced verified-user requests through AI status/consent, assistant prompt/context, Gemini provider, conversation storage and response rendering, plus receipt upload/storage/extraction/review/confirmation.
+- Confirmed only owner-scoped separate-currency aggregates/counts and the current chat question are sent for chat; no transaction text/merchant details, IDs, email, credentials or previous messages are included.
+- Fixed token usage attribution across UTC midnight by recording against the exact UTC date used for atomic quota reservation.
+- Updated assistant consent handling to immediately cache the successful server status for the owner-scoped status key shared by dashboard, assistant and receipts.
+- Added UTC rollover, account consent isolation, and immediate consent UI response regressions. Existing coverage exercises quota concurrency/limit, revocation, owner-scoped chat, receipt confirmation idempotency and safe Markdown.
+- Full threat review, severity table, existing controls and residual limitations: [AI_SECURITY_AND_PRIVACY.md](AI_SECURITY_AND_PRIVACY.md).
+
+### Verification
+
+- Targeted backend command: `DEBUG=false .venv/bin/python -m pytest -q tests/test_ai_service.py tests/test_ai_api.py tests/test_ai_chat.py tests/test_receipt_extraction.py tests/test_receipt_service.py tests/test_receipts_api.py tests/test_receipt_concurrency.py` → **54 passed in 52.71s**. The first sandboxed attempt could not start the private PostgreSQL fixture; the successful rerun used the isolated disposable fixture. No persistent DB was accessed.
+- Targeted Ruff check and format check on the modified Python files passed.
+- Frontend and full-suite outcomes are pending and will be appended after execution.

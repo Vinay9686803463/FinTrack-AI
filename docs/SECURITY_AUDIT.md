@@ -61,3 +61,9 @@
 
 ### 9B result
 - No new critical/high confirmed API vuln fixed. Full backend pytest on `fa28a2a`: **384 passed** (plus targeted 93 passed).
+
+## Step 9F — AI security and privacy
+
+See [AI_SECURITY_AND_PRIVACY.md](AI_SECURITY_AND_PRIVACY.md) for the data-flow review, findings, evidence and limitations. No critical or high issue was confirmed. Two low-severity issues were corrected: UTC-day token accounting now follows the quota reservation date, and consent UI caches immediately apply the server's successful status response. Existing server-side consent, owner scoping, receipt confirmation, prompt minimization, bounded quota reservation, sanitized logging and safe Markdown controls were retained. Targeted AI/receipt backend regressions: **54 passed**. Full-suite results are added after completion.
+
+The Step 9E user-verified checkpoint is recorded as 91 frontend tests and 44 browser tests; GitHub Actions run **51982108558** passed in 11m22s. These are checkpoint results, not results from a new CI run in Step 9F.

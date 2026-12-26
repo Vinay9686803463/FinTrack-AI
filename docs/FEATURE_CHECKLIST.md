@@ -128,3 +128,9 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 42. Automated testing — backend, unit and browser regression suites in CI
 - [x] 43. GitHub Actions — [CI workflow](../.github/workflows/ci.yml) for `main` and pull requests
 - [ ] 44. Vercel deployment — Step 15
+
+### Step 9 security and PostgreSQL audit — current checkpoint
+
+- [x] 9E. Transaction history and route loading optimization; user-verified checkpoint: 91 frontend tests, 44 browser tests, and GitHub Actions run 51982108558 passed (11m22s).
+- [x] 9F. AI consent, provider data minimization, account isolation, receipt processing, quota and response-safety review — [AI security and privacy](AI_SECURITY_AND_PRIVACY.md).
+- [ ] 9G. Frontend optimization audit (not started).

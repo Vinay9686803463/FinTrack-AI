@@ -471,3 +471,7 @@ Local evidence includes 54 backend tests in the initial admin/auth/workflow pass
 [AI integration](AI_INTEGRATION.md) connects the dashboard, assistant and receipt workflow. Chat totals are grouped by currency and user. Unsuccessful sends no longer leave empty conversations. Automatic sample receipt extraction is restricted to tests.
 
 Patch validation passed 70 targeted backend tests, 88 frontend unit tests and five dedicated browser tests. Ruff checks, frontend lint and the production build passed. The browser harness used a disposable loopback PostgreSQL database and headless Chromium with an in-memory transport adaptation. Live Gemini, full regression and CI are unverified. No schema changes.
+
+## Step 9E and 9F checkpoint update (2026-12-26)
+
+The user-provided Step 9E verification reports 91 frontend tests, 44 browser tests and GitHub Actions run 51982108558 passed in 11m22s. Step 9F AI security and privacy review is documented in [AI_SECURITY_AND_PRIVACY.md](AI_SECURITY_AND_PRIVACY.md). Two low-severity hardening issues were fixed with regression coverage; no critical or high finding was confirmed. Step 9G remains pending. Live providers, production infrastructure, global request-body limit enforcement, complete dependency CVE scanning and production-scale performance remain unverified.
