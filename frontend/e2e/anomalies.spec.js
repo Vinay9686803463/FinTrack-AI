@@ -86,3 +86,50 @@ test('anomalies detects, filters, acknowledges and persists review history', asy
   await expect(page.getByRole('heading', { name: 'Review history', level: 2 })).toBeVisible()
   await expect(page.getByRole('cell', { name: /Unusually large expense: Laptop spike/ }).first()).toBeVisible()
 })
+
+test('anomalies are owner-isolated and support mobile/dark review flow', async ({ page }) => {
+  const [emailA, passwordA, nameA] = await registerVerified(page, 'Anomaly A')
+  await signIn(page, emailA, passwordA, nameA)
+  const clientA = await apiClient(page, emailA, passwordA)
+  const account = await clientA.post('/accounts', { name: 'A Main', account_type: 'BANK', opening_balance: '50000.00', currency: 'INR' })
+  const categories = await clientA.get('/categories')
+  const expense = categories.find((c) => c.category_type === 'EXPENSE')
+  for (const days of [180, 150, 120, 90, 60, 30]) {
+    await clientA.post('/transactions', { account_id: account.id, category_id: expense.id, transaction_type: 'EXPENSE', title: 'Regular', amount: '100.00', transaction_date: daysAgo(days) })
+  }
+  await clientA.post('/transactions', { account_id: account.id, category_id: expense.id, transaction_type: 'EXPENSE', title: 'Owner spike', amount: '9000.00', transaction_date: daysAgo(2) })
+  const loginA = await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email: emailA, password: passwordA } })
+  const tokenA = (await loginA.json()).access_token
+  const authA = { Authorization: `Bearer ${tokenA}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }
+  const genA1 = await page.request.post(`${api}/anomaly/generate?currency=INR`, { headers: authA })
+  expect(genA1.status()).toBe(200)
+  const genA2 = await page.request.post(`${api}/anomaly/generate?currency=INR`, { headers: authA })
+  expect(genA2.status()).toBe(200)
+  expect((await genA2.json()).created).toBe(0)
+  const listedA = await page.request.get(`${api}/anomaly/user?currency=INR`, { headers: authA })
+  const bodyA = await listedA.json()
+  expect(bodyA.total_count).toBeGreaterThan(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/anomalies')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.getByRole('heading', { name: 'Unusual spending', level: 1 })).toBeVisible()
+  await expect(page.locator('tbody').first()).toContainText('Owner spike')
+  await page.getByRole('button', { name: 'Acknowledge' }).first().click()
+  await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
+
+  await page.context().clearCookies()
+  await page.goto('/login')
+  const [emailB, passwordB, nameB] = await registerVerified(page, 'Anomaly B')
+  await signIn(page, emailB, passwordB, nameB)
+  const loginB = await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email: emailB, password: passwordB } })
+  const tokenB = (await loginB.json()).access_token
+  const authB = { Authorization: `Bearer ${tokenB}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }
+  const listedB = await page.request.get(`${api}/anomaly/user?currency=INR`, { headers: authB })
+  expect((await listedB.json()).total_count).toBe(0)
+  await page.goto('/anomalies')
+  await expect(page.getByText(/No unusual spending signals/)).toBeVisible()
+  await expect(page.getByText('Owner spike')).toHaveCount(0)
+})

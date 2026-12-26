@@ -87,3 +87,46 @@ test('savings insights generates, reviews and persists history', async ({ page }
   await expect(page.getByRole('heading', { name: 'Review history', level: 2 })).toBeVisible()
   await expect(page.locator('tbody').first()).toContainText('Review subscription: Streaming')
 })
+
+test('savings insights are owner-isolated and support mobile/dark review flow', async ({ page }) => {
+  const [emailA, passwordA, nameA] = await registerVerified(page, 'Savings A')
+  await signIn(page, emailA, passwordA, nameA)
+  const clientA = await apiClient(page, emailA, passwordA)
+  const account = await clientA.post('/accounts', { name: 'A Main', account_type: 'BANK', opening_balance: '10000.00', currency: 'INR' })
+  const categories = await clientA.get('/categories')
+  const expense = categories.find((c) => c.category_type === 'EXPENSE')
+  await clientA.post('/subscriptions', { name: 'Owner Stream', account_id: account.id, category_id: expense.id, amount: '700.00', billing_cycle: 'MONTHLY', currency: 'INR', start_date: monthDate(2, 1), next_renewal_date: monthDate(-1, 1) })
+  const loginA = await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email: emailA, password: passwordA } })
+  const tokenA = (await loginA.json()).access_token
+  const authA = { Authorization: `Bearer ${tokenA}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }
+  const gen1 = await page.request.post(`${api}/savings-recs/generate?currency=INR`, { headers: authA })
+  expect(gen1.status()).toBe(200)
+  const gen2 = await page.request.post(`${api}/savings-recs/generate?currency=INR`, { headers: authA })
+  expect(gen2.status()).toBe(200)
+  expect((await gen2.json()).created).toBe(0)
+  const listedA = await page.request.get(`${api}/savings-recs?currency=INR`, { headers: authA })
+  expect((await listedA.json()).total_count).toBeGreaterThan(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/savings-insights')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
+  await expect(page.locator('tbody').first()).toContainText('Owner Stream')
+  await page.getByRole('button', { name: 'Acknowledge' }).first().click()
+  await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
+
+  await page.context().clearCookies()
+  await page.goto('/login')
+  const [emailB, passwordB, nameB] = await registerVerified(page, 'Savings B')
+  await signIn(page, emailB, passwordB, nameB)
+  const loginB = await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email: emailB, password: passwordB } })
+  const tokenB = (await loginB.json()).access_token
+  const authB = { Authorization: `Bearer ${tokenB}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }
+  const listedB = await page.request.get(`${api}/savings-recs?currency=INR`, { headers: authB })
+  expect((await listedB.json()).total_count).toBe(0)
+  await page.goto('/savings-insights')
+  await expect(page.getByText(/No savings recommendations/)).toBeVisible()
+  await expect(page.getByText('Owner Stream')).toHaveCount(0)
+})
