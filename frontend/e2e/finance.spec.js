@@ -119,12 +119,12 @@ async function validImage(page) {
 }
 
 async function receiptFlow(page, id, network) {
-  const upload = page.getByLabel(/^Upload receipt/)
+  const upload = page.getByLabel('Choose file')
   const image = await validImage(page)
   network.expected.push(`400 /transactions/${id}/receipts`)
   await upload.setInputFiles({ ...image, buffer: Buffer.from('not an image') })
   await expect(page.getByText(/Receipt content is invalid/)).toBeVisible()
-  await expect(page.getByText('No receipts attached.')).toBeVisible()
+  await expect(page.getByText('No receipts found.')).toBeVisible()
   await upload.setInputFiles(image)
   await expect(row(table(page, 'Receipts'), image.name)).toBeVisible()
   await button(page, 'Preview').click()
@@ -141,7 +141,7 @@ async function receiptFlow(page, id, network) {
   await file.delete()
   page.once('dialog', (prompt) => prompt.accept())
   await button(page, 'Remove').click()
-  await expect(page.getByText('No receipts attached.')).toBeVisible()
+  await expect(page.getByText('No receipts found.')).toBeVisible()
   // Leave a real, readable second object for the foreign-user check.
   const second = page.waitForResponse((r) => r.url().endsWith(`/${id}/receipts`) && r.status() === 201)
   await upload.setInputFiles({ ...image, name: 'private.png' })
@@ -369,7 +369,7 @@ test('workspace navigation, forms, tables, receipts and themes at five widths; s
   await add(page, 'Commuter rail', '10.01', 'Transportation')
   await link(page, 'Commuter rail').click()
   const uploaded = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/receipts'), { timeout: 8000 })
-  await page.getByLabel(/^Upload receipt/).setInputFiles(await validImage(page))
+  await page.getByLabel('Choose file').setInputFiles(await validImage(page))
   expect((await uploaded).status()).toBe(201)
   await expect(page.getByText('payment.png')).toBeVisible()
   // Activate the newly visible button before the browser delivers the
@@ -432,7 +432,7 @@ test('workspace navigation, forms, tables, receipts and themes at five widths; s
       await button(page, 'Cancel').click()
       await link(page, 'Commuter rail').click()
       await expect(page.getByText('payment.png')).toBeVisible()
-      await expect(page.getByLabel(/^Upload receipt/)).toBeEnabled()
+      await expect(page.getByLabel('Choose file')).toBeEnabled()
       await fits(page, width)
       await button(page, 'Preview').press('Enter')
       await expect(button(page, 'Close preview')).toBeFocused()
