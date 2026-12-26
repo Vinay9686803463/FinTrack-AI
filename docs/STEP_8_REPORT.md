@@ -183,3 +183,16 @@ Add backend receipt API/service tests for invalid/corrupt/oversized/unsafe/path-
 ### Still pending (Steps 8F–8J, Step 9, Step 10, Batch 5)
 - Replace broken 8F/8G draft services with deterministic, owner-scoped, persistent-review implementations + routers + frontend/tests/docs.
 - Implement 8H reports/exports, 8I notifications/admin, 8J AI integration, Step 9 hardening, Step 10 production prep, Batch 5 full regression and exact-SHA CI verification.
+
+## Step 8F / 8G closure update (2026-12-26, local verification)
+
+### Implemented
+- 8F unusual spending: deterministic service/API/dashboard/history/review actions (`/anomalies`), owner/currency/active-account/non-void scoped, deduped persistent review state via notification dedupe rows.
+- 8G savings insights: deterministic service/API/dashboard/history/review actions (`/savings-insights`), owner/currency scoped, deduped persistent review state.
+- Root-cause fix: anomaly/savings queries now include owner-owned or global default categories (`Category.user_id IS NULL`) so default-category transactions are evaluated.
+
+### Verification evidence (actual)
+- Backend: `pytest -q tests/test_insights_matrix.py --tb=short` → **31 passed**. `ruff check .` PASS. `ruff format --check .` PASS.
+- Frontend: `npm run lint` PASS. `npm test` → **71 passed (14 files)**. `npm run build` PASS.
+- Playwright (sequential, browser harness): `e2e/anomalies.spec.js` **3 passed**; `e2e/savings-insights.spec.js` **3 passed**. Covered: empty state, nav/direct route, populated data, filter, acknowledge/dismiss, history after reload, duplicate-generate no-new-rows, owner isolation, mobile viewport + dark emulation.
+- Not claimed: full keyboard/a11y audit depth, full error-retry browser matrix, GitHub Actions exact-SHA verification for this checkpoint.
