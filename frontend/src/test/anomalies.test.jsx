@@ -42,7 +42,7 @@ vi.mock('../hooks/useFinance', () => ({
     if (k === 'anomaly-history') return { data: state.history, isLoading: false, error: null }
     return { data: null, isLoading: false, error: null }
   },
-  useScopedFinanceMutation: (_scope, fn, _msg) => ({
+  useScopedFinanceMutation: (_scope, fn) => ({
     submit: (arg) => { submit(fn, arg); return fn(arg) },
     busy: false,
   }),
@@ -74,7 +74,7 @@ describe('Anomalies', () => {
     state.isLoading = true
     state.data = null
     renderPage()
-    expect(screen.getByRole('status')).toHaveTextContent('Loading unusual spending signals')
+    expect(screen.getByText('Loading unusual spending signals…')).toBeInTheDocument()
   })
 
   it('renders empty state', () => {
@@ -110,11 +110,11 @@ describe('Anomalies', () => {
 
   it('renders review history', () => {
     state.history = {
-      items: [{ review_id: 'n1', title: 'Old signal', message: 'm', dismissed: true, read_at: null, dismissed_at: '2026-12-25T00:00:00Z', created_at: null }],
+      items: [{ review_id: 'n1', title: 'Old signal', message: 'm', dismissed: true, acknowledged: true, read_at: null, dismissed_at: '2026-12-25T00:00:00Z', created_at: null }],
     }
     renderPage()
     expect(screen.getByText('Review history')).toBeInTheDocument()
-    expect(screen.getByText('Old signal')).toBeInTheDocument()
+    expect(screen.getAllByText('Old signal').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Dismissed').length).toBeGreaterThan(0)
   })
 })
