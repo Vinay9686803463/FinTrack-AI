@@ -38,8 +38,8 @@ const submit = vi.fn()
 vi.mock('../hooks/useFinance', () => ({
   useFinanceQuery: (key) => {
     const k = key[0]
+    if (k === 'anomalies' && key[1] === 'history') return { data: state.history, isLoading: false, error: null }
     if (k === 'anomalies') return { data: state.data, isLoading: state.isLoading, error: state.error }
-    if (k === 'anomaly-history') return { data: state.history, isLoading: false, error: null }
     return { data: null, isLoading: false, error: null }
   },
   useScopedFinanceMutation: (_scope, fn) => ({
