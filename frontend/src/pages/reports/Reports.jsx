@@ -7,8 +7,24 @@ import { todayISO } from '../../utils/money'
 
 const csvReports = { transactions: 'Transaction history', income: 'Income', expenses: 'Expenses',
   subscriptions: 'Subscriptions', bills: 'Bills', occurrences: 'Recurring history' }
-const pdfReports = { monthly: 'Monthly report', custom: 'Custom period', statement: 'Income and expense statement',
-  categories: 'Category spending', accounts: 'Account balances', transactions: 'Transaction statement', commitments: 'Subscriptions and bills' }
+const pdfReports = {
+  monthly: 'Monthly financial statement',
+  annual: 'Annual financial summary',
+  custom: 'Custom date range',
+  statement: 'Income and expense statement',
+  income: 'Income report',
+  expenses: 'Expense report',
+  categories: 'Category spending',
+  accounts: 'Account statement',
+  transactions: 'Transaction statement',
+  cashflow: 'Cash-flow report',
+  budgets: 'Budget utilization',
+  goals: 'Savings goal progress',
+  forecast: 'Forecast summary',
+  anomalies: 'Unusual spending summary',
+  savings: 'Savings recommendations summary',
+  commitments: 'Subscriptions and bills',
+}
 
 export default function Reports({ csv = false }) {
   const settings = useOutletContext()
