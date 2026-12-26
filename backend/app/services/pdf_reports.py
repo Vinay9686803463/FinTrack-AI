@@ -223,7 +223,7 @@ def generate(db, uid, filters):
         doc.line("Income", money(totals["income"]))
         doc.line("Expenses", money(totals["expenses"]))
         doc.line("Net savings", money(totals["net_savings"]))
-    if filters.report in ("monthly", "annual", "custom", "budgets"):
+    if filters.report in ("monthly", "annual", "budgets"):
         doc.line("Budget utilization", heading=True)
         from app.services import budget_service
 
@@ -235,7 +235,7 @@ def generate(db, uid, filters):
                 )
         except Exception:
             doc.line("Budget data unavailable for this report.")
-    if filters.report in ("monthly", "annual", "custom", "goals"):
+    if filters.report in ("monthly", "annual", "goals"):
         doc.line("Savings goal progress", heading=True)
         from app.services import goal_service
 
@@ -249,7 +249,7 @@ def generate(db, uid, filters):
                 )
         except Exception:
             doc.line("Goal data unavailable for this report.")
-    if filters.report in ("monthly", "annual", "custom", "forecast"):
+    if filters.report in ("monthly", "annual", "forecast"):
         doc.line("Financial forecast summary", heading=True)
         doc.line("Forecasts are estimates based on historical records, not guarantees.")
         from app.services import forecasting_service as fs
@@ -264,7 +264,7 @@ def generate(db, uid, filters):
                 )
         except Exception:
             doc.line("Forecast unavailable for the selected data.")
-    if filters.report in ("monthly", "annual", "custom", "anomalies"):
+    if filters.report in ("monthly", "annual", "anomalies"):
         doc.line("Unusual spending summary", heading=True)
         doc.line("Signals are not confirmed fraud.")
         from app.services import anomaly_detection as ad
@@ -294,7 +294,7 @@ def generate(db, uid, filters):
                 doc.line(f"{str(severity).upper()} · {title}", money(amount))
         except Exception:
             doc.line("Unusual spending data unavailable for this report.")
-    if filters.report in ("monthly", "annual", "custom", "savings"):
+    if filters.report in ("monthly", "annual", "savings"):
         doc.line("Smart savings recommendations", heading=True)
         doc.line("Estimates are not guarantees.")
         from app.services import savings_recommendations as sr
