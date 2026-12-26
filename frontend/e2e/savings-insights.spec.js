@@ -40,5 +40,8 @@ test('savings insights page shows empty state and supports navigation', async ({
   await expect(page.getByText(/No savings recommendations/)).toBeAttached()
   await page.goto('/savings-insights')
   await expect(page.getByRole('heading', { name: 'Savings insights', level: 1 })).toBeVisible()
+  await page.waitForTimeout(1000)
+  console.log('URL=' + page.url())
+  console.log('BODY=' + await page.locator('main').innerText())
   await expect(page.locator('tbody td').getByText('Review subscription: Streaming').first()).toBeAttached()
 })
