@@ -177,9 +177,9 @@ def preview(db, uid, raw, filename, mapping):
         except ValidationError:
             row["error"] = "Check the date, description and positive amount."
     keys, refs = duplicates.matches(db, uid, [(d, r["currency"]) for r, d in valid])
-    merchant_keys = {
-        categorization.normalize_merchant(row["description"]) for row, _ in valid
-    } - {""}
+    merchant_keys = {categorization.normalize_merchant(row["description"]) for row, _ in valid} - {
+        ""
+    }
     all_categories, preferences = categorization.preload_suggestion_context(
         db, uid, merchant_keys=merchant_keys
     )

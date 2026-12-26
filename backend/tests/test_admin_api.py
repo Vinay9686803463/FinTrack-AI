@@ -1,7 +1,6 @@
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models import User
 from tests import auth_helpers as h
 
 pytestmark = pytest.mark.anyio
