@@ -145,7 +145,13 @@ class GeminiReceiptExtractionProvider:
             from google.genai import types
         except Exception as exc:  # pragma: no cover
             raise ReceiptExtractionUnavailable("AI receipt extraction is unavailable.") from exc
-        client = genai.Client(api_key=self.settings.gemini_api_key.get_secret_value())
+        try:
+            client = genai.Client(
+                api_key=self.settings.gemini_api_key.get_secret_value(),
+                http_options={"timeout": self.settings.gemini_timeout_seconds * 1000},
+            )
+        except Exception:
+            raise ReceiptExtractionUnavailable("AI provider is unavailable.") from None
         prompt = (
             "Extract receipt data. Return JSON only with keys: merchant_name, receipt_number, "
             "transaction_date (YYYY-MM-DD or null), currency (3-letter or null), subtotal, tax, "

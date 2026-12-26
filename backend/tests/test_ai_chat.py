@@ -30,6 +30,7 @@ async def test_ai_chat_requires_consent_then_works(app, engine):
         await h.login(c)
         r = await c.post("ai/chat", json={"message": "How much did I spend?"})
         assert r.status_code == 403
+        assert (await c.get("ai/conversations")).json() == []
         ok = await c.post("ai/consent", json={"granted": True})
         assert ok.status_code == 200
         chat = await c.post("ai/chat", json={"message": "How much did I spend?"})
@@ -70,6 +71,8 @@ async def test_ai_chat_provider_failure_returns_503(engine):
             await c.post("ai/consent", json={"granted": True})
             chat = await c.post("ai/chat", json={"message": "hello"})
             assert chat.status_code == 503
+            assert (await c.get("ai/conversations")).json() == []
+            assert (await c.get("ai/status")).json()["used_today"] == 1
             assert chat.json()["error"]["message"] == "down"
     finally:
         app.state.database.dispose()
@@ -181,3 +184,19 @@ async def test_ai_daily_limit_enforced_under_concurrency(engine):
             assert sorted([r1.status_code, r2.status_code]) == [200, 503]
     finally:
         app.state.database.dispose()
+
+
+async def test_revoke_blocks_send_and_preserves_history(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        assert (await c.post("ai/consent", json={"granted": "true"})).status_code == 422
+        await c.post("ai/consent", json={"granted": True})
+        chat = await c.post("ai/chat", json={"message": "Summary"})
+        cid = chat.json()["conversation"]["id"]
+        await c.post("ai/consent", json={"granted": False})
+        assert (
+            await c.post("ai/chat", json={"message": "Again", "conversation_id": cid})
+        ).status_code == 403
+        assert len((await c.get(f"ai/conversations/{cid}/messages")).json()) == 2
+        assert (await c.get("ai/status")).json()["used_today"] == 1

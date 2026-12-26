@@ -465,3 +465,9 @@ Report-specific charts, summary cards, annual selection, keyboard-scrollable tab
 See [Notifications](NOTIFICATIONS.md) and [Administration](ADMINISTRATION.md). The patch reuses existing tables. It adds inbox delivery separate from insight review, password change notices, administrative metrics, announcement publication and withdrawal, registration control and a scoped audit view.
 
 Local evidence includes 54 backend tests in the initial admin/auth/workflow pass and 36 in an overlapping follow-up selection covering insight delivery. The frontend passed lint, build and 83 unit tests. Both dedicated admin-inbox browser cases passed with disposable loopback PostgreSQL and headless Chromium using an in-memory transport adaptation for the test environment. Full browser regression and CI remain outstanding. No deployment or live provider verification.
+
+## Step 8J · Integration patch
+
+[AI integration](AI_INTEGRATION.md) connects the dashboard, assistant and receipt workflow. Chat totals are grouped by currency and user. Unsuccessful sends no longer leave empty conversations. Automatic sample receipt extraction is restricted to tests.
+
+Patch validation passed 70 targeted backend tests, 88 frontend unit tests and five dedicated browser tests. Ruff checks, frontend lint and the production build passed. The browser harness used a disposable loopback PostgreSQL database and headless Chromium with an in-memory transport adaptation. Live Gemini, full regression and CI are unverified. No schema changes.

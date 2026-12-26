@@ -318,3 +318,14 @@ async def test_receipt_extract_inconsistent_totals_and_confirm_audit(app, engine
         assert conf.status_code == 200
         tx_id = conf.json()["transaction_id"]
         assert tx_id
+
+
+async def test_no_sample_receipts_outside_test_mode(app, engine):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        app.state.settings = app.state.settings.model_copy(update={"app_env": "development"})
+        up = await c.post("receipts/upload", files={"file": ("r.png", _png_bytes(), "image/png")})
+        rid = up.json()["id"]
+        assert (await c.post(f"receipts/{rid}/extract")).status_code == 400
+        assert (await c.get(f"receipts/{rid}")).json()["extracted_amount"] is None

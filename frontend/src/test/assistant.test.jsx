@@ -131,3 +131,29 @@ test('a messages load failure shows a retry control', async () => {
   expect(await screen.findByText('Could not load messages.')).toBeVisible()
   expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible()
 })
+
+test('daily limit locks the composer without hiding saved history', async () => {
+  mockApis({ status: { ...consentedStatus, used_today: 10, remaining_today: 0 } })
+  renderAssistant()
+  expect(await screen.findByText(/Daily AI limit reached/)).toBeVisible()
+  expect(screen.getByLabelText('Message')).toBeDisabled()
+  expect(await screen.findByText('Total income')).toBeVisible()
+  expect(finance.aiChat).not.toHaveBeenCalled()
+})
+
+test('assistant markdown cannot load remote images or render live links', async () => {
+  mockApis({ messageList: [{ id: 'm', role: 'ASSISTANT', content: '[Read here](https://example.org) ![img](https://example.org/i)' }] })
+  renderAssistant()
+  expect(await screen.findByText('Read here')).toBeVisible()
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(screen.queryByRole('img')).toBeNull()
+})
+
+test('a failed status request can be retried', async () => {
+  mockApis({ status: consentedStatus })
+  finance.aiStatus.mockRejectedValueOnce(new Error('offline'))
+  renderAssistant()
+  await userEvent.click(await screen.findByRole('button', { name: 'Retry status' }))
+  expect(await screen.findByText('Consent: Granted')).toBeVisible()
+  expect(screen.getByLabelText('Message')).toBeEnabled()
+})

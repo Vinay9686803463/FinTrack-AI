@@ -89,11 +89,7 @@ PDF reports and CSV import/export were delivered in Step 6. Step 8H adds XLSX fo
 
 ### Step 11 — Consent-based AI and receipt processing (24–26, 29–30)
 
-Add an AI financial assistant with Gemini, AI receipt scanning with OCR,
-automatic expense categorization (Step 8C in progress), personalized savings suggestions and AI
-monthly summaries. Require informed consent before any external processing,
-let the owner review suggestions and scanned values, and verify the opt-out
-path sends no financial information.
+Step 8J integrates the assistant, receipt extraction and deterministic insight tools. See [AI integration](AI_INTEGRATION.md). Scheduled monthly summaries and live provider verification remain pending.
 
 ### Step 12 — Predictive insights (27–28)
 

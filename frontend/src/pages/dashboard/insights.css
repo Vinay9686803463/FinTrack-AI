@@ -1,0 +1,4 @@
+.insight-hub .panel-head { flex-wrap: wrap; gap: 12px; margin-bottom: 0; }
+.insight-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.insight-links a { display: grid; align-content: start; gap: 6px; padding: 16px; text-decoration: none; color: inherit; border: 1px solid var(--ws-line, currentColor); border-radius: 14px; }
+.insight-links a:hover, .insight-links a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

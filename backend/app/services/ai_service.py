@@ -14,7 +14,7 @@ from typing import Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -69,7 +69,13 @@ class GeminiProvider:
         except Exception as exc:  # pragma: no cover - dependency/import guard
             raise AIUnavailable("AI assistant is unavailable.") from exc
 
-        client = genai.Client(api_key=self.settings.gemini_api_key.get_secret_value())
+        try:
+            client = genai.Client(
+                api_key=self.settings.gemini_api_key.get_secret_value(),
+                http_options={"timeout": self.settings.gemini_timeout_seconds * 1000},
+            )
+        except Exception:
+            raise AIUnavailable("AI provider is unavailable.") from None
         config = types.GenerateContentConfig(
             system_instruction=system,
             temperature=0.2,
@@ -152,6 +158,7 @@ class AIService:
         limit = self.settings.ai_daily_request_limit
         return AIStatus(
             configured=configured,
+            receipt_demo=self.settings.app_env == "test" and self.provider.name == "mock",
             provider=self.provider.name,
             model=getattr(self.provider, "model", self.settings.gemini_model),
             available=configured,
@@ -196,11 +203,14 @@ class AIService:
             raise AIUnavailable("AI daily limit reached. Try again later.")
 
     def record_usage(self, db: Session, user_id: UUID, usage: AIUsage) -> None:
-        row = self._usage_row(db, user_id)
-        if row is None:
-            return
-        row.prompt_tokens += usage.prompt_tokens or 0
-        row.response_tokens += usage.response_tokens or 0
+        db.execute(
+            update(AIUsageDaily)
+            .where(AIUsageDaily.user_id == user_id, AIUsageDaily.usage_date == self._today())
+            .values(
+                prompt_tokens=AIUsageDaily.prompt_tokens + (usage.prompt_tokens or 0),
+                response_tokens=AIUsageDaily.response_tokens + (usage.response_tokens or 0),
+            )
+        )
         db.commit()
 
     def usage_summary(self, db: Session, user_id: UUID) -> AIUsageSummary:
@@ -226,6 +236,11 @@ class AIService:
             raise AIUnavailable("A question is required.")
         if len(prompt) > self.settings.ai_max_input_chars:
             raise AIUnavailable("The request is too large.")
+        if isinstance(self.provider, GeminiProvider):
+            if not self.status(db, user_id).consent_granted:
+                raise AIUnavailable("AI data consent is required.")
+            if not self.settings.gemini_api_key:
+                raise AIUnavailable("AI provider is unavailable.")
         self.reserve_quota(db, user_id)
         db.commit()  # persist quota reservation before external call
         result = self.provider.generate(prompt=prompt, system=system, schema=None)

@@ -17,3 +17,9 @@
 @media (max-width: 900px) {
   .assistant-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.assistant-grid, .assistant-grid .panel { min-width: 0; overflow-wrap: anywhere; }
+.assistant-grid .flex { flex-wrap: wrap; }
+.assistant-grid .input { min-width: 0; max-width: 100%; }
+.assistant-grid button { white-space: normal; }
+.assistant-grid button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

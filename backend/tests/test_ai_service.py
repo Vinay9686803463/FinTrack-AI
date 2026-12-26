@@ -138,3 +138,40 @@ def test_financial_context_accuracy_and_void_exclusion(db):
     assert "total_income=150" in context
     assert "total_expense=40" in context
     assert "net=110" in context
+
+
+def test_context_separates_currencies_and_owners(db):
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from app.models import Account, Category, Transaction
+    from app.services.ai_assistant_service import _financial_context
+
+    owner = mk_user(db, "primary@example.com")
+    other = mk_user(db, "elsewhere@example.com")
+    for user, code, value in [
+        (owner, "USD", "12.35"),
+        (owner, "INR", "40.25"),
+        (other, "USD", "777.00"),
+    ]:
+        acc = Account(user_id=user.id, name=code, account_type="BANK", currency=code)
+        cat = Category(user_id=user.id, name=code, category_type="EXPENSE")
+        db.add_all([acc, cat])
+        db.flush()
+        db.add(
+            Transaction(
+                user_id=user.id,
+                account_id=acc.id,
+                category_id=cat.id,
+                transaction_type="EXPENSE",
+                title="Private memo",
+                amount=Decimal(value),
+                transaction_date=datetime.now(UTC).date(),
+            )
+        )
+    db.flush()
+    text = _financial_context(db, owner.id)
+    for code, value in [("USD", "12.35"), ("INR", "40.25")]:
+        assert f"{code} total_income=0, total_expense={value}" in text
+        assert f"month_expense={value}" in text
+    assert "777" not in text and "Private memo" not in text and "52.60" not in text

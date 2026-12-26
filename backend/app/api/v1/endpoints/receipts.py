@@ -114,9 +114,13 @@ def extract_receipt(
     db: DB,
     use_ai: Annotated[bool, Query()] = False,
 ):
+    if not use_ai and request.app.state.settings.app_env != "test":
+        raise HTTPException(400, "Choose manual review or explicitly request AI extraction.")
     provider = _provider(request)
     injected = getattr(request.app.state, "receipt_extractor", None)
     if use_ai and isinstance(provider, MockReceiptExtractionProvider) and not injected:
+        if not request.app.state.settings.gemini_api_key:
+            raise HTTPException(503, "AI receipt extraction is unavailable.")
         provider = GeminiReceiptExtractionProvider(request.app.state.settings)
     try:
         receipt = receipts.extract_receipt(

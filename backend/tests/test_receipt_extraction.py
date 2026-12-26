@@ -28,7 +28,7 @@ class _FakeModels:
 
 
 class _FakeClient:
-    def __init__(self, api_key):
+    def __init__(self, api_key, http_options):
         self.api_key = api_key
         self.models = _FakeModels(
             '{"merchant_name":"Cafe","receipt_number":"R1","transaction_date":"2026-01-02",'
@@ -63,14 +63,16 @@ def test_gemini_provider_builds_request_and_parses_response(monkeypatch):
     captured = {}
 
     class CapturingClient(_FakeClient):
-        def __init__(self, api_key):
-            super().__init__(api_key)
+        def __init__(self, api_key, http_options):
+            super().__init__(api_key, http_options)
+            captured["timeout"] = http_options["timeout"]
             captured["api_key"] = api_key
             captured["models"] = self.models
 
     fake_genai.Client = CapturingClient
     provider2 = GeminiReceiptExtractionProvider(settings)
     provider2.extract(content_type="application/pdf", data=b"%PDF-1.4", filename="r.pdf")
+    assert captured["timeout"] == settings.gemini_timeout_seconds * 1000
     assert captured["api_key"] == "test-key"
     assert captured["models"].calls[0]["model"] == "gemini-test"
     contents = captured["models"].calls[0]["contents"]
@@ -83,7 +85,7 @@ def test_gemini_provider_rejects_invalid_json(monkeypatch):
     fake_genai_types = types.ModuleType("google.genai.types")
 
     class BadClient(_FakeClient):
-        def __init__(self, api_key):
+        def __init__(self, api_key, http_options):
             self.api_key = api_key
             self.models = _FakeModels("not json")
 

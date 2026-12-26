@@ -1,3 +1,4 @@
+import { accessReason } from '../assistant/access'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
@@ -98,7 +99,7 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
   return <div className="panel stack">
     <h4 className="panel-title">Receipt review</h4>
     {receipt.transaction_id && <p role="status">Linked transaction: <Link className="text-link" to={`/transactions/${receipt.transaction_id}`}>{receipt.transaction_id}</Link></p>}
-    {aiStatus && !aiStatus.consent_granted && <p className="muted">AI consent is not granted. Mock/manual review still works; AI extraction requires consent.</p>}
+    {aiStatus && !aiStatus.consent_granted && <p className="muted">AI consent is not granted. You can still enter details manually.</p>}
     {warnings.length > 0 && <ul className="muted" aria-label="Receipt warnings">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
     {localError && <p role="alert" className="error-text">{localError}</p>}
     <div className="form-grid">
@@ -158,13 +159,21 @@ export default function Receipts({ entry = null }) {
   const receipts = useFinanceQuery(['receipts', entry?.id || 'all'], () => standalone ? finance.allReceipts() : finance.receipts(entry.id))
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const categories = useFinanceQuery(['categories', ''], () => finance.categories({ include_archived: false }))
-  const aiStatus = useFinanceQuery(['ai-status'], finance.aiStatus)
+  const aiStatus = useFinanceQuery(['ai-status'], finance.aiStatus, { staleTime: 0 })
   const upload = useFinanceMutation(async (file) => {
     const res = standalone ? await finance.uploadReceiptStandalone(file) : await finance.uploadReceipt(entry.id, file)
     setNotice(res?.duplicate ? 'Possible duplicate receipt detected. Review before confirming.' : '')
     return res
   }, 'Receipt uploaded.')
-  const extract = useFinanceMutation((id) => finance.extractReceipt(id, false), 'Receipt extraction completed.')
+  const demo = aiStatus.data?.receipt_demo === true
+  const reason = aiStatus.error ? 'Could not check AI access.' : accessReason(aiStatus.data)
+  function requestExtraction(id) {
+    if (demo || (!reason && window.confirm('Send this receipt to Gemini for extraction? This uses one AI request.'))) extract.submit(id)
+  }
+  const extract = useFinanceMutation(async (id) => {
+    try { return await finance.extractReceipt(id, !demo) }
+    catch (error) { aiStatus.refetch(); throw error }
+  }, 'Receipt extraction completed.')
   const remove = useFinanceMutation(finance.deleteReceipt, 'Receipt removed.')
   const busy = loading || upload.busy || remove.busy || extract.busy
 
@@ -193,6 +202,7 @@ export default function Receipts({ entry = null }) {
 
   return <section className="stack" aria-label="Receipts">
     <h3 className="panel-title">Receipts</h3>
+    {!demo && <p className="muted" role="status">{reason || 'AI extraction available.'} Manual review is always available. <Link className="text-link" to="/ai-assistant">Manage AI consent</Link></p>}
     {(!entry || !entry.is_void) && <div className={`panel ${drag ? 'dragging' : ''}`} onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); handleFiles(e.dataTransfer.files) }} style={{ border: drag ? '2px dashed var(--accent, #3b82f6)' : undefined }}>
       <p className="muted">Drag and drop a receipt, or choose a file (PDF, JPEG, PNG or WebP, up to 5 MB).</p>
       <div className="row">
@@ -213,7 +223,7 @@ export default function Receipts({ entry = null }) {
       <div className="row">
         <button className="btn btn-secondary" disabled={busy} onClick={(e) => { trigger.current = e.currentTarget; open(r, false) }}>Preview</button>
         <button className="btn btn-secondary" disabled={busy} onClick={() => open(r, true)}>Download</button>
-        <button className="btn btn-secondary" disabled={busy || r.processing_status === 'PROCESSING'} onClick={() => extract.submit(r.id)}>{r.processing_status === 'FAILED' ? 'Retry extraction' : 'Extract receipt'}</button>
+        <button className="btn btn-secondary" disabled={busy || (!demo && !!reason) || r.processing_status === 'PROCESSING'} onClick={() => requestExtraction(r.id)}>{r.processing_status === 'FAILED' ? 'Retry extraction' : 'Extract receipt'}</button>
         <button className="btn btn-secondary" disabled={busy} onClick={() => setReviewId(r.id)}>Review</button>
         <button className="btn btn-danger" disabled={busy} onClick={() => { if (confirm('Permanently remove this receipt?')) remove.submit(r.id) }}>Remove</button>
       </div>,

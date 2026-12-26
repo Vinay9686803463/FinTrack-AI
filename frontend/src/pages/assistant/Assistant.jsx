@@ -1,3 +1,5 @@
+import { useAuthStore } from '../../store/authStore'
+import { accessReason, requestFailure } from './access'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import ReactMarkdown from 'react-markdown'
@@ -7,8 +9,8 @@ import '../../styles/assistant.css'
 
 const SUGGESTIONS = [
   'Summarize my spending this month.',
-  'Which categories are driving my expenses?',
-  'How am I doing against my budgets?',
+  'Compare my income and expenses by currency.',
+  'What is my all-time net income?',
   'What can I do to save more?',
 ]
 
@@ -21,7 +23,7 @@ function Bubble({ role, content }) {
     >
       <p className="text-xs text-muted mb-2">{mine ? 'You' : 'FinTrack AI'}</p>
       <div className="assistant-markdown" data-role={role}>
-        <ReactMarkdown>{content}</ReactMarkdown>
+        <ReactMarkdown disallowedElements={['img', 'a']} unwrapDisallowed>{content}</ReactMarkdown>
       </div>
     </div>
   )
@@ -29,17 +31,19 @@ function Bubble({ role, content }) {
 
 export default function Assistant() {
   const qc = useQueryClient()
+  const owner = useAuthStore(state => state.user?.id)
+  const scope = ['finance', owner]
 
   const [draft, setDraft] = useState('')
   const [renameId, setRenameId] = useState(null)
   const [renameTitle, setRenameTitle] = useState('')
   const [selectedId, setSelectedId] = useState(null)
-  const status = useQuery({ queryKey: ['ai-status'], queryFn: finance.aiStatus, retry: false })
-  const usage = useQuery({ queryKey: ['ai-usage'], queryFn: finance.aiUsage, retry: false })
-  const conversations = useQuery({ queryKey: ['ai-conversations'], queryFn: finance.aiConversations, retry: false })
+  const status = useQuery({ queryKey: [...scope, 'ai-status'], queryFn: finance.aiStatus, retry: false })
+
+  const conversations = useQuery({ queryKey: [...scope, 'ai-conversations'], queryFn: finance.aiConversations, retry: false })
   const activeId = selectedId ?? conversations.data?.[0]?.id ?? null
   const messages = useQuery({
-    queryKey: ['ai-messages', activeId],
+    queryKey: [...scope, 'ai-messages', activeId],
     queryFn: () => finance.aiMessages(activeId),
     enabled: !!activeId,
     retry: false,
@@ -48,15 +52,16 @@ export default function Assistant() {
   const consent = useMutation({
     mutationFn: (granted) => finance.aiConsent(granted),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['ai-status'] })
-      qc.invalidateQueries({ queryKey: ['ai-usage'] })
+      qc.invalidateQueries({ queryKey: [...scope, 'ai-status'] })
+
     },
     onError: (e) => toast.error(e.response?.data?.error?.message || 'Could not update consent.'),
   })
   const create = useMutation({
+    onError: () => toast.error('Could not start a conversation.'),
     mutationFn: () => finance.aiCreateConversation('New chat'),
     onSuccess: (c) => {
-      qc.invalidateQueries({ queryKey: ['ai-conversations'] })
+      qc.invalidateQueries({ queryKey: [...scope, 'ai-conversations'] })
       setSelectedId(c.id)
     },
   })
@@ -64,14 +69,14 @@ export default function Assistant() {
     mutationFn: ({ id, title }) => finance.aiRenameConversation(id, title),
     onSuccess: () => {
       setRenameId(null)
-      qc.invalidateQueries({ queryKey: ['ai-conversations'] })
+      qc.invalidateQueries({ queryKey: [...scope, 'ai-conversations'] })
     },
     onError: () => toast.error('Could not rename conversation.'),
   })
   const remove = useMutation({
     mutationFn: (id) => finance.aiDeleteConversation(id),
     onSuccess: (_, id) => {
-      qc.invalidateQueries({ queryKey: ['ai-conversations'] })
+      qc.invalidateQueries({ queryKey: [...scope, 'ai-conversations'] })
       if (activeId === id) setSelectedId(null)
     },
     onError: () => toast.error('Could not delete conversation.'),
@@ -81,28 +86,19 @@ export default function Assistant() {
     onSuccess: (data) => {
       setDraft('')
       setSelectedId(data.conversation.id)
-      qc.invalidateQueries({ queryKey: ['ai-conversations'] })
-      qc.invalidateQueries({ queryKey: ['ai-messages', data.conversation.id] })
-      qc.invalidateQueries({ queryKey: ['ai-status'] })
-      qc.invalidateQueries({ queryKey: ['ai-usage'] })
+      qc.invalidateQueries({ queryKey: [...scope, 'ai-conversations'] })
+      qc.invalidateQueries({ queryKey: [...scope, 'ai-messages', data.conversation.id] })
+      qc.invalidateQueries({ queryKey: [...scope, 'ai-status'] })
+
     },
-    onError: (e) => toast.error(e.response?.data?.error?.message || 'AI request failed.'),
+    onError: () => qc.invalidateQueries({ queryKey: [...scope, 'ai-status'] }),
   })
 
   const consented = !!status.data?.consent_granted
   const available = !!status.data?.available
-  const usageSummary = usage.data
-    ? {
-      request_count: usage.data.request_count,
-      daily_limit: status.data?.daily_limit ?? 0,
-      remaining: Math.max((status.data?.daily_limit ?? 0) - (usage.data?.request_count ?? 0), 0),
-    }
-    : {
-      request_count: status.data?.used_today ?? 0,
-      daily_limit: status.data?.daily_limit ?? 0,
-      remaining: status.data?.remaining_today ?? 0,
-    }
-  const canSend = consented && available && !!draft.trim() && !send.isPending && !create.isPending
+  const reason = accessReason(status.data)
+  const locked = !!reason || status.isError || consent.isPending || send.isPending || create.isPending
+  const canSend = !locked && !!draft.trim()
 
   return (
     <div className="space-y-6">
@@ -118,7 +114,8 @@ export default function Assistant() {
         <aside className="panel space-y-3" aria-label="Conversations">
           <h2 className="text-base font-semibold">Conversations</h2>
           {conversations.isLoading && <p className="text-sm text-muted">Loading conversations…</p>}
-          {!conversations.isLoading && (conversations.data || []).length === 0 && <p className="text-sm text-muted">No conversations yet.</p>}
+          {conversations.isError && <p role="alert">Conversation history unavailable. <button onClick={() => conversations.refetch()}>Retry history</button></p>}
+          {!conversations.isError && !conversations.isLoading && (conversations.data || []).length === 0 && <p className="text-sm text-muted">No conversations yet.</p>}
           <div className="space-y-2">
             {(conversations.data || []).map((c) => (
               <div key={c.id} className={`panel ${activeId === c.id ? 'ring-1' : ''}`}>
@@ -150,18 +147,21 @@ export default function Assistant() {
             <div>
               <p className="text-sm text-muted">Status: {status.isLoading ? 'Loading…' : (available ? 'Configured' : 'Unavailable')}</p>
               <p className="text-sm text-muted">Consent: {consented ? 'Granted' : 'Required before sending data to AI'}</p>
-              <p className="text-sm text-muted">Usage today: {usageSummary.request_count} / {usageSummary.daily_limit} (remaining {usageSummary.remaining})</p>
+              {status.data && <p className="text-sm text-muted" aria-live="polite">Usage today: {status.data.used_today} / {status.data.daily_limit} (remaining {status.data.remaining_today})</p>}
             </div>
             <div className="flex gap-2">
-              <button className="btn" onClick={() => consent.mutate(true)} disabled={consent.isPending || consented}>Grant consent</button>
+              <button className="btn" onClick={() => consent.mutate(true)} disabled={!status.data || consent.isPending || consented}>Grant consent</button>
               <button className="btn" onClick={() => consent.mutate(false)} disabled={consent.isPending || !consented}>Revoke consent</button>
             </div>
           </div>
-          {!available && <p role="status" className="text-sm text-muted">AI provider is not configured. Normal financial features still work.</p>}
-          {!consented && <p role="status" className="text-sm text-muted">Grant consent to use the AI assistant.</p>}
+          {status.isError && <div role="alert">Could not check AI access. <button className="text-link" onClick={() => status.refetch()}>Retry status</button></div>}
+          {status.data && !available && <p role="status" className="text-sm text-muted">AI provider is not configured. Normal financial features still work.</p>}
+          <p className="muted">Consent allows Gemini to receive your question and account summaries by currency. Receipt images and PDFs require a separate confirmation. A failed provider request can count toward your daily limit. Revoking consent keeps existing chats.</p>
+          {available && consented && reason && <p role="status">{reason}</p>}
+          {status.data && !consented && <p role="status" className="text-sm text-muted">Grant consent to use the AI assistant.</p>}
 
           <div className="flex flex-wrap gap-2" aria-label="Suggested questions">
-            {SUGGESTIONS.map((q) => <button key={q} className="btn" onClick={() => setDraft(q)}>{q}</button>)}
+            {SUGGESTIONS.map((q) => <button key={q} className="btn" disabled={send.isPending} onClick={() => setDraft(q)}>{q}</button>)}
           </div>
 
           <div className="space-y-3" style={{ minHeight: 240, display: 'flex', flexDirection: 'column' }}>
@@ -176,7 +176,8 @@ export default function Assistant() {
             {send.isPending && <p role="status" className="text-sm text-muted">FinTrack AI is thinking…</p>}
           </div>
 
-          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) send.mutate(draft.trim()) }}>
+          {send.isError && <p role="alert">{requestFailure(send.error)}</p>}
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (canSend) send.mutate(draft.trim()) }}>
             <label className="block">
               <span className="text-sm text-muted">Message</span>
               <textarea
@@ -185,7 +186,7 @@ export default function Assistant() {
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Ask about your finances..."
-                disabled={!consented || !available}
+                maxLength={4000} disabled={locked}
               />
             </label>
             <div className="flex gap-2">
@@ -193,8 +194,8 @@ export default function Assistant() {
               {send.isError && (
                 <button
                   className="btn"
-                  type="button"
-                  onClick={() => { if (draft.trim()) send.mutate(draft.trim()) }}
+                  type="button" disabled={!canSend}
+                  onClick={() => { if (canSend) send.mutate(draft.trim()) }}
                 >
                   Retry
                 </button>

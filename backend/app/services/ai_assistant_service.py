@@ -104,31 +104,47 @@ def list_messages(
     _conversation(db, user_id, conversation_id)
     limit = min(max(limit, 1), 500)
     return list(
-        db.scalars(
-            select(AIMessage)
-            .where(AIMessage.user_id == user_id, AIMessage.conversation_id == conversation_id)
-            .order_by(AIMessage.created_at.asc())
-            .limit(limit)
-        ).all()
+        reversed(
+            db.scalars(
+                select(AIMessage)
+                .where(AIMessage.user_id == user_id, AIMessage.conversation_id == conversation_id)
+                .order_by(AIMessage.created_at.desc())
+                .limit(limit)
+            ).all()
+        )
     )
 
 
 def _financial_context(db: Session, user_id: UUID) -> str:
-    # Deterministic, owner-scoped aggregates only.
-    income = db.scalar(
-        select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-            Transaction.user_id == user_id,
-            Transaction.transaction_type == "INCOME",
-            Transaction.is_void.is_(False),
+    today = datetime.now(UTC).date()
+    current = Transaction.transaction_date >= today.replace(day=1)
+    income = Transaction.transaction_type == "INCOME"
+    expense = Transaction.transaction_type == "EXPENSE"
+    rows = db.execute(
+        select(
+            Account.currency,
+            func.sum(Transaction.amount).filter(income),
+            func.sum(Transaction.amount).filter(expense),
+            func.sum(Transaction.amount).filter(income & current),
+            func.sum(Transaction.amount).filter(expense & current),
         )
-    )
-    expense = db.scalar(
-        select(func.coalesce(func.sum(Transaction.amount), 0)).where(
+        .join(Account, Account.id == Transaction.account_id)
+        .where(
             Transaction.user_id == user_id,
-            Transaction.transaction_type == "EXPENSE",
+            Account.user_id == user_id,
             Transaction.is_void.is_(False),
+            Transaction.transaction_date <= today,
         )
+        .group_by(Account.currency)
+        .order_by(Account.currency)
     )
+    totals = []
+    for code, earned, spent, month_in, month_out in rows:
+        totals.append(
+            f"{code} total_income={earned or 0}, total_expense={spent or 0}, "
+            f"net={(earned or 0) - (spent or 0)}, month_income={month_in or 0}, "
+            f"month_expense={month_out or 0}"
+        )
     accounts = db.scalar(
         select(func.count()).select_from(Account).where(Account.user_id == user_id)
     )
@@ -136,11 +152,11 @@ def _financial_context(db: Session, user_id: UUID) -> str:
     goals = db.scalar(
         select(func.count()).select_from(SavingsGoal).where(SavingsGoal.user_id == user_id)
     )
-    net = (income or 0) - (expense or 0)
     return (
-        "Verified financial context (owner-scoped): "
-        f"total_income={income}, total_expense={expense}, net={net}, "
-        f"accounts={accounts}, budgets={budgets}, goals={goals}."
+        f"Verified financial context through {today} UTC. Month to date and lifetime by currency. "
+        "Never combine currencies or infer category or budget amounts. "
+        + (" | ".join(totals) or "No recorded transactions.")
+        + f" accounts={accounts}, budgets={budgets}, goals={goals}."
     )
 
 
@@ -154,25 +170,26 @@ def chat(
         raise HTTPException(status_code=422, detail="Message is too long.")
     if is_prompt_injection(message):
         raise HTTPException(status_code=400, detail="Prompt injection detected.")
-    convo = (
-        _conversation(db, user_id, conversation_id)
-        if conversation_id
-        else create_conversation(db, user_id, "New chat")
-    )
+    convo = _conversation(db, user_id, conversation_id) if conversation_id else None
+    status = ai.status(db, user_id)
+    if not status.consent_granted:
+        raise HTTPException(status_code=403, detail="AI data consent is required.")
     context = _financial_context(db, user_id)
     prompt = (
         f"{context}\n\nUser question: {message}\n\nAnswer using only the verified context above."
     )
-    status = ai.status(db, user_id)
-    if not status.consent_granted:
-        raise HTTPException(status_code=403, detail="AI data consent is required.")
     try:
         result = ai.generate_text(
             db=db, user_id=user_id, prompt=prompt, system=SYSTEM, consented=True
         )
     except AIUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
+    if convo is None:
+        convo = AIConversation(user_id=user_id, title="New chat")
+        db.add(convo)
+        db.flush()
     base = datetime.now(UTC)
+    convo.updated_at = base
     user_msg = AIMessage(
         user_id=user_id,
         conversation_id=convo.id,

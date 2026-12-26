@@ -90,12 +90,12 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 
 ### AI and machine learning
 
-- [ ] 24. AI financial assistant — Step 11
-- [ ] 25. AI receipt scanning — Step 11
-- [ ] 26. Automatic expense categorization — Step 8C (backend/frontend implemented this turn; full verification pending)
+- [x] 24. Financial assistant and consent controls — [Step 8](AI_INTEGRATION.md)
+- [x] 25. Receipt extraction with confirmation and manual fallback — [Step 8](AI_INTEGRATION.md)
+- [x] 26. Category suggestions with explicit review — [Step 8](AI_INTEGRATION.md)
 - [ ] 27. Expense prediction using machine learning — Step 12
-- [ ] 28. Unusual spending detection — Step 12
-- [ ] 29. Personalized savings suggestions — Step 11
+- [x] 28. Deterministic unusual spending alerts — [Step 8](AI_INTEGRATION.md)
+- [x] 29. Personalized savings suggestions — [Step 8](AI_INTEGRATION.md)
 - [ ] 30. AI monthly summaries — Step 11
 
 ### Communication and preferences

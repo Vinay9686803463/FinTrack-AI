@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 
 class AIUsage(BaseModel):
@@ -21,6 +21,7 @@ class AIResult(BaseModel):
 
 class AIStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    receipt_demo: bool = False
     configured: bool
     provider: str
     model: str
@@ -36,7 +37,7 @@ class AIStatus(BaseModel):
 
 class AIConsentUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    granted: bool
+    granted: StrictBool
 
 
 class AIUsageSummary(BaseModel):

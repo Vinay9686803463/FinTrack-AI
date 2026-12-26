@@ -1,3 +1,4 @@
+import InsightPanel from './InsightPanel'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
@@ -52,6 +53,7 @@ export default function Dashboard() {
     </div>
 
     <ReportState query={report} reset={reset} />
+    <InsightPanel />
 
     {data && <>
       <Summary data={data} />

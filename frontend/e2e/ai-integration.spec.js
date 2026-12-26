@@ -1,0 +1,26 @@
+import { expect, test } from '@playwright/test'
+import { registerVerified, signIn } from './authHelpers.js'
+
+test('AI access follows the signed-in account across dashboard and chat', async ({ page }) => {
+  const [email, password, name] = await registerVerified(page, 'Insights Tester')
+  await signIn(page, email, password, name)
+  const hub = page.getByRole('region', { name: 'Financial insights' })
+  await expect(hub.getByText(/Grant consent/)).toBeVisible()
+  await expect(hub.getByRole('link', { name: /Project cash flow/ })).toHaveAttribute('href', '/forecast')
+  await hub.getByRole('link', { name: 'Open assistant' }).click()
+  await page.getByRole('button', { name: 'Grant consent' }).click()
+  const area = page.getByLabel('Message', { exact: true })
+  await area.fill('Summarize my spending')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByText('Mock AI response.')).toBeVisible()
+  await page.goto('/dashboard')
+  await expect(hub.getByText('49 of 50')).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await hub.getByRole('link', { name: 'Open assistant' }).click()
+  await page.getByRole('button', { name: 'Revoke consent' }).click()
+  await expect(page.getByText(/Consent: Required/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Mock AI response.')).toBeVisible()
+  await expect(area).toBeDisabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

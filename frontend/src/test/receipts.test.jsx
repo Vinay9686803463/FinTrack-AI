@@ -37,7 +37,26 @@ describe('Receipts', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     state.receipts = [{ id: 'r1', original_filename: 'r.png', content_type: 'image/png', size_bytes: 100, processing_status: 'PENDING', extracted_data: {}, merchant_name: null, transaction_id: null, extracted_amount: null, extracted_date: null }]
-    state.aiStatus = { consent_granted: false }
+    state.aiStatus = { consent_granted: false, receipt_demo: true }
+  })
+
+  it('requires a separate confirmation before sending a real receipt', async () => {
+    state.aiStatus = { available: true, consent_granted: true, remaining_today: 1 }
+    const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    render(<MemoryRouter><Receipts /></MemoryRouter>)
+    const extract = screen.getByRole('button', { name: 'Extract receipt' })
+    await userEvent.click(extract)
+    expect(svc.extractReceipt).not.toHaveBeenCalled()
+    await userEvent.click(extract)
+    expect(svc.extractReceipt).toHaveBeenCalledWith('r1', true)
+    ask.mockRestore()
+  })
+
+  it('leaves manual review available at the quota limit', () => {
+    state.aiStatus = { available: true, consent_granted: true, remaining_today: 0 }
+    render(<MemoryRouter><Receipts /></MemoryRouter>)
+    expect(screen.getByRole('button', { name: 'Extract receipt' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Review' })).toBeEnabled()
   })
 
   it('renders receipt list and review actions', async () => {
@@ -68,7 +87,7 @@ describe('Receipts', () => {
 
   it('shows consent notice and retry extraction label for failed receipt', async () => {
     state.receipts = [{ id: 'r2', original_filename: 'bad.png', content_type: 'image/png', size_bytes: 100, processing_status: 'FAILED', extracted_data: { warnings: ['Total amount was not confidently detected. Please review.'] }, merchant_name: null, transaction_id: null, extracted_amount: null, extracted_date: null }]
-    state.aiStatus = { consent_granted: false }
+    state.aiStatus = { consent_granted: false, receipt_demo: true }
     render(<MemoryRouter><Receipts entry={{ id: 't1', is_void: false }} /></MemoryRouter>)
     expect(await screen.findByRole('button', { name: 'Retry extraction' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Review' }))
