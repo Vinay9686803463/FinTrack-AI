@@ -189,4 +189,4 @@
 - `pip check` passed; `ruff check .` passed; `ruff format --check .` passed (190 files). Targeted finance/workflow regression: **44 passed**. Full backend suite: **385 passed in 166.64s**.
 - Browser finance regression: `DEBUG=false npm run test:e2e -- e2e/finance.spec.js` — **2 passed in 43.6s**. No frontend source changed; full frontend lint/build was not applicable.
 - Alembic remains at `0011_receipt_hash_and_extraction`; no migration or schema edit was made.
-- **Step 9D is complete as a measured local backend optimization audit.** Step 9E has not started. Local checkpoint SHA and final Git state are recorded in the completion note after commit.
+- **Step 9D is complete as a measured local backend optimization audit.** The implementation and benchmark checkpoint is `aade660944043f202a109ae760991e4d2c9ff064` (`perf: reduce financial summary database round trips`); it remains local and was not pushed. Step 9E has not started.
