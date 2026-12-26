@@ -36,6 +36,7 @@ const links = [
   { to: '/exports', label: 'Export CSV', icon: FileDown },
   { to: '/reports', label: 'Reports', icon: FileText },
   { to: '/ai-assistant', label: 'AI Assistant', icon: Bot },
+  { to: '/admin', label: 'Admin', icon: ShieldAlert, admin: true },
 ]
 
 export default function WorkspaceLayout() {

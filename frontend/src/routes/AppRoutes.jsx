@@ -36,6 +36,7 @@ const Tags = lazy(() => import('../pages/transactions/Tags'))
 const Budgets = lazy(() => import('../pages/budgets/Budgets'))
 const Goals = lazy(() => import('../pages/goals/Goals'))
 const Assistant = lazy(() => import('../pages/assistant/Assistant'))
+const AdminPage = lazy(() => import('../pages/admin/Admin'))
 const workflowPages = {
   recurring: 'Recurring transactions', subscriptions: 'Subscriptions', bills: 'Bills',
   notifications: 'Notifications', imports: 'Import transactions', reports: 'Financial reports',
@@ -145,7 +146,7 @@ export default function AppRoutes() {
               <Route path="/exports" element={<Reports csv />} />
               <Route path="/account" element={<AccountHome />} />
               <Route element={<AdminRoute />}>
-                <Route path="/admin" element={<AccountHome admin />} />
+                <Route path="/admin" element={<AdminPage />} />
               </Route>
               <Route path="/unauthorized" element={<section className="m-auto p-8 text-center">
                 <h1 className="text-2xl mb-4">Access denied</h1>
