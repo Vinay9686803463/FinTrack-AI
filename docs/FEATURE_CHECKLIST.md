@@ -67,7 +67,7 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 19. Financial analytics — Step 5 locally verified (owner-scoped aggregates, filters, comparisons, trends, heatmap)
 - [x] 20. Interactive charts — Step 5 locally verified (Recharts visuals + accessible data tables/tooltips/legends)
 - [x] 21. PDF reports — Step 6
-- [ ] 22. Excel reports — Step 10
+- [x] 22. XLSX dataset exports — see [Reports and exports](REPORTS_AND_EXPORTS.md)
 - [x] 23. CSV import and export — Step 6
 
 ### Step 6 advanced transaction management

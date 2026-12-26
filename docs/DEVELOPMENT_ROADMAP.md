@@ -85,8 +85,7 @@ owner-scoped ledger and verified calculations.
 
 ### Step 10 — Reports and data portability (21–23)
 
-PDF reports and CSV import/export were delivered in Step 6. Excel reporting
-remains future scope and should follow the same owner and download rules.
+PDF reports and CSV import/export were delivered in Step 6. Step 8H adds XLSX for six datasets and section previews for 16 PDF types. See [Reports and exports](REPORTS_AND_EXPORTS.md).
 
 ### Step 11 — Consent-based AI and receipt processing (24–26, 29–30)
 

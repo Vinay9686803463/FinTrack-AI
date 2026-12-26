@@ -455,3 +455,7 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 - Step 9: full security/financial-integrity/concurrency/perf audit with measured 1k/10k benchmarks and docs.
 - Step 10: full deployment prep configs/docs, no live deploy.
 - Final: full regression (pip check, ruff, full pytest, disposable migrations, frontend lint/test/build, dedicated+full Playwright), README/docs finalization, git diff --check, meaningful commits, safe push, exact-SHA CI verification, resume auto-sync only after green.
+
+## Step 8H local verification update
+
+Report-specific charts, summary cards, annual selection, keyboard-scrollable tables, shared PDF sections and expanded download checks are in the [Step 8 report](STEP_8_REPORT.md). Validation included the targeted backend workflows, two real browser download scenarios and all 79 frontend tests. No changes to the development database, migrations, credentials, auto-sync or CI. Continue with Step 8I notification center and administration. Full regression and release verification remain pending.

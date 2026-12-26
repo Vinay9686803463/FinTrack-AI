@@ -106,9 +106,17 @@ def _with_progress(db, uid, goals, day):
 
 
 def list_goals(
-    db: Session, user_id: UUID, *, include_archived: bool = False, page=1, page_size=50
+    db: Session,
+    user_id: UUID,
+    *,
+    include_archived: bool = False,
+    page=1,
+    page_size=50,
+    currency: str | None = None,
 ) -> list[dict]:
     stmt = repo.owned(SavingsGoal, user_id)
+    if currency:
+        stmt = stmt.where(SavingsGoal.currency == currency)
     if not include_archived:
         stmt = stmt.where(SavingsGoal.is_archived.is_(False))
     return _payloads(

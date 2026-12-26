@@ -220,3 +220,62 @@ async def test_export_owner_isolation(app, engine):
         wb = load_workbook(BytesIO(xlsx.content))
         values = [str(cell.value) for row in wb.active.iter_rows(min_row=2) for cell in row]
         assert not any("SECRET-OTHER" in v for v in values)
+        for kind in REPORTS:
+            params = {
+                "report": kind,
+                "start_date": "2026-01-01",
+                "end_date": "2026-01-31",
+                "currency": "INR",
+            }
+            preview = await c.get("reports/preview", params=params)
+            assert preview.status_code == 200
+            assert "SECRET-OTHER" not in preview.text
+            assert preview.json()["totals"]["expenses"] == "123.45"
+            assert preview.json()["sections"]
+            pdf = await c.get("reports/pdf", params=params)
+            assert pdf.status_code == 200
+            assert (
+                pdf.headers["content-disposition"] == f'attachment; filename="fintrack-{kind}.pdf"'
+            )
+            text = " ".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+            assert "SECRET-OTHER" not in text and "123.45" in text
+
+
+@pytest.mark.parametrize("extension,route", [("csv", "exports"), ("xlsx", "exports-xlsx")])
+async def test_tabular_download_contract(app, engine, extension, route):
+    import csv
+    from io import StringIO
+
+    h.account(engine)
+    _seed(engine)
+    async with h.client(app) as c:
+        assert (await c.get(f"{route}/transactions")).status_code in (401, 403)
+        assert (await c.get("reports/pdf")).status_code in (401, 403)
+        await h.login(c)
+        for kind in ("transactions", "income", "expenses", "subscriptions", "bills", "occurrences"):
+            for start in ("2026-01-10", "2026-01-11"):
+                r = await c.get(f"{route}/{kind}?currency=INR&date_from={start}&date_to=2026-01-31")
+                assert r.status_code == 200
+                assert (
+                    r.headers["content-disposition"]
+                    == f'attachment; filename="fintrack-{kind}.{extension}"'
+                )
+                if extension == "csv":
+                    assert r.headers["content-type"].startswith("text/csv")
+                    table = list(csv.reader(StringIO(r.content.decode("utf-8-sig"))))
+                else:
+                    assert (
+                        r.headers["content-type"]
+                        == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    )
+                    table = list(load_workbook(BytesIO(r.content)).active.values)
+                header, *rows = table
+                assert "currency" in header and "amount" in header
+                if kind in {"transactions", "expenses"} and start == "2026-01-10":
+                    assert len(rows) == 1
+                    record = dict(zip(header, rows[0], strict=True))
+                    assert record["currency"] == "INR"
+                    assert Decimal(record["amount"]) == Decimal("123.45")
+                    assert record["title"] == "'=SUM(A1:A2)"
+                else:
+                    assert not rows

@@ -12,9 +12,9 @@ from reportlab.pdfgen.canvas import Canvas
 
 from app.repositories.finance_repository import FinanceError
 from app.schemas.analytics import Filters
-from app.schemas.portability import Export
 from app.services import exports
 from app.services.analytics_service import Report
+from app.services.report_sections import sections
 
 TITLES = {
     "monthly": "Monthly financial report",
@@ -164,16 +164,6 @@ def generate(db, uid, filters):
     doc.line("Historical balances require known openings. Values reflect the current ledger.")
     if not totals["transactions"]:
         doc.line("No income or expenses recorded in this period.")
-    if filters.report in ("monthly", "custom", "categories", "statement"):
-        doc.line("Expenses by category", heading=True)
-        for row in report.spending()["categories"]:
-            if row["amount"]:
-                doc.line(row["name"], money(row["amount"]))
-    if filters.report in ("monthly", "custom", "accounts"):
-        doc.line("Account balances", heading=True)
-        for row in report.accounts():
-            doc.line(row["name"], money(row["balance"]))
-
     scope = dict(
         currency=w.currency,
         date_from=w.start,
@@ -223,98 +213,17 @@ def generate(db, uid, filters):
         doc.line("Income", money(totals["income"]))
         doc.line("Expenses", money(totals["expenses"]))
         doc.line("Net savings", money(totals["net_savings"]))
-    if filters.report in ("monthly", "annual", "budgets"):
-        doc.line("Budget utilization", heading=True)
-        from app.services import budget_service
-
-        try:
-            for row in budget_service.list_budgets(db, uid, currency=w.currency):
-                doc.line(
-                    f"{row.get('name', 'Budget')} · {row.get('status', '')}",
-                    f"spent {money(row.get('spent_amount'))} / {money(row.get('amount'))}",
-                )
-        except Exception:
-            doc.line("Budget data unavailable for this report.")
-    if filters.report in ("monthly", "annual", "goals"):
-        doc.line("Savings goal progress", heading=True)
-        from app.services import goal_service
-
-        try:
-            for row in goal_service.list_goals(db, uid):
-                if w.currency and row.get("currency") != w.currency:
-                    continue
-                doc.line(
-                    f"{row.get('title', 'Goal')} · {row.get('status', '')}",
-                    f"{money(row.get('current_amount'))} / {money(row.get('target_amount'))}",
-                )
-        except Exception:
-            doc.line("Goal data unavailable for this report.")
-    if filters.report in ("monthly", "annual", "forecast"):
-        doc.line("Financial forecast summary", heading=True)
-        doc.line("Forecasts are estimates based on historical records, not guarantees.")
-        from app.services import forecasting_service as fs
-
-        try:
-            result = fs.generate_forecast(db, uid, currency=w.currency, months_ahead=3)
-            for p in result.get("projections", []):
-                doc.line(
-                    f"{p['projection_month']} · {p['projection_label']}",
-                    "expenses "
-                    f"{money(p['projected_expenses'])} / savings {money(p['projected_savings'])}",
-                )
-        except Exception:
-            doc.line("Forecast unavailable for the selected data.")
-    if filters.report in ("monthly", "annual", "anomalies"):
-        doc.line("Unusual spending summary", heading=True)
-        doc.line("Signals are not confirmed fraud.")
-        from app.services import anomaly_detection as ad
-
-        try:
-            items = []
-            for fn in (
-                ad.detect_large_expense,
-                ad.detect_spending_increase,
-                ad.detect_unusual_merchant,
-                ad.detect_potential_duplicate,
-                ad.detect_unusual_frequency,
-            ):
-                try:
-                    items.extend(fn(db, uid, w.currency))
-                except TypeError:
-                    try:
-                        items.extend(fn(db, uid))
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
-            for item in items[:50]:
-                severity = getattr(item, "severity", "info")
-                title = getattr(item, "title", "Signal")
-                amount = getattr(item, "amount", None)
-                doc.line(f"{str(severity).upper()} · {title}", money(amount))
-        except Exception:
-            doc.line("Unusual spending data unavailable for this report.")
-    if filters.report in ("monthly", "annual", "savings"):
-        doc.line("Smart savings recommendations", heading=True)
-        doc.line("Estimates are not guarantees.")
-        from app.services import savings_recommendations as sr
-
-        try:
-            items = sr.generate_all_recommendations(db, uid, w.currency)
-            for item in items[:50]:
-                priority = getattr(item, "priority", "info")
-                title = getattr(item, "title", "Recommendation")
-                amount = getattr(item, "estimated_potential_savings", None)
-                doc.line(f"{str(priority).upper()} · {title}", money(amount))
-        except Exception:
-            doc.line("Savings recommendation data unavailable for this report.")
-    if filters.report in ("monthly", "annual", "custom", "commitments"):
-        for kind in ("bills", "subscriptions"):
-            doc.line(kind.capitalize() + " · due or next renewal in period", heading=True)
-            doc.line("Schedule amounts are shown for reference only.")
-            for day, name, amount, _, status, _ref in exports.obligations(
-                db, uid, kind, Export(**scope)
-            ):
-                doc.line(f"{day}   {status}   {name}", money(amount))
+    for section in sections(db, uid, filters.report, report):
+        if section["title"] == "Cash flow by period":
+            continue
+        doc.line(section["title"], heading=True)
+        if section["note"]:
+            doc.line(section["note"])
+        if not section["rows"]:
+            doc.line("No records for this report.")
+        for row in section["rows"]:
+            doc.line(row["label"])
+            for field in section["fields"]:
+                doc.line(field, "Unavailable" if row[field] is None else f"{symbol}{row[field]}")
     doc.canvas.save()
     return doc.buffer.getvalue()

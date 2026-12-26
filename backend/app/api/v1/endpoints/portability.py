@@ -12,7 +12,7 @@ from app.repositories import workflows
 from app.repositories.ownership import owned
 from app.schemas import portability as schema
 from app.schemas.finance import Page
-from app.services import exports, imports, pdf_reports
+from app.services import exports, finance_service, imports, pdf_reports, report_sections
 
 
 def throttle(request: Request, user: Verified):
@@ -147,9 +147,21 @@ def _report_preview(db, uid, filters):
         else None
     )
     include_transfers = filters.report not in ("statement", "income", "expenses", "cashflow")
-    for item in exports.ledger(
-        db, uid, dict(**scope, include_transfers=include_transfers, kind=kind), 100
-    ):
+    items = []
+    if filters.report in {
+        "monthly",
+        "annual",
+        "custom",
+        "cashflow",
+        "statement",
+        "transactions",
+        "income",
+        "expenses",
+    }:
+        items = finance_service.list_transactions(
+            db, uid, **scope, include_transfers=include_transfers, kind=kind, page_size=100
+        )["items"]
+    for item in items:
         transactions.append(
             {
                 "date": str(item.transaction_date),
@@ -162,6 +174,7 @@ def _report_preview(db, uid, filters):
         )
     return {
         "report": filters.report,
+        "sections": report_sections.sections(db, uid, filters.report, report),
         "currency": w.currency,
         "start_date": str(w.start),
         "end_date": str(w.end),

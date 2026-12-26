@@ -196,3 +196,11 @@ Add backend receipt API/service tests for invalid/corrupt/oversized/unsafe/path-
 - Frontend: `npm run lint` PASS. `npm test` → **71 passed (14 files)**. `npm run build` PASS.
 - Playwright (sequential, browser harness): `e2e/anomalies.spec.js` **3 passed**; `e2e/savings-insights.spec.js` **3 passed**. Covered: empty state, nav/direct route, populated data, filter, acknowledge/dismiss, history after reload, duplicate-generate no-new-rows, owner isolation, mobile viewport + dark emulation.
 - Not claimed: full keyboard/a11y audit depth, full error-retry browser matrix, GitHub Actions exact-SHA verification for this checkpoint.
+
+## Step 8H — Reports and export verification
+
+[Reports and exports](REPORTS_AND_EXPORTS.md) describes the preview and file contracts. Section data now uses the same underlying account, budget, goal, forecast, anomaly and recommendation services as the PDF. Annual selection ends at today for the current year. The preview reads the first 100 transactions independently of the PDF limit.
+
+The isolated run passed the 45 initial backend report/workflow cases. The expanded owner test and both new tabular cases then passed separately. Both dedicated browser scenarios and 79 frontend tests passed. The existing login test timed out under default Vitest parallelism. The full two-worker run succeeded with unchanged timeouts. Ruff check, format check, frontend lint and production build passed.
+
+This run used PostgreSQL 16.2 on password-protected loopback and Chromium. The host blocked PostgreSQL Unix sockets, so browser provisioning was adapted in memory. The repository harness is unchanged. Full project CI and the remaining Step 8I work are pending.
