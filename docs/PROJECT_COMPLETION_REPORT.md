@@ -367,3 +367,22 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 - Step 10 deployment prep docs/configs (no live deploy).
 - Full Playwright regression result + any fixes.
 - Final docs (README/checklist/roadmap/step reports), git diff/check, meaningful commits, safe sync, exact-SHA GitHub Actions verification, resume auto-sync only after green.
+
+## Phase 1 - Browser failure resolution (2026-12-26)
+
+### Evidence
+- Full browser run (`/tmp/fintrack_browser_full.txt`): **24 passed, 15 failed**.
+- Failing specs: finance (2), receipts (1), savings-insights (3), step6 (3), step7 (6).
+- Isolated rerun: `savings-insights.spec.js` alone **3 passed** (same spec failed in full run).
+
+### Root causes (confirmed)
+1. **Cascading auth/rate-limit exhaustion (13 failures):** disposable harness set `register_ip_limit=50` but left login IP limit at default (30/15min). Long full-suite serial run exhausted login IP budget; subsequent logins stayed on "Welcome back" (sign-in not completed). Confirmed by failure context showing login page after submit.
+2. **Stale finance receipt selectors/text (2 failures):** `finance.spec.js` used old `Upload receipt` label and `No receipts attached.` text; current UI uses `Choose file` label and `No receipts found.`.
+
+### Fixes
+- `backend/tests/browser.py`: raised disposable harness limits to `register_ip_limit=200, login_ip_limit=500` (test harness only; production defaults unchanged).
+- `frontend/e2e/finance.spec.js`: updated selectors/text to current accessible UI (`Choose file`, `No receipts found.`).
+
+### Verification
+- Affected specs rerun under fixed harness: **13 passed, 2 failed** (only finance before selector fix), then finance fixed -> **2 passed**.
+- Full clean browser regression rerun started (`/tmp/fintrack_browser_full2.txt`) - pending result.
