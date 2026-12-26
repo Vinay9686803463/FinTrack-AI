@@ -386,3 +386,18 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 ### Verification
 - Affected specs rerun under fixed harness: **13 passed, 2 failed** (only finance before selector fix), then finance fixed -> **2 passed**.
 - Full clean browser regression rerun started (`/tmp/fintrack_browser_full2.txt`) - pending result.
+
+## 2026-12-26 continuation (post-CI baseline 1070d3f)
+
+### Completed in this continuation
+- Auto-sync paused during edits.
+- Step 8H extension (partial but real): extended report types in schema/service/UI (monthly/annual/custom/income/expense/categories/accounts/transactions/cashflow/budgets/goals/forecast/anomalies/savings/commitments), kept existing CSV/PDF/XLSX export endpoints and added XLSX support in UI. Existing export/pdf tests still pass.
+- No DB reset/migration/live deploy/secret changes.
+
+### Exact unfinished requirements (remaining)
+- 8H: full preview API + preview UI, full programmatic PDF/XLSX/CSV content validation for every new report type, dedicated browser download workflows, report docs polish.
+- 8I: notification center UI (bell/badge/dropdown/history/preferences/read-all), scheduler idempotency/duplicate/timezone/concurrency evidence, mocked email delivery tests, full admin dashboard frontend (users/usage/health/AI/scheduler/providers/announcements/audit/config), admin action confirmations/audit, full backend/frontend/browser tests.
+- 8J: dashboard insight cards integration polish, AI consent/quota/provider-fallback UX consistency across modules, safe markdown/prompt-injection verification, explicit confirmation flows, responsive/a11y pass across all routes/viewports/themes.
+- Step 9: full auth/OAuth/session/rate-limit/CSRF/CORS/headers/upload/log-redaction/dependency security review with regression tests; financial integrity/concurrency/idempotency/rollback evidence; performance measurements (SQL/indexes/pagination/pooling/dashboard/analytics/forecast/reports/bundle) with before/after synthetic benchmarks; docs SECURITY/PERFORMANCE/TESTING/STEP_9_REPORT.
+- Step 10: Vercel/Neon/storage/OAuth/Gemini/SMTP/Upstash/scheduler/monitoring/backup-rollback configs and docs (DEPLOYMENT/PRODUCTION_CHECKLIST/BACKUP_AND_RECOVERY/STEP_10_REPORT/README updates), no live deploy.
+- Final: full fresh regression after all changes, git diff/check no secrets, meaningful commits, safe sync, exact-SHA GitHub Actions green, resume auto-sync.
