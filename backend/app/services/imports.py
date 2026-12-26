@@ -177,6 +177,16 @@ def preview(db, uid, raw, filename, mapping):
         except ValidationError:
             row["error"] = "Check the date, description and positive amount."
     keys, refs = duplicates.matches(db, uid, [(d, r["currency"]) for r, d in valid])
+    merchant_keys = {
+        categorization.normalize_merchant(row["description"]) for row, _ in valid
+    } - {""}
+    all_categories, preferences = categorization.preload_suggestion_context(
+        db, uid, merchant_keys=merchant_keys
+    )
+    categories_by_type = {
+        kind: {cid: c for cid, c in all_categories.items() if c.category_type == kind}
+        for kind in ("INCOME", "EXPENSE")
+    }
     for row, draft in valid:
         key = duplicates.fingerprint(draft, row["currency"])
         row["fingerprint"] = key
@@ -186,12 +196,11 @@ def preview(db, uid, raw, filename, mapping):
         keys.add(key)
         if draft.reference_number:
             refs.add(draft.reference_number)
-        suggestion = categorization.suggest_for_text(
-            db,
-            uid,
+        suggestion = categorization.suggest_for_text_preloaded(
+            categories=categories_by_type.get(row["type"].upper(), all_categories),
+            preferences=preferences,
             merchant_name=None,
             description=row["description"],
-            category_type=row["type"].upper(),
         )
         if (
             suggestion

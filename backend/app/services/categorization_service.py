@@ -230,24 +230,19 @@ def suggest_with_fallback(
         return None
 
 
-def suggest_for_text(
-    db: Session,
-    user_id: UUID,
+def _suggest_from_preloaded(
     *,
+    categories: dict[UUID, Category],
+    preferences: dict[str, AIMerchantPreference],
     merchant_name: str | None,
     description: str | None,
-    category_type: str | None = None,
 ) -> Suggestion | None:
-    """Preview suggestion for unsaved transaction text (no DB mutation)."""
-    categories = _user_categories(db, user_id)
-    if category_type:
-        categories = {cid: c for cid, c in categories.items() if c.category_type == category_type}
     categories_by_name = {category.name: category for category in categories.values()}
     merchant_key = normalize_merchant(merchant_name)
     if not merchant_key:
         merchant_key = normalize_merchant(description)
     if merchant_key:
-        preference = _preference(db, user_id, merchant_key)
+        preference = preferences.get(merchant_key)
         if preference is not None and preference.category_id in categories:
             category = categories[preference.category_id]
             return Suggestion(
@@ -258,36 +253,7 @@ def suggest_for_text(
                 explanation=f"User-approved preference for merchant '{merchant_key}'.",
                 source="preference",
             )
-    # history by key
-    key = merchant_key
-    if key:
-        rows = db.scalars(
-            select(Transaction).where(
-                Transaction.user_id == user_id,
-                Transaction.category_id.is_not(None),
-            )
-        ).all()
-        counts: dict[UUID, int] = {}
-        for past in rows:
-            past_key = normalize_merchant(past.merchant_name) or normalize_merchant(
-                past.description
-            )
-            if past_key != key or past.category_id is None:
-                continue
-            counts[past.category_id] = counts.get(past.category_id, 0) + 1
-        if counts:
-            best_id = max(counts, key=lambda cid: counts[cid])
-            category = db.get(Category, best_id)
-            if category is not None and category.id in categories:
-                return Suggestion(
-                    transaction_id=UUID(int=0),
-                    category_id=category.id,
-                    category_name=category.name,
-                    confidence="medium",
-                    explanation=f"Matches {counts[best_id]} previous categorizations.",
-                    source="history",
-                )
-    tokens: set[str] = set()
+    tokens = set()
     for part in (normalize_merchant(merchant_name), normalize_merchant(description)):
         tokens.update(part.split())
     for keywords, name in RULES:
@@ -302,6 +268,64 @@ def suggest_for_text(
                 source="rule",
             )
     return None
+
+
+def preload_suggestion_context(
+    db: Session, user_id: UUID, *, merchant_keys: set[str], category_type: str | None = None
+) -> tuple[dict[UUID, Category], dict[str, AIMerchantPreference]]:
+    categories = _user_categories(db, user_id)
+    if category_type:
+        categories = {cid: c for cid, c in categories.items() if c.category_type == category_type}
+    preferences: dict[str, AIMerchantPreference] = {}
+    keys = {k for k in merchant_keys if k}
+    if keys:
+        rows = db.scalars(
+            select(AIMerchantPreference).where(
+                AIMerchantPreference.user_id == user_id,
+                AIMerchantPreference.merchant_key.in_(keys),
+            )
+        ).all()
+        preferences = {row.merchant_key: row for row in rows}
+    return categories, preferences
+
+
+def suggest_for_text(
+    db: Session,
+    user_id: UUID,
+    *,
+    merchant_name: str | None,
+    description: str | None,
+    category_type: str | None = None,
+) -> Suggestion | None:
+    """Preview suggestion for unsaved transaction text (no DB mutation)."""
+    merchant_key = normalize_merchant(merchant_name) or normalize_merchant(description)
+    categories, preferences = preload_suggestion_context(
+        db,
+        user_id,
+        merchant_keys={merchant_key} if merchant_key else set(),
+        category_type=category_type,
+    )
+    return _suggest_from_preloaded(
+        categories=categories,
+        preferences=preferences,
+        merchant_name=merchant_name,
+        description=description,
+    )
+
+
+def suggest_for_text_preloaded(
+    *,
+    categories: dict[UUID, Category],
+    preferences: dict[str, AIMerchantPreference],
+    merchant_name: str | None,
+    description: str | None,
+) -> Suggestion | None:
+    return _suggest_from_preloaded(
+        categories=categories,
+        preferences=preferences,
+        merchant_name=merchant_name,
+        description=description,
+    )
 
 
 def categorize_transactions(
