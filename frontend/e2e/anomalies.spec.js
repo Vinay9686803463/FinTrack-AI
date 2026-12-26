@@ -58,7 +58,8 @@ test('anomalies detects, filters, acknowledges and persists review history', asy
   const gen = await page.request.post(`${api}/anomaly/generate?currency=INR`, { headers: { Authorization: `Bearer ${(await (await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email, password } })).json()).access_token}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' } })
   expect(gen.status()).toBe(200)
   const listed = await page.request.get(`${api}/anomaly/user?currency=INR`, { headers: { Authorization: `Bearer ${(await (await page.request.post(`${api}/auth/login`, { headers: { Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' }, data: { email, password } })).json()).access_token}`, Origin: 'http://127.0.0.1:5184', 'X-FinTrack-CSRF': '1' } })
-  expect((await listed.json()).total_count).toBeGreaterThan(0)
+  const body = await listed.json()
+  expect(body.total_count, JSON.stringify(body)).toBeGreaterThan(0)
 
   await page.goto('/anomalies')
   await expect(page.getByRole('heading', { name: 'Unusual spending', level: 1 })).toBeVisible()
