@@ -5,15 +5,18 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
 from app.core.security import hasher, verify_password
-from app.models import EmailVerificationToken, PasswordResetToken, User, UserSettings
+from app.models import EmailVerificationToken, Notification, PasswordResetToken, User, UserSettings
 from app.repositories.token_repository import invalidate_links, revoke
 from app.repositories.user_repository import audit, by_email
 from app.schemas.auth import AuthResponse, Login, Register
 from app.services.email_service import Mailer
+from app.services.registration_policy import registration_enabled
 from app.services.token_service import consume_link, issue_link, start_session
 
 
 def register(db: Session, data: Register, mail: Mailer, tasks: BackgroundTasks) -> None:
+    if not registration_enabled(db):
+        raise HTTPException(403, "New registrations are paused.")
     # Perform the expensive work for both paths. The database arbitrates races.
     user = User(
         email=data.email,
@@ -92,6 +95,15 @@ def replace_password(
     user.password_hash = hasher.hash(password)
     invalidate_links(db, PasswordResetToken, user.id)
     revoke(db, user.id)
+    db.add(
+        Notification(
+            user_id=user.id,
+            notification_type="SYSTEM",
+            entity_type="security",
+            title="Password changed",
+            message="If you did not change your password, recover your account immediately.",
+        )
+    )
     audit(db, user, "UPDATE")
     db.commit()
     tasks.add_task(mail.send, "changed", user.email)

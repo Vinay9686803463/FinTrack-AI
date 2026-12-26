@@ -20,6 +20,7 @@ from app.repositories.token_repository import active_sessions
 from app.repositories.user_repository import audit, by_email, lock_user
 from app.schemas.auth import Email
 from app.schemas.user import FullName
+from app.services.registration_policy import registration_enabled
 
 FLOW_COOKIE = "fintrack_google"
 CALLBACK_PATH = "/api/v1/auth/google/callback"
@@ -178,6 +179,8 @@ def complete(db: Session, cfg: Settings, state: str, code: str, cookie: str) -> 
         if not user:
             if by_email(db, email):
                 raise ValueError("Sign in to link accounts")
+            if not registration_enabled(db):
+                raise ValueError("New registrations are paused.")
             user = User(
                 email=email,
                 google_id=subject,

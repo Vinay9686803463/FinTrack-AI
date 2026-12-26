@@ -15,6 +15,7 @@ from app.schemas.notifications import (
     Preferences,
 )
 from app.services import reminders
+from app.services.insight_reviews import inbox_filter
 
 router = APIRouter(
     prefix="/notifications",
@@ -32,7 +33,7 @@ def list_notifications(
     unread_only: bool = False,
     kind: str | None = Query(None, max_length=32),
 ):
-    stmt = owned(Notification, user.id).where(Notification.dismissed_at.is_(None))
+    stmt = owned(Notification, user.id).where(inbox_filter(), Notification.dismissed_at.is_(None))
     if kind:
         stmt = stmt.where(Notification.notification_type == kind)
     if unread_only:
@@ -60,9 +61,20 @@ def list_notifications(
     }
 
 
+def delivery(db, uid, key):
+    item = db.scalar(
+        owned(Notification, uid)
+        .where(Notification.id == key, inbox_filter(), Notification.dismissed_at.is_(None))
+        .with_for_update()
+    )
+    if not item:
+        raise repo.NotFound("Notification not found.")
+    return item
+
+
 @router.post("/{notification_id}/read", response_model=NotificationResponse)
 def mark_read(notification_id: UUID, user: Verified, db: DB, read: bool = True):
-    item = repo.record(db, Notification, user.id, notification_id, lock=True)
+    item = delivery(db, user.id, notification_id)
     if item.is_read != read:
         item.is_read = read
         item.read_at = datetime.now(UTC) if read else None
@@ -76,6 +88,7 @@ def mark_all_read(user: Verified, db: DB):
         update(Notification)
         .where(
             Notification.user_id == user.id,
+            inbox_filter(),
             ~Notification.is_read,
             Notification.dismissed_at.is_(None),
         )
@@ -87,9 +100,7 @@ def mark_all_read(user: Verified, db: DB):
 
 @router.delete("/{notification_id}", status_code=204)
 def dismiss(notification_id: UUID, user: Verified, db: DB):
-    repo.record(db, Notification, user.id, notification_id, lock=True).dismissed_at = datetime.now(
-        UTC
-    )
+    delivery(db, user.id, notification_id).dismissed_at = datetime.now(UTC)
     db.commit()
 
 

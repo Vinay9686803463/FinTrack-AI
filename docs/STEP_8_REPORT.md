@@ -204,3 +204,9 @@ Add backend receipt API/service tests for invalid/corrupt/oversized/unsafe/path-
 The isolated run passed the 45 initial backend report/workflow cases. The expanded owner test and both new tabular cases then passed separately. Both dedicated browser scenarios and 79 frontend tests passed. The existing login test timed out under default Vitest parallelism. The full two-worker run succeeded with unchanged timeouts. Ruff check, format check, frontend lint and production build passed.
 
 This run used PostgreSQL 16.2 on password-protected loopback and Chromium. The host blocked PostgreSQL Unix sockets, so browser provisioning was adapted in memory. The repository harness is unchanged. Full project CI and the remaining Step 8I work are pending.
+
+## Step 8I local update
+
+See [Notifications](NOTIFICATIONS.md) and [Administration](ADMINISTRATION.md). The patch reuses existing tables. It adds inbox delivery separate from insight review, password change notices, administrative metrics, announcement publication and withdrawal, registration control and a scoped audit view.
+
+Local evidence includes 54 backend tests in the initial admin/auth/workflow pass and 36 in an overlapping follow-up selection covering insight delivery. The frontend passed lint, build and 83 unit tests. Both dedicated admin-inbox browser cases passed with disposable loopback PostgreSQL and headless Chromium using an in-memory transport adaptation for the test environment. Full browser regression and CI remain outstanding. No deployment or live provider verification.

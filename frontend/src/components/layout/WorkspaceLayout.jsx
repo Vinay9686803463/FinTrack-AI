@@ -92,7 +92,7 @@ export default function WorkspaceLayout() {
 
   const nav = (
     <nav className="workspace-nav" aria-label="Workspace">
-      {links.map(({ to, label, icon: Icon, end, group }) => (
+      {links.filter(item => !item.admin || user?.role === 'ADMIN').map(({ to, label, icon: Icon, end, group }) => (
         <Fragment key={to}>
         {group && <p className="nav-section">{group}</p>}
         <NavLink aria-label={label} title={label} to={to} end={end} className={({ isActive }) => `workspace-link${isActive ? ' active' : ''}`} onClick={() => menu.current.close()}>

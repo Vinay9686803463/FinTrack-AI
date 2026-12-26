@@ -106,13 +106,13 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 
 ### Administration
 
-- [ ] 34. Admin dashboard — Step 13
+- [x] 34. Admin dashboard — Step 8I
 - [ ] 35. User management — Step 13
 - [ ] 36. Default category management — Step 13
-- [ ] 37. Platform analytics — Step 13
-- [ ] 38. Announcements — Step 13
-- [ ] 39. Audit logs — Step 13 (auth and finance events recorded; admin viewer pending)
-- [ ] 40. System settings — Step 13
+- [x] 37. Aggregate platform analytics — Step 8I
+- [x] 38. Announcements and withdrawal — Step 8I
+- [x] 39. Administrative audit viewer for announcements and registration — Step 8I
+- [ ] 40. System settings — registration control available in 8I, broader management pending
 
 ### Operations
 

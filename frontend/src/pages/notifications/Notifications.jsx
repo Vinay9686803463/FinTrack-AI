@@ -11,7 +11,7 @@ const switches = {
   recurring_reminders_enabled: 'Recurring transactions', subscription_reminders_enabled: 'Subscriptions',
   budget_alerts_enabled: 'Budget alerts',
 }
-const types = ['BILL_REMINDER', 'SUBSCRIPTION_RENEWAL', 'RECURRING_TRANSACTION', 'RECURRING_FAILED', 'BUDGET_ALERT', 'GOAL_ACHIEVEMENT']
+const types = ['BILL_REMINDER', 'SUBSCRIPTION_RENEWAL', 'RECURRING_TRANSACTION', 'RECURRING_FAILED', 'BUDGET_ALERT', 'GOAL_ACHIEVEMENT', 'SYSTEM', 'UNUSUAL_SPENDING', 'IMPORT_COMPLETED', 'MONTHLY_REPORT']
 const preferencesPath = '/notifications/preferences'
 
 function Preferences({ save, busy }) {
@@ -25,7 +25,7 @@ function Preferences({ save, busy }) {
     <summary className="panel-title">Reminder preferences</summary>
     <QueryState query={prefs} label="reminder preferences" />
     {prefs.data && <form className="stack preference-list" onSubmit={submit}>
-      <p className="muted">Choose which new reminders appear in your inbox.</p>
+      <p className="muted">Choose future reminders. In-app notifications also control new announcements and insight alerts. Password changes are always reported.</p>
       {Object.entries(switches).map(([key, label]) => <label className="row" key={key}>
         <input name={key} type="checkbox" defaultChecked={prefs.data[key]} />{label}
       </label>)}
@@ -62,10 +62,11 @@ export default function Notifications() {
       </div>
       <QueryState query={inbox} label="notifications" />
       {inbox.data?.items.length === 0 && <p className="empty">No notifications here. Check reminders to look for upcoming payments.</p>}
-      {inbox.data?.items.map(item => <article className="plan-row stack" key={item.id}>
+      {inbox.data?.items.map(item => <article className="plan-row stack" style={{ overflowWrap: 'anywhere' }} key={item.id}>
         <div className="row">
           {!item.is_read && <span className="pill income">Unread</span>}
           <h2 className="panel-title">{item.title}</h2>
+          <span className="muted">{item.entity_type === 'announcement' ? 'Announcement' : item.notification_type?.replaceAll('_', ' ')}</span>
           <time className="muted" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
         </div>
         <p>{item.message}</p>
@@ -74,7 +75,9 @@ export default function Notifications() {
           <button className="btn btn-secondary" disabled={busy} onClick={() => update.submit({ path: `${item.id}/read?read=${!item.is_read}` })}>
             Mark {item.is_read ? 'unread' : 'read'}
           </button>
-          <button className="btn btn-secondary" disabled={busy} onClick={() => update.submit({ path: item.id, method: 'delete' })}>Dismiss</button>
+          <button className="btn btn-secondary" disabled={busy} onClick={() => update.submit({ path: item.id, method: 'delete' })}>
+            {item.entity_type === 'insight' ? 'Dismiss alert only' : 'Dismiss'}
+          </button>
         </div>
       </article>)}
       {inbox.data && <Pagination data={inbox.data} go={page => setParams({ ...filters, page })} />}

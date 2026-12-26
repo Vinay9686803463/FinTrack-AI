@@ -427,6 +427,15 @@ async def test_insight_review_persistence_via_api(app, engine):
         large = next(
             item for item in anomalies[ad.ANOMALY_LARGE_EXPENSE] if item["entity_id"] == spike_id
         )
+        inbox = (await c.get("notifications?kind=UNUSUAL_SPENDING")).json()
+        assert inbox["unread_count"] >= 1
+        assert (await c.post("notifications/read-all")).is_success
+        assert (await c.delete(f"notifications/{inbox['items'][0]['id']}")).is_success
+        assert (await c.delete(f"notifications/{large['review_id']}")).status_code == 404
+        assert (await c.post("anomaly/generate")).json()["created"] == 0
+        assert (await c.get("notifications")).json()["unread_count"] == 0
+        history = (await c.get("anomaly/history")).json()["items"]
+        assert all(not row["acknowledged"] and not row["dismissed"] for row in history)
         assert large["acknowledged"] is False
         ack = await c.post(f"anomaly/{large['id']}/acknowledge")
         assert ack.status_code == 200 and ack.json()["acknowledged"] is True

@@ -637,9 +637,9 @@ def persist_user_anomalies(
     """Persist new findings as reviewable notification rows without touching prior reviews."""
     grouped = detect_all_user_anomalies(db, user_id, currency, today=today)
     items = [item for group in grouped.values() for item in group]
-    created = 0
+    new_keys = []
     for item in items:
-        created += reviews.persist(
+        if reviews.persist(
             db,
             user_id,
             key=item.dedupe_key,
@@ -649,6 +649,9 @@ def persist_user_anomalies(
             entity_type=item.entity_type,
             entity_id=item.entity_id,
             action_url=item.action_url,
-        )
+        ):
+            new_keys.append(item.dedupe_key)
+    reviews.deliver(db, user_id, new_keys)
+    created = len(new_keys)
     db.commit()
     return {"created": created, "total": len(items), "currency": currency}

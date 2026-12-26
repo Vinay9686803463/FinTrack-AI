@@ -422,9 +422,9 @@ def persist_recommendations(
 ) -> dict:
     """Persist new recommendations as reviewable rows without overwriting decisions."""
     items = generate_all_recommendations(db, user_id, currency, today=today)
-    created = 0
+    new_keys = []
     for item in items:
-        created += reviews.persist(
+        if reviews.persist(
             db,
             user_id,
             key=item.dedupe_key,
@@ -434,6 +434,9 @@ def persist_recommendations(
             entity_type=item.entity_type,
             entity_id=item.entity_id,
             action_url=item.action_url,
-        )
+        ):
+            new_keys.append(item.dedupe_key)
+    reviews.deliver(db, user_id, new_keys)
+    created = len(new_keys)
     db.commit()
     return {"created": created, "total": len(items), "currency": currency}

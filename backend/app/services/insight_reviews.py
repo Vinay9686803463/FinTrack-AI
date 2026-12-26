@@ -141,3 +141,50 @@ def history(db: Session, user_id: UUID, prefix: str) -> list[dict]:
         }
         for row in rows
     ]
+
+
+def inbox_filter():
+    """Review history is private state. Only separate inbox deliveries are editable."""
+    return Notification.dedupe_key.is_(None) | ~(
+        Notification.dedupe_key.startswith("anomaly:") | Notification.dedupe_key.startswith("rec:")
+    )
+
+
+def deliver(db, user_id, keys):
+    """Insert delivery copies once for newly generated reviews in the same transaction."""
+    from sqlalchemy import String, cast, func, literal, select
+
+    from app.services.reminders import preferences
+
+    if not keys or not preferences(db, user_id).in_app_enabled:
+        return
+    data = select(
+        func.gen_random_uuid(),
+        Notification.user_id,
+        Notification.title,
+        Notification.message,
+        Notification.notification_type,
+        Notification.entity_id,
+        literal("insight"),
+        literal("inbox:") + cast(Notification.id, String),
+    ).where(Notification.user_id == user_id, Notification.dedupe_key.in_(keys))
+    db.execute(
+        insert(Notification)
+        .from_select(
+            [
+                "id",
+                "user_id",
+                "title",
+                "message",
+                "notification_type",
+                "entity_id",
+                "entity_type",
+                "dedupe_key",
+            ],
+            data,
+        )
+        .on_conflict_do_nothing(
+            index_elements=["user_id", "dedupe_key"],
+            index_where=Notification.dedupe_key.is_not(None),
+        )
+    )

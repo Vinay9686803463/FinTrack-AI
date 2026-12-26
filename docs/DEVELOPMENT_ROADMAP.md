@@ -104,8 +104,7 @@ useful behavior when history is insufficient.
 
 ### Step 13 — Platform administration (34–40)
 
-Build the admin dashboard, user management, default category management,
-platform analytics, announcements, audit logs and system settings. Verify
+Step 8I added the dashboard, aggregate analytics, announcements, scoped audit viewer and registration control. Remaining work includes user management and default category management. Verify
 role boundaries, redaction and aggregate-only analytics. Platform admins
 must never be able to inspect private transactions.
 

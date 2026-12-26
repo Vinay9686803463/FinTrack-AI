@@ -43,6 +43,8 @@ def main() -> None:
         with Session(engine) as db, db.begin():
             assert seed_categories(db) == 30
         owner = account(engine)
+        # Only this disposable database receives the synthetic administrator.
+        account(engine, email="admin@example.com", role="ADMIN", full_name="Test Administrator")
         with Session(engine) as db, db.begin():
             bank = Account(user_id=owner, name="Bank", account_type="BANK", opening_balance=10000)
             db.add(bank)

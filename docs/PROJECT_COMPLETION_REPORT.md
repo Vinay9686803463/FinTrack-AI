@@ -459,3 +459,9 @@ Finish 8E-A/B/C/D: add category/budget/recurring/savings-goal forecast coverage 
 ## Step 8H local verification update
 
 Report-specific charts, summary cards, annual selection, keyboard-scrollable tables, shared PDF sections and expanded download checks are in the [Step 8 report](STEP_8_REPORT.md). Validation included the targeted backend workflows, two real browser download scenarios and all 79 frontend tests. No changes to the development database, migrations, credentials, auto-sync or CI. Continue with Step 8I notification center and administration. Full regression and release verification remain pending.
+
+## Step 8I local update
+
+See [Notifications](NOTIFICATIONS.md) and [Administration](ADMINISTRATION.md). The patch reuses existing tables. It adds inbox delivery separate from insight review, password change notices, administrative metrics, announcement publication and withdrawal, registration control and a scoped audit view.
+
+Local evidence includes 54 backend tests in the initial admin/auth/workflow pass and 36 in an overlapping follow-up selection covering insight delivery. The frontend passed lint, build and 83 unit tests. Both dedicated admin-inbox browser cases passed with disposable loopback PostgreSQL and headless Chromium using an in-memory transport adaptation for the test environment. Full browser regression and CI remain outstanding. No deployment or live provider verification.
