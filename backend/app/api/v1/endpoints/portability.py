@@ -121,6 +121,72 @@ def xlsx_export(
     )
 
 
+def _report_preview(db, uid, filters):
+    from app.schemas.analytics import Filters
+    from app.services.analytics_service import Report
+
+    options = filters.model_dump(exclude={"report"})
+    if filters.report == "custom" and not filters.start_date:
+        raise repo.FinanceError("Choose a custom date range.")
+    report = Report(db, uid, Filters(**options))
+    w = report.window
+    totals = report.comparison()["current"]
+    transactions = []
+    scope = dict(
+        currency=w.currency,
+        date_from=w.start,
+        date_to=w.end,
+        category_id=w.category_id,
+        account_id=w.account_id,
+    )
+    kind = (
+        "INCOME"
+        if filters.report == "income"
+        else "EXPENSE"
+        if filters.report == "expenses"
+        else None
+    )
+    include_transfers = filters.report not in ("statement", "income", "expenses", "cashflow")
+    for item in exports.ledger(
+        db, uid, dict(**scope, include_transfers=include_transfers, kind=kind), 100
+    ):
+        transactions.append(
+            {
+                "date": str(item.transaction_date),
+                "type": item.transaction_type,
+                "title": item.title,
+                "account": item.account_name,
+                "amount": f"{item.amount:.2f}",
+                "currency": item.currency,
+            }
+        )
+    return {
+        "report": filters.report,
+        "currency": w.currency,
+        "start_date": str(w.start),
+        "end_date": str(w.end),
+        "totals": {
+            k: (None if totals.get(k) is None else str(totals.get(k)))
+            for k in (
+                "income",
+                "expenses",
+                "net_savings",
+                "savings_rate",
+                "assets",
+                "liabilities",
+                "net_worth",
+                "transactions",
+            )
+        },
+        "transactions": transactions,
+    }
+
+
+@downloads.get("/reports/preview")
+def report_preview(user: Verified, db: DB, filters: Annotated[schema.PdfFilters, Query()]):
+    return _report_preview(db, user.id, filters)
+
+
 @downloads.get(
     "/reports/pdf",
     response_class=Response,

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import { Field } from '../../components/common/FinanceControls'
 import { ChoiceState, DownloadButton, PageHead, Select } from '../../components/common/WorkflowControls'
+import { useFinanceQuery } from '../../hooks/useFinance'
+import { api } from '../../services/api'
 import { useChoices } from '../../hooks/useWorkflow'
 import { todayISO } from '../../utils/money'
 
@@ -50,6 +52,16 @@ export default function Reports({ csv = false }) {
   const invalid = monthly ? !month || month > today.slice(0, 7) || month < '1900-01' :
     (!csv && (report === 'custom' || range.start || range.end) && (!range.start || !range.end || range.end > today)) ||
     (range.start && range.end && range.start > range.end)
+  const preview = useFinanceQuery(
+    ['report-preview', csv ? 'csv' : report, JSON.stringify(filters)],
+    (signal) => {
+      if (csv || invalid) return Promise.resolve(null)
+      const params = new URLSearchParams()
+      for (const [k, v] of Object.entries(filters)) { if (v !== '' && v != null) params.append(k, v) }
+      return api.get(`/reports/preview?${params.toString()}`, { private: true, signal }).then((r) => r.data)
+    },
+    { enabled: !csv && !invalid, staleTime: 30000 }
+  )
   return <div className="stack">
     <PageHead title={csv ? 'Export data' : 'Financial reports'} description={csv ?
       'Download up to 10,000 records per CSV.' : 'Download a private PDF using the same totals as Analytics.'}>
@@ -85,5 +97,33 @@ export default function Reports({ csv = false }) {
           filters={filters}>Download XLSX</DownloadButton>}
       </div>
     </section>
+    {!csv && <section className="panel stack">
+      <h2 className="panel-title">Preview</h2>
+      {preview.isLoading && <p className="muted">Loading preview…</p>}
+      {preview.error && <p role="alert">Could not load preview.</p>}
+      {preview.data && <>
+        <p className="muted">{preview.data.start_date} to {preview.data.end_date} · {preview.data.currency || 'Default currency'}</p>
+        <div className="stat-grid">
+          {[
+            ['Income', preview.data.totals?.income],
+            ['Expenses', preview.data.totals?.expenses],
+            ['Net savings', preview.data.totals?.net_savings],
+            ['Transactions', preview.data.totals?.transactions],
+          ].map(([label, value]) => (
+            <article key={label} className="stat-card"><p className="stat-label">{label}</p><p className="stat-value">{value ?? '—'}</p></article>
+          ))}
+        </div>
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Date</th><th>Type</th><th>Title</th><th>Account</th><th>Amount</th></tr></thead>
+            <tbody>
+              {(preview.data.transactions || []).length === 0
+                ? <tr><td colSpan="5" className="muted">No transactions for this report.</td></tr>
+                : preview.data.transactions.map((t, i) => <tr key={i}><td>{t.date}</td><td>{t.type}</td><td>{t.title}</td><td>{t.account}</td><td>{t.currency} {t.amount}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      </>}
+    </section>}
   </div>
 }
