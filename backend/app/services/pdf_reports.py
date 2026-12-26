@@ -18,11 +18,20 @@ from app.services.analytics_service import Report
 
 TITLES = {
     "monthly": "Monthly financial report",
+    "annual": "Annual financial summary",
     "custom": "Financial report",
     "statement": "Income and expense statement",
+    "income": "Income report",
+    "expenses": "Expense report",
     "categories": "Category spending",
     "accounts": "Account balances",
     "transactions": "Transaction statement",
+    "cashflow": "Cash-flow report",
+    "budgets": "Budget utilization report",
+    "goals": "Savings goal progress report",
+    "forecast": "Financial forecast summary",
+    "anomalies": "Unusual spending report",
+    "savings": "Smart savings recommendations report",
     "commitments": "Subscriptions and bills",
 }
 FONT = "FinTrackSans"
@@ -164,6 +173,7 @@ def generate(db, uid, filters):
         doc.line("Account balances", heading=True)
         for row in report.accounts():
             doc.line(row["name"], money(row["balance"]))
+
     scope = dict(
         currency=w.currency,
         date_from=w.start,
@@ -171,25 +181,88 @@ def generate(db, uid, filters):
         category_id=w.category_id,
         account_id=w.account_id,
     )
-    if filters.report in ("monthly", "custom", "transactions", "statement"):
+    if filters.report in ("monthly", "annual", "custom", "transactions", "statement", "income", "expenses", "cashflow"):
         doc.line("Transactions", heading=True)
-        for item in exports.ledger(
-            db, uid, dict(**scope, include_transfers=filters.report != "statement"), 1000
-        ):
-            doc.line(
-                f"{item.transaction_date}   {item.transaction_type}   "
-                f"{item.title} · {item.account_name}",
-                money(item.amount),
-            )
+        kind = "INCOME" if filters.report == "income" else "EXPENSE" if filters.report == "expenses" else None
+        include_transfers = filters.report not in ("statement", "income", "expenses", "cashflow")
+        for item in exports.ledger(db, uid, dict(**scope, include_transfers=include_transfers, kind=kind), 1000):
+            doc.line(f"{item.transaction_date}   {item.transaction_type}   {item.title} · {item.account_name}", money(item.amount))
             if item.description and item.description != item.title:
                 doc.line(item.description)
-    if filters.report in ("monthly", "custom", "commitments"):
+    if filters.report in ("monthly", "annual", "custom", "cashflow", "statement", "income", "expenses"):
+        doc.line("Cash flow", heading=True)
+        doc.line("Income", money(totals["income"]))
+        doc.line("Expenses", money(totals["expenses"]))
+        doc.line("Net savings", money(totals["net_savings"]))
+    if filters.report in ("monthly", "annual", "custom", "budgets"):
+        doc.line("Budget utilization", heading=True)
+        from app.services import budget_service
+        try:
+            for row in budget_service.list_budgets(db, uid, currency=w.currency):
+                doc.line(f"{row.get('name','Budget')} · {row.get('status','')}", f"spent {money(row.get('spent_amount'))} / {money(row.get('amount'))}")
+        except Exception:
+            doc.line("Budget data unavailable for this report.")
+    if filters.report in ("monthly", "annual", "custom", "goals"):
+        doc.line("Savings goal progress", heading=True)
+        from app.services import goal_service
+        try:
+            for row in goal_service.list_goals(db, uid):
+                if w.currency and row.get('currency') != w.currency:
+                    continue
+                doc.line(f"{row.get('title','Goal')} · {row.get('status','')}", f"{money(row.get('current_amount'))} / {money(row.get('target_amount'))}")
+        except Exception:
+            doc.line("Goal data unavailable for this report.")
+    if filters.report in ("monthly", "annual", "custom", "forecast"):
+        doc.line("Financial forecast summary", heading=True)
+        doc.line("Forecasts are estimates based on historical records, not guarantees.")
+        from app.services import forecasting_service as fs
+        try:
+            result = fs.generate_forecast(db, uid, currency=w.currency, months_ahead=3)
+            for p in result.get("projections", []):
+                doc.line(f"{p['projection_month']} · {p['projection_label']}", f"expenses {money(p['projected_expenses'])} / savings {money(p['projected_savings'])}")
+        except Exception:
+            doc.line("Forecast unavailable for the selected data.")
+    if filters.report in ("monthly", "annual", "custom", "anomalies"):
+        doc.line("Unusual spending summary", heading=True)
+        doc.line("Signals are not confirmed fraud.")
+        from app.services import anomaly_detection as ad
+        try:
+            items = []
+            for fn in (ad.detect_large_expense, ad.detect_spending_increase, ad.detect_unusual_merchant, ad.detect_potential_duplicate, ad.detect_unusual_frequency):
+                try:
+                    items.extend(fn(db, uid, w.currency))
+                except TypeError:
+                    try:
+                        items.extend(fn(db, uid))
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+            for item in items[:50]:
+                severity = getattr(item, 'severity', 'info')
+                title = getattr(item, 'title', 'Signal')
+                amount = getattr(item, 'amount', None)
+                doc.line(f"{str(severity).upper()} · {title}", money(amount))
+        except Exception:
+            doc.line("Unusual spending data unavailable for this report.")
+    if filters.report in ("monthly", "annual", "custom", "savings"):
+        doc.line("Smart savings recommendations", heading=True)
+        doc.line("Estimates are not guarantees.")
+        from app.services import savings_recommendations as sr
+        try:
+            items = sr.generate_all_recommendations(db, uid, w.currency)
+            for item in items[:50]:
+                priority = getattr(item, 'priority', 'info')
+                title = getattr(item, 'title', 'Recommendation')
+                amount = getattr(item, 'estimated_potential_savings', None)
+                doc.line(f"{str(priority).upper()} · {title}", money(amount))
+        except Exception:
+            doc.line("Savings recommendation data unavailable for this report.")
+    if filters.report in ("monthly", "annual", "custom", "commitments"):
         for kind in ("bills", "subscriptions"):
             doc.line(kind.capitalize() + " · due or next renewal in period", heading=True)
             doc.line("Schedule amounts are shown for reference only.")
-            for day, name, amount, _, status, _ref in exports.obligations(
-                db, uid, kind, Export(**scope)
-            ):
+            for day, name, amount, _, status, _ref in exports.obligations(db, uid, kind, Export(**scope)):
                 doc.line(f"{day}   {status}   {name}", money(amount))
     doc.canvas.save()
     return doc.buffer.getvalue()

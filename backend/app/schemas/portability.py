@@ -86,5 +86,20 @@ class PdfFilters(Input):
     account_id: UUID | None = None
     category_id: UUID | None = None
     report: Literal[
-        "monthly", "custom", "statement", "categories", "accounts", "transactions", "commitments"
+        "monthly",
+        "annual",
+        "custom",
+        "statement",
+        "income",
+        "expenses",
+        "categories",
+        "accounts",
+        "transactions",
+        "cashflow",
+        "budgets",
+        "goals",
+        "forecast",
+        "anomalies",
+        "savings",
+        "commitments",
     ] = "monthly"
