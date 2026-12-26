@@ -84,12 +84,14 @@ test('conversation selection, rename and delete call the API', async () => {
   expect(finance.aiDeleteConversation).toHaveBeenCalledWith('c1')
 })
 
-test('granting consent calls the consent endpoint', async () => {
+test('granting consent immediately reflects the successful server response', async () => {
   mockApis()
   renderAssistant()
+  expect(await screen.findByText('Consent: Required before sending data to AI')).toBeVisible()
   await screen.findByText('Budget chat')
   await userEvent.click(screen.getByRole('button', { name: 'Grant consent' }))
   expect(finance.aiConsent).toHaveBeenCalledWith(true)
+  expect(await screen.findByText('Consent: Granted')).toBeVisible()
 })
 
 test('the send button is disabled until consent and provider are available', async () => {

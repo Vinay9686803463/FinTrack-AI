@@ -51,9 +51,8 @@ export default function Assistant() {
 
   const consent = useMutation({
     mutationFn: (granted) => finance.aiConsent(granted),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [...scope, 'ai-status'] })
-
+    onSuccess: (serverStatus) => {
+      qc.setQueryData([...scope, 'ai-status'], serverStatus)
     },
     onError: (e) => toast.error(e.response?.data?.error?.message || 'Could not update consent.'),
   })

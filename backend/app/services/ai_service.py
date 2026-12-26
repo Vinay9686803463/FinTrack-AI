@@ -179,13 +179,14 @@ class AIService:
         db.refresh(prefs)
         return self.status(db, user_id)
 
-    def reserve_quota(self, db: Session, user_id: UUID) -> None:
+    def reserve_quota(self, db: Session, user_id: UUID) -> date:
         limit = self.settings.ai_daily_request_limit
+        usage_date = self._today()
         stmt = (
             insert(AIUsageDaily)
             .values(
                 user_id=user_id,
-                usage_date=self._today(),
+                usage_date=usage_date,
                 request_count=1,
                 prompt_tokens=0,
                 response_tokens=0,
@@ -201,11 +202,17 @@ class AIService:
         if count is None:
             db.rollback()
             raise AIUnavailable("AI daily limit reached. Try again later.")
+        return usage_date
 
-    def record_usage(self, db: Session, user_id: UUID, usage: AIUsage) -> None:
+    def record_usage(
+        self, db: Session, user_id: UUID, usage: AIUsage, *, usage_date: date | None = None
+    ) -> None:
         db.execute(
             update(AIUsageDaily)
-            .where(AIUsageDaily.user_id == user_id, AIUsageDaily.usage_date == self._today())
+            .where(
+                AIUsageDaily.user_id == user_id,
+                AIUsageDaily.usage_date == (usage_date or self._today()),
+            )
             .values(
                 prompt_tokens=AIUsageDaily.prompt_tokens + (usage.prompt_tokens or 0),
                 response_tokens=AIUsageDaily.response_tokens + (usage.response_tokens or 0),
@@ -241,10 +248,10 @@ class AIService:
                 raise AIUnavailable("AI data consent is required.")
             if not self.settings.gemini_api_key:
                 raise AIUnavailable("AI provider is unavailable.")
-        self.reserve_quota(db, user_id)
+        usage_date = self.reserve_quota(db, user_id)
         db.commit()  # persist quota reservation before external call
         result = self.provider.generate(prompt=prompt, system=system, schema=None)
-        self.record_usage(db, user_id, result.usage)
+        self.record_usage(db, user_id, result.usage, usage_date=usage_date)
         logger.info(
             "ai.request",
             extra={

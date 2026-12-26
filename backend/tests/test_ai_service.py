@@ -76,6 +76,25 @@ def test_ai_consent_revocation(db):
     assert settings.ai_data_consent_at is None
 
 
+def test_ai_usage_tokens_stay_on_quota_reservation_utc_date(db, monkeypatch):
+    from datetime import date
+
+    user = mk_user(db, "midnight@example.com")
+    svc = AIService(
+        Settings(_env_file=None, app_env="test"),
+        provider=MockAIProvider(text="hello"),
+    )
+    dates = iter([date(2026, 12, 31), date(2027, 1, 1)])
+    monkeypatch.setattr(svc, "_today", lambda: next(dates))
+
+    svc.generate_text(db=db, user_id=user.id, prompt="ok", system="s", consented=True)
+
+    rows = db.scalars(select(AIUsageDaily).where(AIUsageDaily.user_id == user.id)).all()
+    assert [(row.usage_date, row.request_count, row.prompt_tokens) for row in rows] == [
+        (date(2026, 12, 31), 1, 1)
+    ]
+
+
 def test_is_prompt_injection():
     from app.services.ai_assistant_service import is_prompt_injection
 
