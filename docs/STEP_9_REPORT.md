@@ -51,11 +51,50 @@
 - Backend quality gates: `python -m pip check` → **No broken requirements found**; `python -m ruff check .` → **All checks passed**; `python -m ruff format --check .` → **188 files already formatted**.
 - Full backend: `python -m pytest -q` → **384 passed in 277.93s (0:04:37)**.
 
-## Remaining limitations
+## Remaining limitations (9A)
 - No code hardening changes applied for Step 9A (audit-only checkpoint).
 - No live Google/SMTP/Upstash/Neon verification.
-- Step 9B–9G not started.
 - Step 8J reverse patch compatibility check not executed (patch file not present).
 
 ## Step 9A completion status
-- **Step 9A complete (audit + verification checkpoint).** No confirmed exploitable auth/session vulnerability required a code fix. Full backend verification passed. No 9B–9G work started.
+- **Step 9A complete (audit + verification checkpoint).** No confirmed exploitable auth/session vulnerability required a code fix. Full backend verification passed.
+
+---
+
+## Step 9B — API Security Hardening (this checkpoint)
+
+### Baseline reconciliation
+- Actual repo state verified: `HEAD=origin/main=fa28a2a6cc3cb25b6913593c551aa510361e74a0`, branch `main`, `0/0` ahead/behind, clean worktree at start.
+- Note: this differs from the earlier user-stated baseline `3a7346f...`; no reset/discard performed. All work preserved.
+
+### API endpoint inventory (source: `app/api/v1/endpoints/*`)
+- **Public/unauthenticated (by design):** `GET /v1/health`, `GET /v1/health/database` (health), `GET /v1/auth/config`, `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `POST /v1/auth/verify-email`, `POST /v1/auth/resend-verification`, `POST /v1/auth/forgot-password`, `POST /v1/auth/reset-password`, `GET /v1/auth/google`, `GET /v1/auth/google/callback` (state/nonce/PKCE protected). Auth endpoints still enforce CSRF origin/header on non-safe methods and rate limits.
+- **Authenticated (session/verified user):** auth me/sessions/logout/change-password/google link; profile/settings; accounts/categories/tags/transactions/transfers/budgets/goals/schedules/bills/notifications/receipts/analytics/forecast/anomaly/savings/AI/reports+exports/imports. All use `Verified` dependency (active+verified) and router/endpoint CSRF dependencies where configured.
+- **Owner-scoped:** financial/AI/receipt/import/report resources queried by authenticated user id through service/repository ownership filters (`owned()`/record lookups / user_id scoped queries).
+- **Administrator-only:** `GET /v1/admin/overview`, admin announcement/registration endpoints, `GET /v1/auth/admin-check` (require admin role guard).
+- **External callback:** `GET /v1/auth/google/callback` (signed flow cookie + state/nonce/PKCE/ID-token validation).
+
+### Controls verified (evidence)
+- Authn/authz: `Verified`/`require_admin` dependencies; active DB session check in `get_current_user`.
+- CSRF/CORS: exact Origin allowlist + `X-FinTrack-CSRF` for non-safe methods; allowlist configured in settings.
+- Rate limiting: auth endpoints + workflow/receipt limits; hashed subjects.
+- Input validation: Pydantic schemas (`extra=forbid` on auth inputs), typed UUID/path/query params, FastAPI validation.
+- Uploads: receipt upload reads bounded bytes (`MAX_RECEIPT_BYTES+1`) and validates via receipt service/storage; owner-scoped access.
+- Exports/reports: owner-scoped queries; CSV/XLSX formula-injection-safe escaping in export path (covered by tests).
+- Error/log redaction: internal failure redaction covered by `tests/test_security.py`; sanitized auth/google failure handling.
+
+### Findings (9B)
+- **No new critical/high confirmed vulnerability fixed in this checkpoint.**
+- **Medium (informational):** no explicit global request-body size middleware observed; uploads are bounded by endpoint/service checks. Recommend confirming reverse-proxy/body-size limits in deployment (Step 10).
+- **Low (informational):** dependency vulnerability scanning not fully executed here (no new tool install); `pip check` passed (compatibility only).
+
+### Regression tests added
+- None added (existing coverage already includes auth/security, admin role guard, receipts, reports/exports owner isolation/unauthorized, workflows/finance ownership paths, AI endpoints).
+
+### Verification (9B)
+- Targeted: `python -m pytest -q tests/test_security.py tests/test_admin_api.py tests/test_receipts_api.py tests/test_reports_exports.py tests/test_ai_chat.py tests/test_ai_api.py tests/test_workflows.py tests/test_step4_finance.py` → **93 passed**.
+- `python -m pip check` → pass; `ruff check .` → pass; `ruff format --check .` → pass.
+- Full backend `python -m pytest -q` on fa28a2a: **384 passed in 248.09s (0:04:08)**.
+
+### Step 9B status
+- **Step 9B complete (evidence/audit checkpoint).** No new critical/high confirmed API security vulnerability required a code fix. Existing controls and regression coverage verified; no 9C–9G work started.

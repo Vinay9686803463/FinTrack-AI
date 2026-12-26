@@ -36,3 +36,28 @@
 - No live Google/SMTP/Upstash/production deployment verification.
 - No penetration test / DAST / dependency CVE audit beyond `pip check`.
 - Step 9B–9G controls (endpoint IDOR sweep, headers/CSP review, upload hardening, DB perf, frontend perf, AI security) not audited in this checkpoint.
+
+
+## Step 9B — API Security Hardening (evidence checkpoint)
+
+### Endpoint classes reviewed
+- Public: health, auth config/register/login/refresh/verify/resend/forgot/reset/google start/callback (protected by CSRF/rate limits/state as applicable).
+- Authenticated owner-scoped: accounts/transactions/categories/tags/transfers/budgets/goals/schedules/bills/notifications/receipts/analytics/forecast/anomaly/savings/AI/imports/reports/exports/profile/settings.
+- Admin-only: admin overview/announcements/registration, auth admin-check.
+- External callback: Google OAuth callback.
+
+### Evidence
+- Owner-scoping/authz enforced via `Verified`/`require_admin` and user-id scoped service/repo queries.
+- CSRF exact-origin+header guard for non-safe methods; CORS allowlist.
+- Input validation via Pydantic schemas / typed params; uploads bounded (`MAX_RECEIPT_BYTES`) and validated.
+- CSV/XLSX formula-injection-safe export escaping covered by tests.
+- Existing regression tests passed (targeted 93 passed): security/admin/receipts/reports/AI/workflows/finance.
+
+### 9B findings
+| ID | Severity | Area | Finding | Status |
+|---|---|---|---|---|
+| B-01 | Informational | Request size | No explicit global request-body size middleware observed; endpoint/service-specific bounds exist (e.g., receipts). Confirm proxy/body limits in deployment. | Open (deployment/config) |
+| B-02 | Informational | Dependency audit | `pip check` passed (compatibility). No full CVE advisory scan executed in this run. | Open |
+
+### 9B result
+- No new critical/high confirmed API vuln fixed. Full backend pytest on `fa28a2a`: **384 passed** (plus targeted 93 passed).
