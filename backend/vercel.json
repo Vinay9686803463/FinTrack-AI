@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "functions": {
+    "main.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{tests/**,scripts/**,.venv/**,.local-pg/**,.receipts/**,.mail/**,alembic/**,alembic.ini,pyproject.toml,requirements-dev.txt,.env,.env.*,__pycache__/**,.pytest_cache/**,.ruff_cache/**}"
+    }
+  },
+  "schedules": {
+    "fintrack-due-tasks": {
+      "schedule": "15 0 * * *",
+      "path": "/api/v1/tasks/run",
+      "requestMethod": "POST"
+    }
+  }
+}

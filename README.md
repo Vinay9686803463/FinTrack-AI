@@ -7,8 +7,10 @@ saving, with INR as the default currency and separate totals per currency.
 It pairs a React web client with a versioned FastAPI
 service. Verified users can manage accounts, transactions, transfers, categories
 and private receipts, set budgets and savings goals, plan recurring payments,
-and import and report on their data.
-AI and machine learning features remain planned.
+and import and report on their data. Consent-based AI assistant, receipt
+extraction and categorization features run against a mock provider in local
+tests and require a server-side Gemini key for live use. Machine-learning
+forecasting remains under the roadmap.
 
 ## Current status
 
@@ -34,9 +36,27 @@ AI and machine learning features remain planned.
   and capped rollover; `/goals` for targets and reversible allocations of
   existing funds. Dashboard and analytics show spending against limits,
   category splits, period changes, goal deadlines and six months of
-  contributions. Planning does not post transactions. Schema head:
-  `0008_planning_integrity` (33 application tables, 30 global categories).
+  contributions. Planning does not post transactions.
   [Verification and status](docs/STEP_7_REPORT.md).
+- **Steps 8–9** — advanced workflows, reports/exports, notifications,
+  administration, AI integration with consent/privacy controls, and the
+  authentication/API/PostgreSQL/AI security and performance audits are recorded
+  in [reports and exports](docs/REPORTS_AND_EXPORTS.md),
+  [AI integration](docs/AI_INTEGRATION.md),
+  [Step 9 report](docs/STEP_9_REPORT.md) and
+  [AI security and privacy](docs/AI_SECURITY_AND_PRIVACY.md). Schema head is
+  `0011_receipt_hash_and_extraction` (35 application tables, 30 categories).
+- **Step 10 (local preparation complete; not deployed)** — production
+  configuration validation, Neon pooled/direct database rules and isolated
+  migration verification, Vercel FastAPI/React configs with same-site `/api`
+  proxy and SPA fallback, configurable private S3 receipt storage, authenticated
+  idempotent scheduled-task trigger, defensive headers/log redaction/health
+  readiness, dependency audits and the path-safe
+  `backend/scripts/verify_step10.sh` gate. See the
+  [Step 10 report](docs/STEP_10_REPORT.md),
+  [deployment guide](docs/DEPLOYMENT_GUIDE.md) and
+  [deployment checklist](docs/DEPLOYMENT_CHECKLIST.md). No live provider,
+  database migration or deployment was performed.
 
 The welcome page is a public preview. After `/register`, verify via the
 local mailbox and sign in at `/login`. `/dashboard` starts empty and shows
@@ -109,28 +129,39 @@ Authentication endpoints are under `/api/v1/auth`; see the
 [API reference](docs/API_REFERENCE.md). With no SMTP host, development mail is
 captured as private `.eml` files in ignored `backend/.mail/`. No external email
 is sent. Private receipt files use ignored `backend/.receipts/` locally;
-serverless use requires a durable private storage adapter.
+production/serverless use is configured with the private S3-compatible adapter
+(`RECEIPT_STORAGE_BACKEND=s3`, see [storage setup](docs/STORAGE_SETUP.md)).
 
 ## Development checks
+
+Run the complete Step 10 local release gate from the repository root (quotes
+required because the path contains a space):
+
+```bash
+backend/scripts/verify_step10.sh
+```
+
+It uses the existing backend virtualenv, disposable test databases, no
+secrets/deployment/commit/push, and fails on skipped tests. Individual commands:
 
 ```bash
 # From backend/
 .venv/bin/python -m pip check
 .venv/bin/python -m ruff check .
 .venv/bin/python -m ruff format --check .
-.venv/bin/python -m pytest -v tests/test_budgets_goals.py
+.venv/bin/python -m app.core.config_check --env-file .env.example
+.venv/bin/python -m pytest -v tests/test_step10.py
 .venv/bin/python -m pytest -v
 .venv/bin/python -m alembic heads
 .venv/bin/python -m alembic history
 .venv/bin/python -m tests.postgres
+.venv/bin/python -m tests.browser
 
 # From frontend/
 npm ls --depth=0
 npm run lint
 npm test
 npm run build
-npm run test:e2e -- e2e/step7.spec.js
-npm run test:e2e
 ```
 
 Tests provision disposable PostgreSQL clusters; they never use SQLite or the
@@ -158,10 +189,19 @@ See [testing](docs/TESTING.md) and the [Step 7 report](docs/STEP_7_REPORT.md) fo
 | [`docs/DATABASE.md`](docs/DATABASE.md) | Sessions, financial calculations and security boundaries |
 | [`docs/DATABASE_SCHEMA.md`](docs/DATABASE_SCHEMA.md) | All 33 tables and fields across revisions |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Runtime, migration and scheduler requirements |
+| [`docs/DEPLOYMENT_GUIDE.md`](docs/DEPLOYMENT_GUIDE.md) | Authorized deployment sequence and manual provider setup |
+| [`docs/DEPLOYMENT_CHECKLIST.md`](docs/DEPLOYMENT_CHECKLIST.md) | Local release gate and post-deploy manual smoke checks |
+| [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md) | Backend/frontend configuration reference and validation CLI |
+| [`docs/NEON_SETUP.md`](docs/NEON_SETUP.md) | Pooled/direct Neon URLs, preflight, migration and seed guidance |
+| [`docs/VERCEL_SETUP.md`](docs/VERCEL_SETUP.md) | Backend/frontend projects, same-site proxy, schedules and headers |
+| [`docs/STORAGE_SETUP.md`](docs/STORAGE_SETUP.md) | Private S3-compatible receipt bucket setup |
+| [`docs/PRODUCTION_SECURITY.md`](docs/PRODUCTION_SECURITY.md) | Hardening, log redaction, monitoring guidance and residual risk |
+| [`docs/ROLLBACK_GUIDE.md`](docs/ROLLBACK_GUIDE.md) | Application/config/database/storage recovery runbook |
+| [`docs/STEP_10_REPORT.md`](docs/STEP_10_REPORT.md) | Step 10A–10I evidence, statuses and remaining manual work |
 | [`docs/ER_DIAGRAM.md`](docs/ER_DIAGRAM.md) | Mermaid relationship diagram |
 | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) | Revisions, verification, seed, backup and recovery |
 | [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) | All 15 development steps |
-| [`docs/FEATURE_CHECKLIST.md`](docs/FEATURE_CHECKLIST.md) | Delivery status of all 44 planned features |
+| [`docs/FEATURE_CHECKLIST.md`](docs/FEATURE_CHECKLIST.md) | Delivery status of all 44 planned features and Step 10 checkpoint |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Backend, frontend and dependent browser regression jobs on pushes and pull requests to `main` |
 
 ## License

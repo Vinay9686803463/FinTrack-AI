@@ -25,9 +25,15 @@ Max file size: 5 MiB (5,242,880 bytes); 30 uploads per verified owner per minute
   `storage_key`, `original_filename`, `content_type`, `size_bytes`,
   `processing_status`, timestamps). `COMPLETED` means stored; no OCR runs.
 - Files are stored through a storage abstraction (`ReceiptStorage`).
-- `RECEIPT_STORAGE_BACKEND=local` is the only adapter. The default root is
-  ignored `backend/.receipts/`; override with `RECEIPT_STORAGE_DIR`. Use a
-  private, non-symlink directory (0700); new files are 0600 and atomically renamed.
+- `RECEIPT_STORAGE_BACKEND=local` (default for development/tests) keeps private
+  files under ignored `backend/.receipts/`; override with
+  `RECEIPT_STORAGE_DIR`. Use a private, non-symlink directory (0700); new files
+  are 0600 and atomically renamed.
+- `RECEIPT_STORAGE_BACKEND=s3` (required in staging/production) stores private
+  owner-scoped objects in a configurable S3-compatible bucket through
+  `S3ReceiptStorage`, with the same authenticated API downloads and error
+  redaction. See [Storage setup](STORAGE_SETUP.md) for bucket provisioning and
+  variables.
 - Uploads use generated owner/transaction/random UUID keys. A failed save
   or commit rolls back metadata and attempts cleanup. Removal commits metadata
   deletion before file cleanup; failed cleanup can leave orphan bytes and
@@ -44,4 +50,7 @@ Max file size: 5 MiB (5,242,880 bytes); 30 uploads per verified owner per minute
 
 ## Production note
 
-Local filesystem storage is **not durable on serverless production platforms**. Configure an external object storage adapter/credentials before production use. No paid cloud resources were created in Step 4.
+Local filesystem storage is **not durable on serverless production platforms**.
+Configure `RECEIPT_STORAGE_BACKEND=s3` with a private bucket and credentials
+before production use (see [Storage setup](STORAGE_SETUP.md)). No live bucket
+or paid cloud resource was created during local Step 10 preparation.

@@ -1,43 +1,33 @@
 # Deployment Preparation (local preparation only)
 
-## Status
-- **Prepared locally:** configuration/docs guidance only.
-- **Not performed:** live deployment, external account creation/changes, Neon migration, DNS, paid services, secret rotation.
+This early preparation note is superseded by the detailed Step 10 guides. Use
+[DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md), [VERCEL_SETUP.md](VERCEL_SETUP.md),
+[NEON_SETUP.md](NEON_SETUP.md), [STORAGE_SETUP.md](STORAGE_SETUP.md),
+[ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md) and
+[DEPLOYMENT_CHECKLIST.md](DEPLOYMENT_CHECKLIST.md). **No live deployment,
+external account creation/change, Neon migration, DNS change, paid service or
+secret rotation was performed.**
 
-## Frontend (Vercel-compatible)
-- App: `frontend/` (Vite + React SPA).
-- Build: `npm run build` (output `dist/`).
-- SPA routing: configure rewrite to `index.html` for client routes.
-- Env (public): `VITE_API_BASE_URL=https://<backend-domain>/api/v1` (set in Vercel project env; do not commit).
-- Security headers: configure in Vercel headers (CSP/HSTS/X-Content-Type-Options/Referrer-Policy/Permissions-Policy) per platform support.
-
-## Backend (FastAPI)
-- App: `backend/` entrypoint `app.main:app`.
-- Requirements: `backend/requirements.txt` (includes `openpyxl` for XLSX exports).
-- Health/readiness: `GET /api/v1/health` (and DB readiness as implemented).
-- Env: use `.env.example` as template; never commit real secrets. Keep `.env` mode `0600`.
-- CORS/cookies/CSRF: set `CORS_ORIGINS`, secure cookie settings, and trusted origins for production domain.
-- Serverless note: use pooled DB connections appropriate for platform; verify Vercel Python/serverless limits before live deploy.
-
-## Database (managed PostgreSQL/Neon - preparation only)
-- Use managed PostgreSQL with SSL required.
-- Runtime: pooled connection string.
-- Migrations: direct/non-pooled connection string; run Alembic on disposable/staging first, then approved production window.
-- Backups/restore/rollback: take verified backup before migration; test restore on disposable DB; rollback via app+DB restore plan (no destructive reset).
-
-## Storage (receipts)
-- Production must use durable private object storage (S3-compatible/GCS/etc.), not ephemeral serverless disk.
-- Downloads remain authenticated and owner-scoped; no public receipt URLs.
-
-## Integrations (configure only with explicit approval)
-- Google OAuth: production redirect URI(s), consent config, secret in env only.
-- Gemini: server-side key only, quotas/consent/fallback retained; mock in tests.
-- SMTP: transactional mail creds in env; mocked in tests.
-- Upstash Redis (optional): rate-limit/cache only if configured.
-
-## Pre-deploy checklist
-- Full backend/frontend/browser regression green.
-- Migration verified on disposable DB copy.
-- Secrets/env reviewed; no secrets tracked.
-- Exact-SHA CI green.
-- Manual approval for any DB migration/live deployment/external account change.
+- **Frontend:** `frontend/` Vite SPA builds to `dist/`; `frontend/vercel.json`
+  configures SPA fallback plus the same-site `/api/:path*` rewrite to the
+  backend deployment. Public env is `VITE_API_BASE_URL=/api/v1` (replace the
+  placeholder backend destination in `vercel.json` manually).
+- **Backend:** `backend/` FastAPI entrypoint `main.py` exports `app`
+  (`app.main:app`); `backend/vercel.json` sets `maxDuration`, exclusions and a
+  Vercel Schedule. Health `GET /api/health` and readiness
+  `GET /api/health/ready` report minimal status; `/api/v1/health` remains the
+  client connectivity endpoint. No startup migrations or workers run.
+- **Database:** Neon PostgreSQL 15+ with a pooled runtime `DATABASE_URL` and
+  direct `DIRECT_DATABASE_URL`; TLS/timeouts/NullPool are enforced; isolated
+  migration/seed/preflight verification is documented in [Neon setup](NEON_SETUP.md).
+- **Storage:** private S3-compatible bucket via `RECEIPT_STORAGE_BACKEND=s3`
+  ([Storage setup](STORAGE_SETUP.md)); local filesystem remains the
+  development/test default.
+- **Integrations:** Google OAuth, Gmail SMTP, Upstash Redis and Gemini are
+  documented for manual configuration and remain mocked in tests; deployed
+  configuration validation requires the core security/rate-limit/mail/storage
+  settings. `CRON_SECRET` protects `POST /api/v1/tasks/run` for Vercel Schedules.
+- **Pre-deploy gate:** `backend/scripts/verify_step10.sh`; complete the manual
+  provider steps and [deployment checklist](DEPLOYMENT_CHECKLIST.md) before any
+  live release. No deployment, push or database mutation is performed by the
+  local verification script.

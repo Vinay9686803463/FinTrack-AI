@@ -89,9 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.ai = AIService(settings)
     # Innermost: runs below logging/CORS so 413 responses still carry request IDs
     # and security/no-store headers. No migrations, resets or workers run at import.
-    app.add_middleware(
-        RequestBodyLimitMiddleware, max_bytes=settings.request_max_body_bytes
-    )
+    app.add_middleware(RequestBodyLimitMiddleware, max_bytes=settings.request_max_body_bytes)
     app.middleware("http")(log_request)
     app.add_middleware(
         CORSMiddleware,

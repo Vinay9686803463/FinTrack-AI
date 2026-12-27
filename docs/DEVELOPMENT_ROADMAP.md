@@ -1,10 +1,13 @@
 # Development roadmap
 
-**Current milestone: Step 9C, PostgreSQL database optimization audit.**
-[Step 9 report](STEP_9_REPORT.md). Steps 9A–9C are complete locally; 9D–9G
-remain pending and were not started in this checkpoint. Neon and live external
-provider verification are pending. Numbers in parentheses refer to the
-[feature checklist](FEATURE_CHECKLIST.md). The
+**Current milestone: Step 10 production readiness and deployment preparation
+(local preparation complete; not deployed).**
+See the [Step 10 report](STEP_10_REPORT.md), [deployment guide](DEPLOYMENT_GUIDE.md)
+and [deployment checklist](DEPLOYMENT_CHECKLIST.md). Steps 9A–9F are recorded
+in the [Step 9 report](STEP_9_REPORT.md) and its checkpoints; 9G remains
+pending. Neon, Vercel, Google, SMTP, Upstash, Gemini and object-storage
+provisioning and live verification remain manual/unverified. Numbers in
+parentheses refer to the [feature checklist](FEATURE_CHECKLIST.md). The
 [architecture decisions](ARCHITECTURE.md#financial-data-decisions)
 apply throughout. Add automated tests as features land; Step 14 consolidates
 the release suite.
@@ -94,6 +97,22 @@ and the [database audit](DATABASE_OPTIMIZATION.md). Steps 9D–9G remain pending
 ### Step 10 — Reports and data portability (21–23)
 
 PDF reports and CSV import/export were delivered in Step 6. Step 8H adds XLSX for six datasets and section previews for 16 PDF types. See [Reports and exports](REPORTS_AND_EXPORTS.md).
+
+### Step 10A–10I — Production readiness and deployment preparation (local phase)
+
+Prepared and locally verified in the 2026-12-27 checkpoint: dependency audits
+and the reviewed Pillow CVE mitigation; production configuration guards and a
+safe `config_check` CLI; Neon pooled/direct URL rules, SSL/timeouts/pooling and
+isolated migration/seed verification; Vercel backend/frontend configs with the
+same-site `/api` proxy, SPA fallback, security/cache headers and lazy routes;
+mock-tested Google/SMTP/Upstash/Gemini configuration and domain guidance;
+private S3-compatible receipt storage alongside local storage; an authenticated
+idempotent scheduler trigger for Vercel Schedules; request-size limits, security
+headers, redacted structured logs, minimal health/readiness and optional
+monitoring guidance; and the path-safe `backend/scripts/verify_step10.sh` gate.
+See [STEP_10_REPORT.md](STEP_10_REPORT.md). No Vercel/Neon/provider deployment
+or credential configuration was performed; those remain manual steps in the
+[deployment guide](DEPLOYMENT_GUIDE.md).
 
 ### Step 11 — Consent-based AI and receipt processing (24–26, 29–30)
 

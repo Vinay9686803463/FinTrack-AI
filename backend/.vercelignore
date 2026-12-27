@@ -1,0 +1,13 @@
+.venv/
+.local-pg/
+.receipts/
+.mail/
+tests/
+scripts/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+!.env.production.example

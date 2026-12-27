@@ -1,7 +1,12 @@
 import axios from 'axios'
 import { acceptSession, clearSession, useAuthStore } from '../store/authStore'
 
-export const baseURL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api/v1').replace(/\/$/, '')
+export function resolveApiBaseURL(configured, isDev) {
+  const value = (configured || '').trim() || (isDev ? 'http://localhost:8001/api/v1' : '/api/v1')
+  return value.replace(/\/$/, '')
+}
+
+export const baseURL = resolveApiBaseURL(import.meta.env.VITE_API_BASE_URL, import.meta.env.DEV)
 export const api = axios.create({
   baseURL,
   withCredentials: true,

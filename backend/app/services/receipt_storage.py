@@ -206,7 +206,9 @@ class S3ReceiptStorage:
             response = self.client.get_object(Bucket=self.bucket, Key=object_key)
             return response["Body"].read()
         except Exception as exc:
-            code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+            response = getattr(exc, "response", None)
+            error = response.get("Error") if isinstance(response, dict) else None
+            code = str(error.get("Code", "")) if isinstance(error, dict) else ""
             if code in {"NoSuchKey", "404", "NotFound"}:
                 raise FileNotFoundError("Receipt not found") from None
             raise OSError("Receipt storage unavailable") from None

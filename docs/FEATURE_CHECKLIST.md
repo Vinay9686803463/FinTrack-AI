@@ -44,7 +44,7 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] Private receipt upload, preview, download, validation and removal
 - [x] Decimal-safe per-currency calculations, credit limits, account/category archive and restore
 - [x] Session-scoped financial queries, cache clearing and protected financial routes
-- [ ] Durable private object storage for serverless use
+- [x] Durable private object storage adapter for serverless use — Step 10 `S3ReceiptStorage` (private prefix, owner isolation, mocked tests); live bucket creation/verification remains manual
 
 ### Personal finances
 
@@ -136,3 +136,40 @@ IDs. The financial workspace brings together items 6–13 and 33. See the
 - [x] 9E. Transaction history and route loading optimization; user-verified checkpoint: 91 frontend tests, 44 browser tests, and GitHub Actions run 51982108558 passed (11m22s).
 - [x] 9F. AI consent, provider data minimization, account isolation, receipt processing, quota and response-safety review — [AI security and privacy](AI_SECURITY_AND_PRIVACY.md).
 - [ ] 9G. Frontend optimization audit (not started).
+
+### Step 10 production readiness and deployment preparation — local checkpoint
+
+Status terms: implemented/local-verified items are checked; live deployment and
+provider configuration remain unchecked/manual. Detailed evidence is in
+[STEP_10_REPORT.md](STEP_10_REPORT.md).
+
+- [x] 10A. Dependency audit and safe updates: backend `pip check`, `uvx pip-audit`
+      (one unfixed Pillow advisory reviewed/mitigated), frontend `npm audit`
+      and `npm audit --omit=dev` (0 vulnerabilities); `boto3==1.45.8` added for S3.
+- [x] 10B. Production config guards, placeholder/randomness checks, same-site
+      HTTPS/CORS/cookie validation, safe `app.core.config_check` CLI and templates;
+      no secret values printed.
+- [x] 10C. Neon readiness: pooled runtime vs direct migration URLs, managed-host/TLS
+      guards, timeout/NullPool/serverless behavior, isolated fresh/upgrade/downgrade/
+      re-upgrade/seed/preflight verification, setup/backup/rollback docs.
+- [x] 10D. Vercel FastAPI config (`backend/main.py` ASGI `app`, `maxDuration`,
+      exclusions, lazy DB, no startup migrations/workers), health/readiness,
+      request-body limits and sanitized errors.
+- [x] 10E. Vercel React/Vite config: same-site API rewrite, SPA history fallback,
+      cache/security headers, lazy route chunks, production API fallback without
+      localhost; production build and local preview verified.
+- [x] 10F. Provider configuration review and documentation for Google OAuth,
+      Gmail SMTP, Upstash Redis, Gemini and cookies/CSRF behind the same-site proxy;
+      provider tests use mocks only.
+- [x] 10G. Private configurable S3-compatible receipt storage (with existing local
+      storage preserved) and authenticated, rate-limited, idempotent scheduled task
+      trigger reusing scheduler locks/dedupe; duplicate-safe tests.
+- [x] 10H. Defensive hardening: security headers, `no-store` API responses, log
+      redaction/request IDs, sanitized errors, minimal liveness and readiness,
+      optional log-drain/uptime monitoring guidance, recovery docs.
+- [x] 10I. `backend/scripts/verify_step10.sh` (path-with-spaces safe, existing venv,
+      disposable DB isolation, fails on skipped tests, nonzero on failure), dedicated
+      Step 10 tests, full local backend/frontend/browser verification, local commits.
+- [ ] Manual external setup and production smoke tests (Neon, Vercel, S3 bucket,
+      Google OAuth, Gmail SMTP, Upstash, Gemini, DNS/TLS, log drain/uptime alerts).
+- [ ] Live Vercel deployment (feature 44 remains pending; configuration prepared only).

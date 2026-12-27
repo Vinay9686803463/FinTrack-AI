@@ -119,9 +119,7 @@ async def log_request(request: Request, call_next: RequestResponseEndpoint) -> R
                 "default-src 'none'; frame-ancestors 'none'"
             )
         if request.app.state.settings.app_env in ("staging", "production"):
-            response.headers["Strict-Transport-Security"] = (
-                "max-age=31536000; includeSubDomains"
-            )
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
     finally:
         # Record the route template, never query strings, identifiers, headers or bodies.

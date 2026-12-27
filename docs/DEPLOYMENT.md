@@ -24,8 +24,9 @@ uses local services and disposable test infrastructure.
 - Serve `main:app` from `backend/` behind TLS. Configure exact credentialed
   origins, secure cookies, trusted proxies, signing key, restricted database
   access and shared rate limiting per [security](SECURITY.md). Use separate
-  local and live mail settings. Durable private receipt storage, external
-  provider verification and deployment configuration are still required.
+  local and live mail settings. Step 10 adds the [deployment guide](DEPLOYMENT_GUIDE.md),
+  Vercel/Neon/S3 configuration, provider setup guidance and local verification;
+  live provider verification and deployment remain manual/unperformed.
 - Preserve `Origin`, `Authorization`, `X-FinTrack-CSRF`, `Content-Length`,
   `Content-Disposition` and `Cache-Control` through the proxy. Permit PUT.
   Set route-specific upload limits (CSV envelope 600 KiB, receipt files up
@@ -35,11 +36,14 @@ uses local services and disposable test infrastructure.
 ## One-shot worker
 
 Run `python -m app.scheduler --limit 50` from `backend/` with the same runtime
-database as the API. A trusted scheduler can invoke this periodically, for
-example hourly across owner timezones. `--local` is exclusively for the
-private development socket. There is no public all-owner processing route.
-Running the command posts due automatic entries. It also sweeps expired
-previews and writes in-app reminders. Manual plans wait for confirmation.
+database as the API, or configure Vercel Schedules (or an external cron) to
+send an authenticated `POST /api/v1/tasks/run` with
+`Authorization: Bearer <CRON_SECRET>` as configured in `backend/vercel.json`.
+`--local` is exclusively for the private development socket. The route is
+protected by a constant-time secret check and rate limiting and reuses the same
+idempotent per-owner scheduler locks/dedupe, so duplicate deliveries are safe.
+Running it posts due automatic entries. It also sweeps expired previews and
+writes in-app reminders. Manual plans wait for confirmation.
 Budget alerts use the same worker and per-owner preferences. Retry safety
 comes from the notification owner/key index. The worker neither advances
 budget periods nor deposits into goals. Goal achievements are generated in

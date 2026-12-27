@@ -5,7 +5,6 @@ Run from backend/: python -m app.core.config_check [--no-env-file]
 
 from argparse import ArgumentParser
 from pathlib import Path
-from typing import Any
 
 from pydantic import ValidationError
 

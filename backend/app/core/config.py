@@ -50,17 +50,19 @@ def validate_origin(url: AnyHttpUrl) -> AnyHttpUrl:
 Origin = Annotated[AnyHttpUrl, AfterValidator(validate_origin)]
 
 
-def _secret_placeholder(label: str, secret: SecretStr | None, *, min_length: int = 0) -> None:
+def _secret_problems(label: str, secret: SecretStr | None, *, min_length: int = 0) -> list[str]:
     if secret is None:
-        return
+        return []
     value = secret.get_secret_value()
+    problems: list[str] = []
     if min_length and len(value) < min_length:
-        raise ValueError(f"{label} must be at least {min_length} characters")
+        problems.append(f"{label} must be at least {min_length} characters")
     folded = value.casefold()
     if any(marker in folded for marker in PLACEHOLDER_SECRET_MARKERS):
-        raise ValueError(f"{label} uses a placeholder value")
+        problems.append(f"{label} uses a placeholder value")
     if value and len(set(value)) < 4:
-        raise ValueError(f"{label} is not sufficiently random")
+        problems.append(f"{label} is not sufficiently random")
+    return problems
 
 
 class Settings(BaseSettings):
@@ -169,22 +171,26 @@ class Settings(BaseSettings):
             raise ValueError("Signing key required")
         return self.jwt_secret_key.get_secret_value()
 
-    def _check_database(self, secret: SecretStr, label: str, *, direct: bool) -> None:
+    def _database_problems(self, secret: SecretStr, label: str, *, direct: bool) -> list[str]:
         try:
             url = make_url(secret.get_secret_value())
         except Exception:
-            raise ValueError(f"Invalid {label}") from None
+            return [f"Invalid {label}"]
         if url.drivername not in {"postgresql", "postgresql+psycopg"} or not url.database:
-            raise ValueError(f"Invalid {label}")
+            return [f"Invalid {label}"]
+        problems: list[str] = []
         host = url.host or str(url.query.get("host") or "")
         if not host or host in {"localhost", "127.0.0.1", "::1"} or host.startswith("/"):
-            raise ValueError(f"{label} must use a managed PostgreSQL host")
+            problems.append(f"{label} must use a managed PostgreSQL host")
         if url.query.get("sslmode") == "disable":
-            raise ValueError(f"{label} must require TLS")
+            problems.append(f"{label} must require TLS")
         if direct and "-pooler." in host.lower():
-            raise ValueError("Direct migration URL must not use a pooled host")
-        if url.password:
-            _secret_placeholder(f"{label} password", SecretStr(url.password))
+            problems.append("Direct migration URL must not use a pooled host")
+        if not url.password:
+            problems.append(f"{label} requires credentials")
+        else:
+            problems.extend(_secret_problems(f"{label} password", SecretStr(url.password)))
+        return problems
 
     @model_validator(mode="after")
     def secure_configuration(self) -> Self:
@@ -192,78 +198,110 @@ class Settings(BaseSettings):
         if not self.jwt_secret_key and not deployed:
             # A clean checkout can serve health probes before dev_secret is run.
             self.jwt_secret_key = SecretStr(secrets.token_urlsafe(64))
-        jwt = self.signing_key
-        if (
-            len(jwt.encode()) < 32
-            or len(set(jwt)) < 12
-            or any(
-                marker in jwt.casefold()
-                for marker in (
-                    *PLACEHOLDER_SECRET_MARKERS,
-                    "your-secret",
+        issues: list[str] = []
+        if not self.jwt_secret_key:
+            issues.append("JWT_SECRET_KEY is required")
+        else:
+            jwt = self.signing_key
+            if (
+                len(jwt.encode()) < 32
+                or len(set(jwt)) < 12
+                or any(
+                    marker in jwt.casefold()
+                    for marker in (*PLACEHOLDER_SECRET_MARKERS, "your-secret")
                 )
-            )
-        ):
-            raise ValueError("Configure a strong random signing key")
+            ):
+                issues.append("Configure a strong random signing key (JWT_SECRET_KEY)")
         if self.cookie_samesite == "none" and not self.cookie_secure:
-            raise ValueError("SameSite=None requires Secure")
+            issues.append("SameSite=None requires COOKIE_SECURE=true")
         if self.google_redirect_uri and str(self.google_redirect_uri) != self.google_callback:
-            raise ValueError("Google redirect must match the configured backend callback")
+            issues.append("GOOGLE_REDIRECT_URI must match the configured backend callback")
         if bool(self.upstash_redis_rest_url) != bool(self.upstash_redis_rest_token):
-            raise ValueError("Both Upstash settings are required")
+            issues.append("Both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required")
         if self.upstash_redis_rest_url and self.upstash_redis_rest_url.scheme != "https":
-            raise ValueError("Upstash requires HTTPS")
+            issues.append("UPSTASH_REDIS_REST_URL requires HTTPS")
         if self.smtp_host and (
             not self.smtp_from_email or bool(self.smtp_username) != bool(self.smtp_password)
         ):
-            raise ValueError("Incomplete SMTP configuration")
+            issues.append("Incomplete SMTP configuration")
         s3_fields = (
             self.receipt_s3_bucket,
             self.receipt_s3_access_key_id,
             self.receipt_s3_secret_access_key,
         )
         if self.receipt_storage_backend == "s3" and not all(s3_fields):
-            raise ValueError("Receipt S3 storage requires bucket and credentials")
+            issues.append(
+                "Receipt S3 storage requires RECEIPT_S3_BUCKET, "
+                "RECEIPT_S3_ACCESS_KEY_ID and RECEIPT_S3_SECRET_ACCESS_KEY"
+            )
         if (
             self.receipt_storage_backend == "s3"
             and self.receipt_s3_endpoint_url
             and self.receipt_s3_endpoint_url.scheme != "https"
             and deployed
         ):
-            raise ValueError("Receipt S3 endpoint requires HTTPS")
+            issues.append("RECEIPT_S3_ENDPOINT_URL requires HTTPS")
         if deployed:
-            _secret_placeholder("JWT secret", self.jwt_secret_key)
-            _secret_placeholder("Upstash token", self.upstash_redis_rest_token)
-            _secret_placeholder("SMTP password", self.smtp_password)
-            _secret_placeholder("Google client secret", self.google_client_secret)
-            _secret_placeholder("Gemini API key", self.gemini_api_key)
-            _secret_placeholder("Receipt storage access key", self.receipt_s3_access_key_id)
-            _secret_placeholder("Receipt storage secret key", self.receipt_s3_secret_access_key)
-            _secret_placeholder("Cron secret", self.cron_secret, min_length=32)
+            for label, secret, min_length in (
+                ("Upstash token", self.upstash_redis_rest_token, 0),
+                ("SMTP password", self.smtp_password, 0),
+                ("Google client secret", self.google_client_secret, 0),
+                ("Gemini API key", self.gemini_api_key, 0),
+                ("Receipt storage access key", self.receipt_s3_access_key_id, 0),
+                ("Receipt storage secret key", self.receipt_s3_secret_access_key, 0),
+                ("Cron secret", self.cron_secret, 32),
+            ):
+                issues.extend(_secret_problems(label, secret, min_length=min_length))
             if self.database_url:
-                self._check_database(self.database_url, "DATABASE_URL", direct=False)
+                issues.extend(
+                    self._database_problems(self.database_url, "DATABASE_URL", direct=False)
+                )
             if self.direct_database_url:
-                self._check_database(self.direct_database_url, "DIRECT_DATABASE_URL", direct=True)
-        if deployed and (
-            self.debug
-            or self.db_echo
-            or not self.database_url
-            or not self.direct_database_url
-            or not self.cookie_secure
-            or not self.upstash_redis_rest_token
-            or not self.smtp_host
-            or not self.smtp_username
-            or not self.cron_secret
-            or self.receipt_storage_backend != "s3"
-            or self.backend_url.scheme != "https"
-            or self.frontend_url.scheme != "https"
-            or str(self.frontend_url).rstrip("/") not in self.allowed_origins
-            or any(not origin.startswith("https://") for origin in self.allowed_origins)
-            or self.access_token_expire_minutes > 15
-            or self.refresh_token_expire_days > 7
-            or self.remember_me_expire_days > 30
-        ):
-            raise ValueError("Unsafe deployment settings: check HTTPS, database, mail, Redis, storage and cron")
+                issues.extend(
+                    self._database_problems(
+                        self.direct_database_url, "DIRECT_DATABASE_URL", direct=True
+                    )
+                )
+            if self.debug:
+                issues.append("DEBUG=false")
+            if self.db_echo:
+                issues.append("DB_ECHO=false")
+            if not self.database_url:
+                issues.append("DATABASE_URL")
+            if not self.direct_database_url:
+                issues.append("DIRECT_DATABASE_URL")
+            if not self.cookie_secure:
+                issues.append("COOKIE_SECURE=true")
+            if not (self.upstash_redis_rest_url and self.upstash_redis_rest_token):
+                issues.append("UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN")
+            if not (self.smtp_host and self.smtp_username and self.smtp_password):
+                issues.append("SMTP_HOST/SMTP_USERNAME/SMTP_PASSWORD")
+            if not self.cron_secret:
+                issues.append("CRON_SECRET")
+            if self.receipt_storage_backend != "s3":
+                issues.append("RECEIPT_STORAGE_BACKEND=s3")
+            if self.backend_url.scheme != "https":
+                issues.append("BACKEND_URL=https")
+            if self.frontend_url.scheme != "https":
+                issues.append("FRONTEND_URL=https")
+            frontend = str(self.frontend_url).rstrip("/")
+            backend = str(self.backend_url).rstrip("/")
+            if frontend != backend:
+                issues.append("BACKEND_URL must match FRONTEND_URL (same-site proxy)")
+            if frontend not in self.allowed_origins:
+                issues.append("CORS_ORIGINS must include FRONTEND_URL")
+            if any(not origin.startswith("https://") for origin in self.allowed_origins):
+                issues.append("CORS_ORIGINS must use HTTPS")
+            if self.access_token_expire_minutes > 15:
+                issues.append("ACCESS_TOKEN_EXPIRE_MINUTES<=15")
+            if self.refresh_token_expire_days > 7:
+                issues.append("REFRESH_TOKEN_EXPIRE_DAYS<=7")
+            if self.remember_me_expire_days > 30:
+                issues.append("REMEMBER_ME_EXPIRE_DAYS<=30")
+        if issues:
+            unique = list(dict.fromkeys(issues))
+            prefix = "Unsafe deployment settings: " if deployed else ""
+            raise ValueError(prefix + "; ".join(unique))
         return self
 
     @property

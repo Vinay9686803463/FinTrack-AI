@@ -1,4 +1,4 @@
-"""ASGI entry point for local development and future hosting."""
+"""ASGI entry point for local development and Vercel FastAPI deployments."""
 
 from app.main import app
 

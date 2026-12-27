@@ -21,8 +21,13 @@ From `backend/`:
 
 `tests.postgres` uses private sockets and fresh databases. It runs upgrade,
 schema comparison, downgrade to base, re-upgrade, another comparison and two
-seed passes. The expected head is `0008_planning_integrity` with 33 application
-tables plus Alembic and 30 defaults (30 inserted, then zero). `test_database.py`
+seed passes. The expected head is `0011_receipt_hash_and_extraction` with 35
+application tables plus Alembic (36 total reported) and 30 defaults (30
+inserted, then zero). For the Step 10 local release gate, run
+`backend/scripts/verify_step10.sh` from any directory; it uses the existing
+`backend/.venv`, isolates test databases, fails on skipped tests and never
+commits, pushes, deploys or resets data. See [Step 10 report](STEP_10_REPORT.md).
+`test_database.py`
 also checks an upgrade with a populated 0003 ledger. The dedicated Step 7
 file runs first. It includes a populated 0005 → head → 0005 → head check,
 boundary dates, expense eligibility, allocations, scheduler retries, goal

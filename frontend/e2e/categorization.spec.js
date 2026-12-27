@@ -11,10 +11,10 @@ test('categorization suggestions, preferences and bulk preview', async ({ page }
   await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
   await page.getByLabel('Name').fill('Transport')
   await page.getByRole('button', { name: 'Create category' }).click()
-  await expect(page.getByText('Category created.')).toBeVisible()
+  await expect(page.getByText('Category created.').last()).toBeVisible()
   await page.getByLabel('Name').fill('Shopping')
   await page.getByRole('button', { name: 'Create category' }).click()
-  await expect(page.getByText('Category created.')).toBeVisible()
+  await expect(page.getByText('Category created.').last()).toBeVisible()
 
   await page.getByRole('link', { name: 'Accounts' }).click()
   await page.getByRole('button', { name: 'Add account' }).click()
@@ -39,7 +39,7 @@ test('categorization suggestions, preferences and bulk preview', async ({ page }
   await expect(form.getByLabel('Category')).not.toHaveValue('')
   await form.getByLabel('Remember this merchant preference').check()
   await form.getByRole('button', { name: 'Save transaction' }).click()
-  await expect(page.getByText('Transaction saved.')).toBeVisible()
+  await expect(page.getByText('Transaction saved.').last()).toBeVisible()
 
   // Reuse saved merchant preference on a new transaction; dismiss and manual override
   await page.getByRole('button', { name: 'Add transaction' }).click()
@@ -55,7 +55,7 @@ test('categorization suggestions, preferences and bulk preview', async ({ page }
   await expect(form2.getByText(/Suggested:/)).not.toBeVisible()
   await form2.getByLabel('Category').selectOption({ label: 'Shopping' })
   await form2.getByRole('button', { name: 'Save transaction' }).click()
-  await expect(page.getByText('Transaction saved.')).toBeVisible()
+  await expect(page.getByText('Transaction saved.').last()).toBeVisible()
 
   // Bulk categorization preview + explicit confirm
   await page.getByLabel('Select Cab ride').check()
