@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import SecretStr
 
 from app import __version__
-from app.api.v1.endpoints.health import health
+from app.api.v1.endpoints.health import health, readiness
 from app.api.v1.router import router as v1_router
 from app.core.config import Settings
 from app.core.exceptions import register_exception_handlers
@@ -14,10 +14,10 @@ from app.core.logging import configure_logging, logger
 from app.core.rate_limit import RateLimiter
 from app.db import Database
 from app.db.local_cluster import LocalClusterError, ensure_cluster, resolve_development_urls
-from app.middleware.request_log import log_request
+from app.middleware.request_log import RequestBodyLimitMiddleware, log_request
 from app.services.ai_service import AIService
 from app.services.email_service import Mailer
-from app.services.receipt_storage import LocalReceiptStorage
+from app.services.receipt_storage import create_receipt_storage
 
 
 def configure_development_database(settings: Settings) -> bool:
@@ -62,8 +62,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version=__version__,
         description="Personal finance management for FinTrack AI.",
         lifespan=lifespan,
-        docs_url="/docs",
-        openapi_url="/openapi.json",
+        docs_url="/docs" if settings.app_env != "production" else None,
+        openapi_url="/openapi.json" if settings.app_env != "production" else None,
     )
     app.state.settings = settings
     app.state.local_database = local_database
@@ -85,8 +85,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.database = Database(settings, recovery=recover_local)
     app.state.limiter = RateLimiter(settings)
     app.state.mail = Mailer(settings)
-    app.state.receipts = LocalReceiptStorage(settings.receipt_storage_dir)
+    app.state.receipts = create_receipt_storage(settings)
     app.state.ai = AIService(settings)
+    # Innermost: runs below logging/CORS so 413 responses still carry request IDs
+    # and security/no-store headers. No migrations, resets or workers run at import.
+    app.add_middleware(
+        RequestBodyLimitMiddleware, max_bytes=settings.request_max_body_bytes
+    )
     app.middleware("http")(log_request)
     app.add_middleware(
         CORSMiddleware,
@@ -99,6 +104,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     app.add_api_route("/", health, methods=["GET"], name="root", tags=["Health"])
     app.add_api_route("/api/health", health, methods=["GET"], tags=["Health"])
+    app.add_api_route(
+        "/api/health/ready", readiness, methods=["GET"], name="api_readiness", tags=["Health"]
+    )
     app.include_router(v1_router, prefix="/api")
     return app
 
