@@ -15,14 +15,14 @@ Status terms used below: `PASS`, `FAIL`, `PARTIAL`, `BLOCKED`, `NOT RUN`,
 
 - User-stated baseline: `c54b3e6ce8a68f84879ce254493170d5f2caaccc` on `main`.
 - Git history is shared and was not rewritten, reset, cleaned or force-pushed.
-  During the working session three commits with the generic message `update`
-  (`7b27430`, `66e4a31`, `6f34be8`) appeared on `main`/`origin/main` containing
-  the Step 10 backend core and subsequent working-tree edits. They were not
-  created by an agent commit command; the repository's `git-auto-sync` entry
-  remained `[paused]` and its state log still named its previous commit. These
-  commits were preserved as history; no attempt was made to rewrite or delete
-  them. This report and the final documentation checkpoint were committed
-  locally afterward without pushing.
+  During the working session four commits with the generic message `update`
+  (`7b27430`, `66e4a31`, `6f34be8`, `967b081`) appeared on `main`/`origin/main`.
+  They contain the Step 10 backend core, subsequent working-tree edits, and an
+  initial draft of this report. They were not created by an agent commit command;
+  the repository's `git-auto-sync` entry remained `[paused]` and its state log
+  still named its previous commit. These commits were preserved as history; no
+  attempt was made to rewrite or delete them. The final documentation/test
+  checkpoint was committed locally afterward without an agent push.
 - The unrelated detached Kilo worktree
   `/home/vinay/.local/share/kilo/worktree-pool/fintrack-ai-3c59ecbb165a/reminiscent-bagpipe`
   was not modified.
@@ -43,7 +43,7 @@ Status terms used below: `PASS`, `FAIL`, `PARTIAL`, `BLOCKED`, `NOT RUN`,
 | 10F — External service integration readiness | `MANUAL CONFIGURATION REQUIRED` | Google OAuth, Gmail SMTP, Upstash Redis, Gemini and auth/cookie/CSRF behavior reviewed; same-site proxy architecture avoids third-party cookies while preserving exact-origin CSRF; provider flows use mocks in tests and documented dashboard steps exist. No live credentials/providers configured or called. |
 | 10G — Persistent storage and scheduled tasks | `PARTIAL` | Private S3-compatible receipt adapter added alongside preserved local storage, with owner/prefix isolation, rollback cleanup, sanitized errors and mock tests; authenticated rate-limited idempotent `POST /api/v1/tasks/run` reuses scheduler locks/dedupe and is tested for duplicate safety. Live bucket provisioning and Vercel Schedule execution remain manual. |
 | 10H — Production security and monitoring | `PASS` | Defensive headers, `no-store` private/API responses, request IDs, JSON log redaction, sanitized errors, minimal liveness/readiness (503 when DB unavailable), disabled production docs, optional monitoring/recovery runbook documentation and tests completed. (Live WAF/DDoS/log retention/uptime vendor configuration remains operational/manual.) |
-| 10I — Complete regression and finalization | `PASS` | Path-safe `backend/scripts/verify_step10.sh`, dedicated Step 10 tests, full backend/frontend/browser regression, production build/preview and local documentation checkpoint completed. |
+| 10I — Complete regression and finalization | `PASS` | Path-safe `backend/scripts/verify_step10.sh`, 13 dedicated backend tests, 3 frontend deployment tests, 1 dedicated deployment browser test, full backend/frontend/browser regression, production build/preview and local documentation checkpoint completed. |
 
 ## 3. Implemented features and corrective fixes
 
@@ -86,18 +86,24 @@ Status terms used below: `PASS`, `FAIL`, `PARTIAL`, `BLOCKED`, `NOT RUN`,
   diagnostics; `config_check` never prints settings values.
 
 ### Tests added
-- `backend/tests/test_step10.py`: **12 tests** covering production config
+- `backend/tests/test_step10.py`: **13 tests** covering production config
   accept/reject and CLI redaction, log redaction, S3 storage/error sanitization,
   S3 owner isolation/upload rollback, request-body limit (including chunked),
   authenticated tasks idempotency, health/readiness/security headers/no-store,
-  DB URL SSL/socket/preflight rules, TIFF receipt rejection and production app
-  startup with docs hidden/no DB connection.
+  DB URL SSL/socket/preflight rules, TIFF receipt rejection, the root ASGI
+  entrypoint export and production app startup with docs hidden/no DB connection.
 - `frontend/src/test/deployment.test.jsx`: **3 tests** covering production API
   base fallback/no localhost, Vercel same-site proxy/SPA fallback/headers and
   lazy-route/backend schedule config.
+- `frontend/e2e/deployment.spec.js`: **1 dedicated Step 10 browser test**
+  covering direct SPA route refresh, liveness/readiness JSON with `no-store` and
+  defensive headers, and exact-origin CSRF rejection/acceptance behavior.
 - Existing browser `categorization.spec.js` selector was stabilized to use
   `.last()` for stacked react-hot-toast status nodes; no product behavior was
   weakened. The targeted rerun passed (1/1) before the complete suite.
+- Existing mocked provider-failure tests in the full suite cover Google OAuth
+  exchange/session failures, Gemini provider failures/redaction, email delivery
+  failures, categorization AI fallbacks and receipt extraction provider failure.
 
 ## 4. Dependency audit results
 
@@ -133,35 +139,38 @@ Results of the final verification run are recorded below:
 
 | Check | Result |
 | --- | --- |
-| `backend/scripts/verify_step10.sh` | `{{VERIFY_STATUS}}` |
+| `backend/scripts/verify_step10.sh` | `PASS` — final gate exited 0 after 13 dedicated + 412 full backend, 96 frontend, 45 browser tests |
 | Backend `pip check` | `PASS` |
-| Backend Ruff check / format check | `PASS` (`{{RUFF_FILES}}` files formatted) |
+| Backend Ruff check / format check | `PASS` (`194` files formatted) |
 | `config_check --env-file backend/.env.example` | `PASS` (development config valid, safe summary) |
 | Alembic heads / history | `PASS` — sole head `0011_receipt_hash_and_extraction` |
-| Dedicated backend Step 10 tests | `PASS` — **12 passed** |
-| Full backend pytest | `{{BACKEND_FULL_RESULT}}` |
-| Isolated PostgreSQL migration/integrity (`python -m tests.postgres`) | `{{POSTGRES_RESULT}}` |
+| Dedicated backend Step 10 tests | `PASS` — **13 passed** |
+| Full backend pytest | `PASS` — **412 passed** (includes the 13 dedicated once) |
+| Isolated PostgreSQL migration/integrity (`python -m tests.postgres`) | `PASS` — 35 application tables / 36 with `alembic_version`, clean checks, seed 30 then 0 |
 | Frontend lint | `PASS` |
-| Frontend Vitest (`VITE_HISTORY_BENCH=1`) | `{{FRONTEND_TEST_RESULT}}` |
-| Production frontend build | `PASS` |
-| Dedicated Step 10 frontend tests | `3 passed` (included in frontend total, not double-counted) |
-| Full Playwright browser regression | `{{BROWSER_RESULT}}` |
+| Frontend Vitest (`VITE_HISTORY_BENCH=1`) | `PASS` — **18 files / 96 tests passed** |
+| Production frontend build | `PASS` — 3,740 modules, 64 output files |
+| Dedicated Step 10 frontend tests | `PASS` — **3 passed** (included in frontend total, not double-counted) |
+| Dedicated Step 10 browser test | `PASS` — `e2e/deployment.spec.js` **1 passed** |
+| Full Playwright browser regression | `PASS` — **45 passed** (44 existing + 1 deployment spec, one worker, isolated disposable DB) |
 | Production preview smoke (`vite preview`, local) | `PASS` — `/`, `/dashboard`, `/transactions/abc`, built asset and `/fintrack.svg` returned 200 |
 | `git diff --check` | `PASS` |
 | Secret/artifact review | `/tmp/opencode` and ignored local runtime/secrets excluded; no `.env`, private receipt, DB dump or build artifact staged |
 
 No test was skipped or weakened to obtain a passing result. The full backend
 count does not add dedicated tests a second time; the frontend total includes
-the 3 deployment tests once.
+the 3 deployment tests once; the browser total includes the 1 deployment test
+once.
 
 ### Dedicated browser test count
 
-No new Step 10-specific Playwright spec file was added. The browser gate is the
-complete existing suite (**{{BROWSER_COUNT}} passed**), which exercises all
-preserved finance/auth/AI/admin/responsive/dark-mode routes; the production
-preview deep-link/asset smoke covered SPA refresh locally, while backend
-TestClient/unit coverage verifies cookie/CSRF/API configuration. A targeted
-rerun of the fixed `e2e/categorization.spec.js` passed **1/1**.
+`frontend/e2e/deployment.spec.js` contributes **1 passed** dedicated Step 10
+browser test (SPA route refresh, health/readiness headers, CSRF rejection). The
+full browser gate passed **45/45** and exercises all preserved
+finance/auth/AI/admin/responsive/dark-mode routes; the production preview
+deep-link/asset smoke covered SPA refresh locally, while backend TestClient/unit
+coverage verifies cookie/CSRF/API configuration. A targeted rerun of the fixed
+`e2e/categorization.spec.js` passed **1/1**.
 
 ## 6. Database migration and integrity
 
@@ -246,18 +255,34 @@ Step 10 does not alter financial query/index semantics from Step 9D. Local
 measurements use an isolated temporary PostgreSQL fixture and loopback Uvicorn
 (mock AI provider, no external calls); they are not production benchmarks.
 
-{{PERFORMANCE_TABLE}}
+| Measurement | Median | p95 | Median SQL statements | Response bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Backend app-factory construction | 4.67 ms | — | 0 (no startup connection) | — |
+| `GET /api/health` | 45.09 ms | 46.19 ms | 0 | 66 |
+| `GET /api/health/ready` | 53.12 ms | 56.75 ms | 1 | 45 |
+| Authenticated `GET /api/v1/finance/summary?currency=INR` | 89.09 ms | 95.72 ms | 6 | 263 |
+| Authenticated `GET /api/v1/analytics/dashboard?currency=INR` | 160.06 ms | 181.88 ms | 13 | 14,753 |
 
+- Client-observed timings include loopback TCP delay (~45 ms for small
+  responses); server middleware logged ~0.8 ms health, ~8.5 ms readiness,
+  ~44 ms summary and ~116 ms dashboard typical request durations. Figures are
+  synthetic local loopback measurements, not production SLAs.
 - Backend startup: application factory construction measured locally; no DB
   connection, migration or external provider call occurs at import/startup (also
   asserted by `test_production_app_hides_docs_and_does_not_connect_or_migrate_at_startup`).
-- Frontend production bundle: `{{BUNDLE_SUMMARY}}`
+- Frontend production bundle: **64 files, 1,638.33 kB raw / 505.79 kB reported
+  gzip** (56 JS chunks: 1,530.49 kB raw / 490.99 kB gzip; 5 CSS: 51.49 kB /
+  14.28 kB; HTML 1.20 kB; 2 WOFF2 fonts 55.15 kB). Largest chunks: `index`
+  365.84 kB (115.69 kB gzip), `CartesianChart` 296.28 kB (83.00 kB gzip),
+  `ProductTour` 146.95 kB (51.31 kB gzip), `Assistant` 124.75 kB (37.41 kB
+  gzip), `useAuthForm` 123.10 kB (38.10 kB gzip).
 - Lazy routes remain split in `frontend/src/routes/AppRoutes.jsx`; existing
   browser suite covers 360/390/768/1024/1440 widths, dark/light themes, keyboard
   and Axe checks, complete route flows and no unexpected console/API errors.
-- Query counts/connection cleanup from the isolated measurement above; existing
-  Step 9D summary/search query counts and Step 9 performance benchmarks remain
-  documented in [PERFORMANCE_BENCHMARKS.md](PERFORMANCE_BENCHMARKS.md) and
+- Query counts/connection cleanup: `open_other_backends_after_requests=0` after
+  the measured requests with `NullPool` enabled; existing Step 9D summary/search
+  query counts and Step 9 performance benchmarks remain documented in
+  [PERFORMANCE_BENCHMARKS.md](PERFORMANCE_BENCHMARKS.md) and
   [BACKEND_OPTIMIZATION.md](BACKEND_OPTIMIZATION.md).
 
 ## 9. Modified and newly created files
@@ -265,7 +290,49 @@ measurements use an isolated temporary PostgreSQL fixture and loopback Uvicorn
 Step 10 changes since `c54b3e6` (including docs/report):
 
 ```
-{{CHANGED_FILES}}
+.gitignore
+README.md
+backend/.env.example
+backend/.env.production.example
+backend/.vercelignore
+backend/app/api/v1/endpoints/health.py
+backend/app/api/v1/endpoints/tasks.py
+backend/app/api/v1/router.py
+backend/app/core/config.py
+backend/app/core/config_check.py
+backend/app/core/logging.py
+backend/app/main.py
+backend/app/middleware/request_log.py
+backend/app/services/receipt_storage.py
+backend/main.py
+backend/requirements.txt
+backend/scripts/verify_step10.sh
+backend/tests/test_step10.py
+backend/vercel.json
+docs/DEPLOYMENT.md
+docs/DEPLOYMENT_CHECKLIST.md
+docs/DEPLOYMENT_GUIDE.md
+docs/DEPLOYMENT_PREPARATION.md
+docs/DEVELOPMENT_ROADMAP.md
+docs/ENVIRONMENT_VARIABLES.md
+docs/FEATURE_CHECKLIST.md
+docs/NEON_SETUP.md
+docs/PRODUCTION_SECURITY.md
+docs/PROJECT_COMPLETION_REPORT.md
+docs/RECEIPT_STORAGE.md
+docs/ROLLBACK_GUIDE.md
+docs/STEP_10_REPORT.md
+docs/STORAGE_SETUP.md
+docs/TESTING.md
+docs/VERCEL_SETUP.md
+frontend/.env.example
+frontend/.env.production.example
+frontend/.vercelignore
+frontend/e2e/categorization.spec.js
+frontend/e2e/deployment.spec.js
+frontend/src/services/api.js
+frontend/src/test/deployment.test.jsx
+frontend/vercel.json
 ```
 
 Documentation deliverables are cross-linked and avoid duplicating setup detail:
@@ -303,13 +370,16 @@ See [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md) and
 
 ## 11. Local checkpoint commits and Git state
 
-- Agent-created local documentation checkpoint commit: `{{DOCS_COMMIT}}`
-  (`docs: finalize Step 10 deployment readiness report`).
+- Agent-created local checkpoint commits: `db915c164768e6e1bf6709c3a8c340adee092e78`
+  (`test: add Step 10 entrypoint and browser regression coverage`) and the final
+  documentation commit (`docs: finalize Step 10 deployment readiness report`,
+  the current HEAD containing this report).
 - Earlier Session commits on `main`/`origin/main`: `7b27430`, `66e4a31`,
-  `6f34be8` (generic `update` messages from external/automatic activity; see
-  repository reconciliation above). No history rewrite/force-push/reset.
-- Final local `HEAD`, remote `origin/main`, ahead/behind and clean/dirty state:
-  `{{GIT_FINAL_STATE}}`.
+  `6f34be8`, `967b081` (generic `update` messages from external/automatic
+  activity; see repository reconciliation above). No history rewrite/force-push/reset.
+- Final local state at documentation-commit time: `main` clean, two local commits
+  ahead of `origin/main` at `967b0818d4a48186f59eff45c1a5a799319ab0e0`; the agent
+  ran no push or deploy command.
 - `git-auto-sync` remained `[paused]` for this repository throughout manual
   verification/commit; no push or deployment command was run.
 
@@ -327,7 +397,7 @@ See [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md) and
 - Frontend `vercel.json` rewrite destination is intentionally a documentation
   placeholder until a backend deployment URL exists; it must be replaced before
   a real frontend deploy.
-- The three generic `update` commits were externally observed on `origin/main`;
+- The four generic `update` commits were externally observed on `origin/main`;
   they are preserved, not rewritten. This agent did not push.
 
 ### Exact remaining deployment steps (manual, after explicit authorization)
@@ -383,10 +453,10 @@ no production action was taken, and Step 11 was not started.
 | 4 | Corrective fixes | `PASS` — production validation gaps, log/error sanitization, S3 error robustness, request-size enforcement, readiness/docs hiding, duplicate-toast test selector fixed without weakening tests. |
 | 5 | Backend dependency audit results | `PARTIAL` — `pip check` pass; outdated reviewed; 1 unfixed Pillow advisory (`CVE-2026-137940`) with no fix version, mitigated by TIFF rejection/no `ImageMath`; `boto3==1.45.8` added. |
 | 6 | Frontend dependency audit results | `PASS` — `npm audit` and `--omit=dev`: 0 vulnerabilities; lockfile/install tree preserved. |
-| 7 | Backend test counts | `PASS` — dedicated Step 10 `12 passed`; full suite `{{BACKEND_FULL_SHORT}}`; not double-counted. |
-| 8 | Frontend test counts | `PASS` — `{{FRONTEND_TEST_SHORT}}` (includes 3 deployment tests once). |
-| 9 | Dedicated browser test counts | `PASS` — no new Step 10 Playwright spec; targeted categorization rerun `1 passed`; production preview deep-link/asset smoke `PASS`; full browser suite `{{BROWSER_COUNT}} passed`. |
-| 10 | Full browser test counts | `PASS` — `{{BROWSER_COUNT}} passed` (all existing specs, one worker, isolated disposable DB). |
+| 7 | Backend test counts | `PASS` — dedicated Step 10 `13 passed`; full suite `412 passed`; not double-counted. |
+| 8 | Frontend test counts | `PASS` — `18 files / 96 tests passed` (includes 3 deployment tests once). |
+| 9 | Dedicated browser test counts | `PASS` — `e2e/deployment.spec.js` `1 passed`; targeted categorization rerun `1 passed`; production preview deep-link/asset smoke `PASS`; full browser suite `45 passed`. |
+| 10 | Full browser test counts | `PASS` — `45 passed` (44 existing + 1 deployment spec, one worker, isolated disposable DB). |
 | 11 | Production frontend build results | `PASS` — lint/build/preview pass; lazy route chunks, no `localhost:8001`, SPA fallback/assets/favicon 200, immutable/no-cache headers configured. |
 | 12 | Database migration and integrity results | `PASS` — sole head `0011_receipt_hash_and_extraction`; isolated upgrade/downgrade/re-upgrade/`alembic check`/seed: 35 app tables (36 incl. Alembic), 30 defaults twice/0 users; never touched dev/remote DB. |
 | 13 | Neon readiness | `PARTIAL` — local URL/SSL/pooling/preflight/isolated migration behavior verified and documented; live Neon provisioning, backup restore and migration `MANUAL CONFIGURATION REQUIRED`/`NOT RUN`. |
@@ -398,10 +468,10 @@ no production action was taken, and Step 11 was not started.
 | 19 | Gemini readiness | `MANUAL CONFIGURATION REQUIRED` — backend-only key/consent/quotas/minimization/safe errors retained and mock-tested; live Gemini key/quota smoke not run (AI disabled when unset). |
 | 20 | Private receipt storage readiness | `PARTIAL` — local storage preserved; S3-compatible private adapter, owner isolation/cleanup/sanitized errors mock-tested; live private bucket/credentials/encryption/versioning `MANUAL CONFIGURATION REQUIRED`. |
 | 21 | Scheduled task readiness | `PARTIAL` — authenticated rate-limited idempotent `/api/v1/tasks/run` locally tested with duplicate prevention and schedule config; live Vercel Schedule/CRON_SECRET/retry smoke `MANUAL CONFIGURATION REQUIRED`. |
-| 22 | Performance measurements | `{{PERF_STATUS}}` — `{{PERF_SUMMARY}}` |
+| 22 | Performance measurements | `PASS` — local synthetic loopback: startup 4.67 ms; health 45.09 ms/0 SQL, readiness 53.12 ms/1 SQL, summary 89.09 ms/6 SQL, dashboard 160.06 ms/13 SQL (client medians; ~0.8/8.5/44/116 ms server-side); 0 leaked backends; bundle 1,638.33 kB raw / 505.79 kB reported gzip. |
 | 23 | Modified and newly created files | `PASS` — documented in section 9; only genuine source/tests/config/docs committed, no secrets/artifacts tracked. |
 | 24 | Environment variables requiring manual configuration | `MANUAL CONFIGURATION REQUIRED` — full list in section 10 / `ENVIRONMENT_VARIABLES.md`; placeholders never contain real secrets. |
-| 25 | Local checkpoint commit SHAs | `PASS` — local docs commit `{{DOCS_COMMIT}}`; earlier external `update` commits `7b27430`, `66e4a31`, `6f34be8`; no agent push/deploy. |
+| 25 | Local checkpoint commit SHAs | `PASS` — agent local test commit `db915c164768e6e1bf6709c3a8c340adee092e78` and final docs commit (this report's commit at HEAD; SHA reported in the handoff); earlier external `update` commits `7b27430`, `66e4a31`, `6f34be8`, `967b081`; no agent push/deploy. |
 | 26 | Remaining limitations and blockers | `BLOCKED` — live provider/credentials/production access unavailable; remote Neon/Vercel/S3/SMTP/Upstash/Gemini/OAuth and production smoke not run; Pillow advisory no fixed version (mitigated). |
 | 27 | Exact remaining deployment steps | `MANUAL CONFIGURATION REQUIRED` — ordered checklist in section 12; no deployment action performed here. |
 | 28 | Final production-readiness assessment | `PARTIAL` — locally verified deployment-ready codebase/docs; production readiness cannot be claimed until authorized external provisioning, remote migration/backup validation and post-deploy smoke tests pass. |

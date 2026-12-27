@@ -168,8 +168,9 @@ provider configuration remain unchecked/manual. Detailed evidence is in
       redaction/request IDs, sanitized errors, minimal liveness and readiness,
       optional log-drain/uptime monitoring guidance, recovery docs.
 - [x] 10I. `backend/scripts/verify_step10.sh` (path-with-spaces safe, existing venv,
-      disposable DB isolation, fails on skipped tests, nonzero on failure), dedicated
-      Step 10 tests, full local backend/frontend/browser verification, local commits.
+      disposable DB isolation, fails on skipped tests, nonzero on failure), 13 dedicated
+      backend + 3 frontend + 1 dedicated deployment browser test, full local backend
+      (412), frontend (96) and browser (45) verification, local commits.
 - [ ] Manual external setup and production smoke tests (Neon, Vercel, S3 bucket,
       Google OAuth, Gmail SMTP, Upstash, Gemini, DNS/TLS, log drain/uptime alerts).
 - [ ] Live Vercel deployment (feature 44 remains pending; configuration prepared only).
