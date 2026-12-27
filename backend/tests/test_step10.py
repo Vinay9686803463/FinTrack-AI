@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import logging
 import os
@@ -556,6 +557,17 @@ def test_receipt_validator_rejects_tiff_even_when_declared_as_supported_image():
         validate_receipt("image/png", data)
     with pytest.raises(InvalidReceipt, match="Use a PDF, JPEG, PNG or WebP receipt"):
         validate_receipt("image/tiff", data)
+
+
+def test_root_asgi_entrypoint_exports_shared_app():
+    import app.main as app_main
+
+    spec = importlib.util.spec_from_file_location("fintrack_vercel_entry", BACKEND / "main.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.app is app_main.app
+    assert module.__all__ == ["app"]
 
 
 @pytest.mark.anyio
