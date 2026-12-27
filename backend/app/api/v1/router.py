@@ -22,6 +22,7 @@ from app.api.v1.endpoints import (
     savings_recs,
     schedules,
     tags,
+    tasks,
     transactions,
     transfers,
     users,
@@ -53,3 +54,4 @@ router.include_router(savings_recs.router)
 router.include_router(forecast.router)
 router.include_router(notifications.router)
 router.include_router(health.router)
+router.include_router(tasks.router)

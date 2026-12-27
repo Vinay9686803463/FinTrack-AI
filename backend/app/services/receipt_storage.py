@@ -1,7 +1,7 @@
 """Validated receipt bytes behind a small storage interface.
 
-The local backend is intentionally private and ignored. It is suitable for
-development and tests, not durable serverless production storage.
+Local storage is private and ignored, suitable for development and tests.
+Production uses the private S3-compatible adapter configured in Settings.
 """
 
 from io import BytesIO
@@ -12,6 +12,8 @@ from uuid import UUID, uuid4
 
 from PIL import Image
 from pypdf import PdfReader
+
+from app.core.config import Settings
 
 MAX_RECEIPT_BYTES = 5 * 1024 * 1024
 
@@ -84,7 +86,7 @@ def storage_key(user_id: UUID, transaction_id: UUID, extension: str) -> str:
     return f"{user_id.hex}/{transaction_id.hex}/{uuid4().hex}.{extension}"
 
 
-def _target(root: Path, key: str) -> Path:
+def validate_storage_key(key: str) -> str:
     if (
         not key
         or len(key) > 512
@@ -95,6 +97,11 @@ def _target(root: Path, key: str) -> Path:
         or not all(c.isascii() and (c.isalnum() or c in "/._-") for c in key)
     ):
         raise InvalidReceipt("Invalid receipt storage key.")
+    return key
+
+
+def _target(root: Path, key: str) -> Path:
+    validate_storage_key(key)
     base = root.resolve()
     path = (base / key).resolve()
     if path == base or base not in path.parents:
@@ -132,3 +139,87 @@ class LocalReceiptStorage:
 
     def delete(self, key: str) -> None:
         _target(self.root, key).unlink(missing_ok=True)
+
+
+class S3ReceiptStorage:
+    """Private owner-scoped objects in an S3-compatible private bucket.
+
+    The client is created lazily and never logs request URLs or signed params.
+    Errors are mapped to generic OSError/FileNotFoundError so SDK diagnostics,
+    bucket names and credentials never reach clients or logs.
+    """
+
+    def __init__(self, settings: Settings, *, client=None):
+        if settings.receipt_storage_backend != "s3":
+            raise ValueError("S3 storage is not enabled")
+        if not (
+            settings.receipt_s3_bucket
+            and settings.receipt_s3_access_key_id
+            and settings.receipt_s3_secret_access_key
+        ):
+            raise ValueError("Incomplete receipt storage configuration")
+        prefix = settings.receipt_s3_prefix.strip("/")
+        validate_storage_key(prefix)
+        self.bucket = settings.receipt_s3_bucket
+        self.prefix = prefix + "/"
+        if client is None:
+            import boto3
+            from botocore.config import Config
+
+            client = boto3.client(
+                "s3",
+                region_name=settings.receipt_s3_region,
+                endpoint_url=(
+                    str(settings.receipt_s3_endpoint_url).rstrip("/")
+                    if settings.receipt_s3_endpoint_url
+                    else None
+                ),
+                aws_access_key_id=settings.receipt_s3_access_key_id.get_secret_value(),
+                aws_secret_access_key=settings.receipt_s3_secret_access_key.get_secret_value(),
+                config=Config(
+                    signature_version="s3v4",
+                    s3={
+                        "addressing_style": (
+                            "path" if settings.receipt_s3_force_path_style else "virtual"
+                        )
+                    },
+                    retries={"max_attempts": 2, "mode": "standard"},
+                    connect_timeout=settings.receipt_s3_connect_timeout,
+                    read_timeout=settings.receipt_s3_read_timeout,
+                ),
+            )
+        self.client = client
+
+    def _object_key(self, key: str) -> str:
+        return self.prefix + validate_storage_key(key)
+
+    def save(self, key: str, data: bytes) -> None:
+        object_key = self._object_key(key)
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=object_key, Body=data)
+        except Exception:
+            raise OSError("Receipt storage unavailable") from None
+
+    def read(self, key: str) -> bytes:
+        object_key = self._object_key(key)
+        try:
+            response = self.client.get_object(Bucket=self.bucket, Key=object_key)
+            return response["Body"].read()
+        except Exception as exc:
+            code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+            if code in {"NoSuchKey", "404", "NotFound"}:
+                raise FileNotFoundError("Receipt not found") from None
+            raise OSError("Receipt storage unavailable") from None
+
+    def delete(self, key: str) -> None:
+        object_key = self._object_key(key)
+        try:
+            self.client.delete_object(Bucket=self.bucket, Key=object_key)
+        except Exception:
+            raise OSError("Receipt storage unavailable") from None
+
+
+def create_receipt_storage(settings: Settings) -> ReceiptStorage:
+    if settings.receipt_storage_backend == "s3":
+        return S3ReceiptStorage(settings)
+    return LocalReceiptStorage(settings.receipt_storage_dir)

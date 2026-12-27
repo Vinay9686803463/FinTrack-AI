@@ -1,3 +1,4 @@
+import re
 import secrets
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
@@ -10,9 +11,27 @@ from pydantic import (
     Field,
     PositiveInt,
     SecretStr,
+    field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+PLACEHOLDER_SECRET_MARKERS = (
+    "changeme",
+    "change-me",
+    "change_me",
+    "replace-me",
+    "replace_me",
+    "your-secret",
+    "your_secret",
+    "example-secret",
+    "example_secret",
+    "placeholder",
+    "dummy-secret",
+    "test-secret",
+    "todo",
+)
 
 
 def validate_origin(url: AnyHttpUrl) -> AnyHttpUrl:
@@ -29,6 +48,19 @@ def validate_origin(url: AnyHttpUrl) -> AnyHttpUrl:
 
 
 Origin = Annotated[AnyHttpUrl, AfterValidator(validate_origin)]
+
+
+def _secret_placeholder(label: str, secret: SecretStr | None, *, min_length: int = 0) -> None:
+    if secret is None:
+        return
+    value = secret.get_secret_value()
+    if min_length and len(value) < min_length:
+        raise ValueError(f"{label} must be at least {min_length} characters")
+    folded = value.casefold()
+    if any(marker in folded for marker in PLACEHOLDER_SECRET_MARKERS):
+        raise ValueError(f"{label} uses a placeholder value")
+    if value and len(set(value)) < 4:
+        raise ValueError(f"{label} is not sufficiently random")
 
 
 class Settings(BaseSettings):
@@ -89,8 +121,39 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_from_email: EmailStr | None = None
     smtp_from_name: str = "FinTrack AI"
-    receipt_storage_backend: Literal["local"] = "local"
+    receipt_storage_backend: Literal["local", "s3"] = "local"
     receipt_storage_dir: Path = Field(default=Path(__file__).resolve().parents[2] / ".receipts")
+    receipt_s3_bucket: str | None = None
+    receipt_s3_region: str = Field(default="auto", min_length=1)
+    receipt_s3_endpoint_url: AnyHttpUrl | None = None
+    receipt_s3_access_key_id: SecretStr | None = None
+    receipt_s3_secret_access_key: SecretStr | None = None
+    receipt_s3_prefix: str = "receipts/"
+    receipt_s3_force_path_style: bool = True
+    receipt_s3_connect_timeout: int = Field(default=5, ge=1, le=60)
+    receipt_s3_read_timeout: int = Field(default=20, ge=2, le=120)
+    cron_secret: SecretStr | None = None
+    request_max_body_bytes: int = Field(default=6 * 1024 * 1024, ge=1024, le=12 * 1024 * 1024)
+
+    @field_validator("receipt_s3_bucket")
+    @classmethod
+    def valid_bucket(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{1,62}", value):
+            raise ValueError("Invalid receipt bucket name")
+        return value
+
+    @field_validator("receipt_s3_prefix")
+    @classmethod
+    def valid_prefix(cls, value: str) -> str:
+        cleaned = value.strip("/")
+        if (
+            not cleaned
+            or len(cleaned) > 200
+            or ".." in cleaned
+            or not all(c.isascii() and (c.isalnum() or c in "/._-") for c in cleaned)
+        ):
+            raise ValueError("Invalid receipt object prefix")
+        return cleaned + "/"
 
     @property
     def google_enabled(self) -> bool:
@@ -106,18 +169,39 @@ class Settings(BaseSettings):
             raise ValueError("Signing key required")
         return self.jwt_secret_key.get_secret_value()
 
+    def _check_database(self, secret: SecretStr, label: str, *, direct: bool) -> None:
+        try:
+            url = make_url(secret.get_secret_value())
+        except Exception:
+            raise ValueError(f"Invalid {label}") from None
+        if url.drivername not in {"postgresql", "postgresql+psycopg"} or not url.database:
+            raise ValueError(f"Invalid {label}")
+        host = url.host or str(url.query.get("host") or "")
+        if not host or host in {"localhost", "127.0.0.1", "::1"} or host.startswith("/"):
+            raise ValueError(f"{label} must use a managed PostgreSQL host")
+        if url.query.get("sslmode") == "disable":
+            raise ValueError(f"{label} must require TLS")
+        if direct and "-pooler." in host.lower():
+            raise ValueError("Direct migration URL must not use a pooled host")
+        if url.password:
+            _secret_placeholder(f"{label} password", SecretStr(url.password))
+
     @model_validator(mode="after")
     def secure_configuration(self) -> Self:
         deployed = self.app_env in ("staging", "production")
         if not self.jwt_secret_key and not deployed:
             # A clean checkout can serve health probes before dev_secret is run.
             self.jwt_secret_key = SecretStr(secrets.token_urlsafe(64))
+        jwt = self.signing_key
         if (
-            len(self.signing_key.encode()) < 32
-            or len(set(self.signing_key)) < 12
+            len(jwt.encode()) < 32
+            or len(set(jwt)) < 12
             or any(
-                word in self.signing_key.lower()
-                for word in ("changeme", "change-me", "replace-me", "your-secret", "example-secret")
+                marker in jwt.casefold()
+                for marker in (
+                    *PLACEHOLDER_SECRET_MARKERS,
+                    "your-secret",
+                )
             )
         ):
             raise ValueError("Configure a strong random signing key")
@@ -133,14 +217,44 @@ class Settings(BaseSettings):
             not self.smtp_from_email or bool(self.smtp_username) != bool(self.smtp_password)
         ):
             raise ValueError("Incomplete SMTP configuration")
+        s3_fields = (
+            self.receipt_s3_bucket,
+            self.receipt_s3_access_key_id,
+            self.receipt_s3_secret_access_key,
+        )
+        if self.receipt_storage_backend == "s3" and not all(s3_fields):
+            raise ValueError("Receipt S3 storage requires bucket and credentials")
+        if (
+            self.receipt_storage_backend == "s3"
+            and self.receipt_s3_endpoint_url
+            and self.receipt_s3_endpoint_url.scheme != "https"
+            and deployed
+        ):
+            raise ValueError("Receipt S3 endpoint requires HTTPS")
+        if deployed:
+            _secret_placeholder("JWT secret", self.jwt_secret_key)
+            _secret_placeholder("Upstash token", self.upstash_redis_rest_token)
+            _secret_placeholder("SMTP password", self.smtp_password)
+            _secret_placeholder("Google client secret", self.google_client_secret)
+            _secret_placeholder("Gemini API key", self.gemini_api_key)
+            _secret_placeholder("Receipt storage access key", self.receipt_s3_access_key_id)
+            _secret_placeholder("Receipt storage secret key", self.receipt_s3_secret_access_key)
+            _secret_placeholder("Cron secret", self.cron_secret, min_length=32)
+            if self.database_url:
+                self._check_database(self.database_url, "DATABASE_URL", direct=False)
+            if self.direct_database_url:
+                self._check_database(self.direct_database_url, "DIRECT_DATABASE_URL", direct=True)
         if deployed and (
             self.debug
             or self.db_echo
             or not self.database_url
+            or not self.direct_database_url
             or not self.cookie_secure
             or not self.upstash_redis_rest_token
             or not self.smtp_host
             or not self.smtp_username
+            or not self.cron_secret
+            or self.receipt_storage_backend != "s3"
             or self.backend_url.scheme != "https"
             or self.frontend_url.scheme != "https"
             or str(self.frontend_url).rstrip("/") not in self.allowed_origins
@@ -149,7 +263,7 @@ class Settings(BaseSettings):
             or self.refresh_token_expire_days > 7
             or self.remember_me_expire_days > 30
         ):
-            raise ValueError("Unsafe deployment settings: check HTTPS, database, mail and Redis")
+            raise ValueError("Unsafe deployment settings: check HTTPS, database, mail, Redis, storage and cron")
         return self
 
     @property
