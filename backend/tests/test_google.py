@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AuditLog, User
 from app.services import google_auth_service as google
-from app.services.token_service import COOKIE
+from app.services.token_service import COOKIE, TAB_HEADER, tab_cookie
 from tests import auth_helpers as h
 
 pytestmark = pytest.mark.anyio
@@ -66,7 +66,9 @@ async def callback(
     c, monkeypatch, key, *, url=None, changes=None, invalid_state=False, invalid_signature=False
 ):
     if not url:
-        url = (await c.get("auth/google")).headers["location"]
+        start = await c.get("auth/google")
+        url = start.headers["location"]
+        c.headers[TAB_HEADER] = start.headers[TAB_HEADER]
     query = parse_qs(urlsplit(url).query)
     assert query["code_challenge_method"] == ["S256"]
     now = int(time())
@@ -127,14 +129,31 @@ async def test_missing_google_configuration(engine):
 async def test_google_code_flow_pkce_and_login(c, engine, monkeypatch, key):
     response = await callback(c, monkeypatch, key)
     assert response.headers["location"] == h.ORIGIN + "/auth/google/callback"
-    assert COOKIE in c.cookies
+    assert tab_cookie(c.headers[TAB_HEADER]) in c.cookies
+    assert TAB_HEADER not in response.headers
     assert (await c.post("auth/refresh")).json()["user"]["email"] == h.EMAIL
     with Session(engine) as db:
         user = h.get_user(db)
         assert user.google_id == "test-subject" and user.password_hash is None and user.is_verified
         assert user.settings.currency == "INR"
     await c.post("auth/logout")
-    assert COOKIE in (await callback(c, monkeypatch, key)).cookies
+    response = await callback(c, monkeypatch, key)
+    assert tab_cookie(c.headers[TAB_HEADER]) in response.cookies
+
+
+async def test_google_spa_session_requires_the_initiating_tab(c, monkeypatch, key):
+    assert (await c.post("auth/google", headers={"X-FinTrack-CSRF": ""})).status_code == 403
+    start = await c.post("auth/google")
+    assert start.status_code == 200
+    tab = start.headers[TAB_HEADER]
+    assert tab not in start.text and tab not in start.headers["set-cookie"]
+    response = await callback(c, monkeypatch, key, url=start.json()["url"])
+    assert tab_cookie(tab) in response.cookies and tab not in response.headers["location"]
+    assert not (await c.get("auth/config")).json()["has_session"]
+    assert (await c.post("auth/refresh")).status_code == 401
+    assert (await c.post("auth/refresh", headers={TAB_HEADER: token_urlsafe(48)})).status_code == 401
+    result = await c.post("auth/refresh", headers={TAB_HEADER: tab})
+    assert result.status_code == 200 and result.json()["user"]["email"] == h.EMAIL
 
 
 async def test_google_rejects_invalid_state_claims_and_signature(
@@ -158,7 +177,7 @@ async def test_google_rejects_invalid_state_claims_and_signature(
         # Accept both old format (?error=denied) and new format (?error=denied&reason=...)
         location = response.headers["location"]
         assert "?error=denied" in location, f"Expected ?error=denied in location {location}"
-        assert COOKIE not in c.cookies
+        assert not any(name.startswith(COOKIE) for name in c.cookies)
     assert {call.kwargs["extra"]["reason"] for call in denial_log.call_args_list} == {
         "invalid_flow",
         "invalid_token",
@@ -174,7 +193,7 @@ async def test_google_link_requires_authenticated_confirmation(
     h.account(engine)
     result = await callback(c, monkeypatch, key)
     assert_denied(result, denial_log, "denied")
-    assert COOKIE not in c.cookies
+    assert not c.cookies
     with Session(engine) as db:
         assert h.get_user(db).google_id is None
     path = "auth/google/link"
@@ -185,6 +204,8 @@ async def test_google_link_requires_authenticated_confirmation(
     start = await c.post(path, json=confirm)
     result = await callback(c, monkeypatch, key, url=start.json()["url"])
     assert "error" not in result.headers["location"]
+    assert tab_cookie(start.headers[TAB_HEADER]) in result.cookies
+    assert (await c.post("auth/refresh", headers={TAB_HEADER: start.headers[TAB_HEADER]})).status_code == 200
     with Session(engine) as db:
         assert h.get_user(db).google_id == "test-subject"
 
@@ -204,7 +225,7 @@ async def test_google_provider_failure_is_redacted(c, monkeypatch, denial_log, e
     monkeypatch.setattr(google, "exchange", fail_exchange)
     response = await c.get("auth/google/callback", params={"state": state, "code": token_urlsafe()})
     assert_denied(response, denial_log, reason)
-    assert google.FLOW_COOKIE not in c.cookies and COOKIE not in c.cookies
+    assert not c.cookies
 
 
 async def test_google_expired_flow_cookie_is_invalid_flow(c, app, denial_log):
@@ -229,13 +250,13 @@ async def test_google_expired_flow_cookie_is_invalid_flow(c, app, denial_log):
 async def test_google_session_failure_rolls_back_before_denial(
     c, engine, monkeypatch, key, denial_log
 ):
-    def fail_session(*args):
+    def fail_session(*args, **kwargs):
         raise RuntimeError(token_urlsafe())
 
     monkeypatch.setattr("app.services.token_service.start_session", fail_session)
     response = await callback(c, monkeypatch, key)
     assert_denied(response, denial_log, "unexpected")
-    assert COOKIE not in c.cookies
+    assert not c.cookies
     with Session(engine) as db:
         assert db.scalar(select(User)) is None
         entry = db.scalars(select(AuditLog)).one()

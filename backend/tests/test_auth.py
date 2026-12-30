@@ -214,6 +214,83 @@ async def test_cookie_rotation_replay_and_expiry(c, engine, remember, days):
     assert (await c.post("auth/refresh")).status_code == 401
 
 
+async def test_shared_cookie_alone_never_restores_or_invalidates_a_tab(c, engine):
+    h.account(engine)
+    login = await h.login(c)
+    key = c.headers.pop(TAB_HEADER)
+    name = tab_cookie(key)
+    raw = c.cookies[name]
+    assert key not in login.text and key not in login.headers["set-cookie"]
+    assert TAB_HEADER in login.headers["access-control-expose-headers"]
+    assert not (await c.get("auth/config")).json()["has_session"]
+    assert (await c.get("auth/config", headers={TAB_HEADER: key})).json()["has_session"]
+    for headers in [
+        {},
+        {TAB_HEADER: token_urlsafe(48)},
+        {TAB_HEADER: "bad"},
+        [(TAB_HEADER, key), (TAB_HEADER, key)],
+        {"Cookie": f"{COOKIE}={raw}", TAB_HEADER: key},
+    ]:
+        result = await c.post("auth/refresh", headers=headers)
+        assert result.status_code == 401 and "set-cookie" not in result.headers
+        assert raw not in result.text and key not in result.text
+    # Copying the cookie value to a new selector can't rebind it.
+    other = token_urlsafe(48)
+    renamed = {TAB_HEADER: other, "Cookie": f"{tab_cookie(other)}={raw}"}
+    assert (await c.post("auth/refresh", headers=renamed)).status_code == 401
+    assert c.cookies[name] == raw
+    assert (await c.post("auth/refresh", headers={TAB_HEADER: key})).status_code == 200
+    assert c.cookies[name] != raw
+
+
+async def test_tabs_rotate_independently_and_sign_out_together(app, c, engine):
+    h.account(engine)
+    h.account(engine, email="second@example.com")
+    await h.login(c)
+    first = c.headers[TAB_HEADER]
+    await h.login(c, email="second@example.com")
+    second = c.headers[TAB_HEADER]
+    assert first != second
+    async with h.client(app) as elsewhere:
+        await h.login(elsewhere)
+        for key, email in [(first, h.EMAIL), (second, "second@example.com")]:
+            result = await c.post("auth/refresh", headers={TAB_HEADER: key})
+            assert result.json()["user"]["email"] == email
+            assert set(result.cookies) == {tab_cookie(key)}
+        saved = dict(c.cookies)
+        assert (await c.post("auth/logout")).status_code == 204
+        assert not c.cookies
+        for key in [first, second]:
+            name = tab_cookie(key)
+            headers = {TAB_HEADER: key, "Cookie": f"{name}={saved[name]}"}
+            assert (await c.post("auth/refresh", headers=headers)).status_code == 401
+        assert (await elsewhere.post("auth/refresh")).status_code == 200
+
+
+async def test_targeted_revocation_clears_only_that_tabs_cookie(c, engine):
+    h.account(engine)
+    await h.login(c)
+    first = c.headers[TAB_HEADER]
+    sid = (await c.get("auth/sessions")).json()[0]["session_id"]
+    await h.login(c)
+    assert (await c.delete(f"auth/sessions/{sid}")).status_code == 204
+    assert tab_cookie(first) not in c.cookies
+    assert (await c.post("auth/refresh", headers={TAB_HEADER: first})).status_code == 401
+    assert (await c.post("auth/refresh")).status_code == 200
+
+
+async def test_login_bounds_abandoned_cookies_and_retires_legacy_cookie(c, engine):
+    h.account(engine)
+    for i in range(MAX_BROWSER_SESSIONS):
+        c.cookies.set(
+            tab_cookie(str(i)), token_urlsafe(48), path="/api/v1/auth", domain="localhost.local"
+        )
+    c.cookies.set(COOKIE, token_urlsafe(48), path="/api/v1/auth", domain="localhost.local")
+    await h.login(c)
+    assert len(c.cookies) == MAX_BROWSER_SESSIONS and COOKIE not in c.cookies
+    assert (await c.post("auth/refresh")).status_code == 200
+
+
 async def test_refresh_race_has_one_winner(app, c, engine):
     h.account(engine)
     await h.login(c)
