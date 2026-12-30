@@ -20,7 +20,7 @@ from app.models import (
     User,
     UserSettings,
 )
-from app.services.token_service import COOKIE
+from app.services.token_service import COOKIE, MAX_BROWSER_SESSIONS, TAB_HEADER, tab_cookie
 from tests import auth_helpers as h
 
 pytestmark = pytest.mark.anyio
@@ -70,7 +70,8 @@ async def test_registration_verification_and_login(app, c, engine):
     user = response.json()["user"]
     assert set(user) == {"id", "full_name", "email", "role", "is_verified"}
     assert user["is_verified"] and user["email"] == h.EMAIL
-    assert h.PASSWORD not in response.text and c.cookies[COOKIE] not in response.text
+    name = tab_cookie(c.headers[TAB_HEADER])
+    assert h.PASSWORD not in response.text and c.cookies[name] not in response.text
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["referrer-policy"] == "no-referrer"
     for path in ["auth/me", "users/me"]:
@@ -132,7 +133,7 @@ async def test_no_credential_or_status_enumeration(c, engine):
         (h.EMAIL, "' OR 1=1 --"),
     ]:
         response = await c.post("auth/login", json=dict(email=email, password=pw))
-        assert response.status_code == 401 and COOKIE not in response.cookies
+        assert response.status_code == 401 and not response.cookies and TAB_HEADER not in response.headers
         results.append(response.text)
     assert len(set(results)) == 1
 
@@ -189,20 +190,25 @@ async def test_cookie_rotation_replay_and_expiry(c, engine, remember, days):
     result = await h.login(c, remember_me=remember)
     cookie = result.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie and "path=/api/v1/auth" in cookie
-    old = c.cookies[COOKIE]
-    assert (await c.post("auth/refresh")).status_code == 200
-    assert c.cookies[COOKIE] != old
+    assert "max-age" not in cookie and "expires" not in cookie
+    name = tab_cookie(c.headers[TAB_HEADER])
+    old = c.cookies[name]
+    rotated = await c.post("auth/refresh")
+    assert rotated.status_code == 200
+    assert "expires" not in rotated.headers["set-cookie"].lower()
+    assert "max-age" not in rotated.headers["set-cookie"].lower()
+    assert c.cookies[name] != old
     with Session(engine) as db:
         rows = db.scalars(select(RefreshToken).order_by(RefreshToken.created_at)).all()
-        assert len(rows) == 2 and rows[0].token_hash == digest(old) and rows[0].rotated_at
-        assert rows[1].token_hash == digest(c.cookies[COOKIE])
+        assert len(rows) == 2 and rows[0].token_hash == digest(f"{name}:{old}") and rows[0].rotated_at
+        assert rows[1].token_hash == digest(f"{name}:{c.cookies[name]}")
         assert rows[0].session_id == rows[1].session_id
         assert (
             rows[0].expires_at
             == rows[1].expires_at
             == rows[0].session_started_at + timedelta(days=days)
         )
-    replay = await c.post("auth/refresh", headers={"Cookie": f"{COOKIE}={old}"})
+    replay = await c.post("auth/refresh", headers={"Cookie": f"{name}={old}"})
     assert replay.status_code == 401
     assert (await c.get("auth/me")).status_code == 401
     assert (await c.post("auth/refresh")).status_code == 401
@@ -211,7 +217,8 @@ async def test_cookie_rotation_replay_and_expiry(c, engine, remember, days):
 async def test_refresh_race_has_one_winner(app, c, engine):
     h.account(engine)
     await h.login(c)
-    cookie = {"Cookie": f"{COOKIE}={c.cookies[COOKIE]}"}
+    name = tab_cookie(c.headers[TAB_HEADER])
+    cookie = {"Cookie": f"{name}={c.cookies[name]}"}
     responses = await asyncio.gather(*(c.post("auth/refresh", headers=cookie) for _ in range(2)))
     codes = sorted(r.status_code for r in responses)
     assert codes in ([200, 409], [200, 401])
@@ -229,7 +236,7 @@ async def test_session_ownership_revoke_and_logout(app, c, engine):
         sid = (await other.get("auth/sessions")).json()[0]["session_id"]
         assert (await c.delete(f"auth/sessions/{sid}")).status_code == 404
         assert (await other.post("auth/logout")).status_code == 204
-        assert COOKIE not in other.cookies and (await other.get("auth/me")).status_code == 401
+        assert not other.cookies and (await other.get("auth/me")).status_code == 401
         await h.login(other)
         sessions = (await c.get("auth/sessions")).json()
         assert len(sessions) == 2 and sum(row["current"] for row in sessions) == 1

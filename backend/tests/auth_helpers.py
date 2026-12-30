@@ -9,6 +9,7 @@ from app.core.config import Settings
 from app.core.security import hasher
 from app.main import create_app
 from app.models import User, UserSettings
+from app.services.token_service import TAB_HEADER
 
 ORIGIN = "http://localhost:5174"
 BASE = "http://localhost:8001/api/v1/"
@@ -84,6 +85,7 @@ async def login(c, **changes):
     response = await c.post("auth/login", json=dict(email=EMAIL, password=PASSWORD) | changes)
     assert response.status_code == 200
     c.headers["Authorization"] = "Bearer " + response.json()["access_token"]
+    c.headers[TAB_HEADER] = response.headers[TAB_HEADER]
     return response
 
 

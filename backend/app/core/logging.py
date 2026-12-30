@@ -16,6 +16,8 @@ _SENSITIVE_KEY_MARKERS = (
     "apikey",
     "access_token",
     "refresh_token",
+    "x-fintrack-tab",
+    "tab_key",
     "credential",
     "signature",
     "private_key",

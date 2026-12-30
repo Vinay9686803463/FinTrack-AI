@@ -6,7 +6,7 @@ from starlette.exceptions import HTTPException
 from app.core.logging import logger
 from app.repositories.finance_repository import FinanceError
 from app.repositories.ownership import ResourceNotFound
-from app.services.token_service import clear_cookie
+from app.services.token_service import clear_cookie, current_cookie
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -18,7 +18,8 @@ def register_exception_handlers(app: FastAPI) -> None:
             headers=exc.headers,
         )
         if exc.status_code == 401 and request.url.path == "/api/v1/auth/refresh":
-            clear_cookie(response, request.app.state.settings)
+            if name := current_cookie(request):
+                clear_cookie(response, request.app.state.settings, name)
         return response
 
     @app.exception_handler(ResourceNotFound)

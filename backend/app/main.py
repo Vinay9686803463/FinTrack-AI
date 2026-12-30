@@ -18,6 +18,7 @@ from app.middleware.request_log import RequestBodyLimitMiddleware, log_request
 from app.services.ai_service import AIService
 from app.services.email_service import Mailer
 from app.services.receipt_storage import create_receipt_storage
+from app.services.token_service import TAB_HEADER
 
 
 def configure_development_database(settings: Settings) -> bool:
@@ -96,8 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=settings.allowed_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE", "PATCH", "PUT"],
-        allow_headers=["Content-Type", "Authorization", "X-FinTrack-CSRF"],
-        expose_headers=["X-Request-ID", "Retry-After", "Content-Disposition"],
+        allow_headers=["Content-Type", "Authorization", "X-FinTrack-CSRF", TAB_HEADER],
+        expose_headers=["X-Request-ID", "Retry-After", "Content-Disposition", TAB_HEADER],
     )
     register_exception_handlers(app)
     app.add_api_route("/", health, methods=["GET"], name="root", tags=["Health"])

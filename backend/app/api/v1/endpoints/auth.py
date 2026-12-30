@@ -8,8 +8,8 @@ from app.api.dependencies import DB, Bearer, Config, Verified, csrf, require_adm
 from app.core.logging import logger
 from app.core.rate_limit import client_ip
 from app.core.security import read_access_token, unauthorized
-from app.models import PasswordResetToken, RefreshToken, User
-from app.repositories.token_repository import active_sessions, locked_token, revoke
+from app.models import PasswordResetToken, User
+from app.repositories.token_repository import active_sessions, revoke
 from app.repositories.user_repository import audit, lock_user
 from app.schemas.auth import (
     AuthResponse,
@@ -35,7 +35,7 @@ ACCEPTED = {"message": "If eligible, you’ll receive an email shortly."}
 def configuration(request: Request, cfg: Config) -> dict[str, bool]:
     return {
         "google_enabled": cfg.google_enabled,
-        "has_session": bool(request.cookies.get(tokens.COOKIE)),
+        "has_session": tokens.current_cookie(request) is not None,
     }
 
 
@@ -50,43 +50,48 @@ def register(data: Register, request: Request, cfg: Config, db: DB, tasks: Backg
 def login(data: Login, request: Request, response: Response, cfg: Config, db: DB) -> AuthResponse:
     limiter = request.app.state.limiter
     limiter.take("login-ip", client_ip(request), cfg.login_ip_limit, 900)
-    return auth.login(db, data, cfg, response, limiter)
+    result = auth.login(db, data, cfg, response, limiter)
+    tokens.prune_cookies(request, response, cfg)
+    return result
 
 
 @router.post("/refresh")
 def refresh(request: Request, response: Response, cfg: Config, db: DB) -> AuthResponse:
-    raw = request.cookies.get(tokens.COOKIE)
-    if not raw:
+    name = tokens.current_cookie(request)
+    if not name:
         raise unauthorized()
     limiter = request.app.state.limiter
     limiter.take("refresh-ip", client_ip(request), cfg.refresh_limit * 10, 60)
-    return tokens.rotate(db, raw, cfg, response, limiter)
+    return tokens.rotate(db, name, request.cookies[name], cfg, response, limiter)
 
 
 @router.post("/logout", status_code=204)
 def logout(request: Request, response: Response, cfg: Config, db: DB, auth_header: Bearer):
-    raw = request.cookies.get(tokens.COOKIE)
-    if raw:
-        user, token = locked_token(db, RefreshToken, raw)
-        if token and user:
-            if revoke(db, user.id, token.session_id):
-                audit(db, user, "LOGOUT", session_id=token.session_id)
-            db.commit()
-    elif auth_header:
-        uid, sid = read_access_token(cfg, auth_header.credentials)
+    # Sign Out is browser-wide, as is the client's logout broadcast. Include
+    # rotated cookies so a concurrent refresh cannot leave a live successor.
+    cookies = tokens.browser_sessions(db, request)
+    sessions = set(cookies.values())
+    if auth_header:
+        try:
+            sessions.add(read_access_token(cfg, auth_header.credentials))
+        except HTTPException:
+            if not sessions:
+                raise
+    for uid, sid in sorted(sessions):
         user = lock_user(db, uid)
         if user and revoke(db, uid, sid):
             audit(db, user, "LOGOUT", session_id=sid)
-        db.commit()
-    tokens.clear_cookie(response, cfg)
+    db.commit()
+    for name in cookies:
+        tokens.clear_cookie(response, cfg, name)
 
 
 @router.post("/logout-all", status_code=204)
-def logout_all(response: Response, user: Verified, cfg: Config, db: DB):
+def logout_all(request: Request, response: Response, user: Verified, db: DB):
     revoke(db, user.id)
     audit(db, user, "LOGOUT")
+    tokens.clear_user_cookies(db, request, response, user.id)
     db.commit()
-    tokens.clear_cookie(response, cfg)
 
 
 @router.get("/me", response_model=UserResponse)
@@ -111,15 +116,12 @@ def sessions(request: Request, user: Verified, db: DB) -> list[SessionInfo]:
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def end_session(
-    session_id: UUID, request: Request, response: Response, user: Verified, cfg: Config, db: DB
-):
+def end_session(session_id: UUID, request: Request, response: Response, user: Verified, db: DB):
     if not revoke(db, user.id, session_id):
         raise HTTPException(404, "Session not found.")
     audit(db, user, "LOGOUT", session_id=session_id)
+    tokens.clear_user_cookies(db, request, response, user.id, session_id)
     db.commit()
-    if session_id == request.state.session_id:
-        tokens.clear_cookie(response, cfg)
 
 
 @router.post("/verify-email", status_code=204)
@@ -159,8 +161,8 @@ def reset_password(
 ):
     request.app.state.limiter.take("reset-ip", client_ip(request), cfg.reset_ip_limit, 900)
     user = tokens.consume_link(db, PasswordResetToken, data.token.get_secret_value())
+    tokens.clear_user_cookies(db, request, response, user.id)
     auth.replace_password(db, user, data.password.get_secret_value(), request.app.state.mail, tasks)
-    tokens.clear_cookie(response, cfg)
 
 
 @router.post("/change-password", status_code=204)
@@ -176,8 +178,8 @@ def change_password(
     auth.confirm_password(
         db, user, data.current_password.get_secret_value(), request.app.state.limiter, cfg
     )
+    tokens.clear_user_cookies(db, request, response, user.id)
     auth.replace_password(db, user, data.password.get_secret_value(), request.app.state.mail, tasks)
-    tokens.clear_cookie(response, cfg)
 
 
 @router.get("/google")
@@ -186,6 +188,13 @@ def google_start(request: Request, cfg: Config):
     response = Response(status_code=303)
     response.headers["Location"] = google.begin(cfg, response)
     return response
+
+
+@router.post("/google")
+def google_sign_in(request: Request, response: Response, cfg: Config):
+    # The SPA must receive its tab key before navigating away to Google.
+    request.app.state.limiter.take("google", client_ip(request), cfg.google_ip_limit, 900)
+    return {"url": google.begin(cfg, response)}
 
 
 @router.post("/google/link")
@@ -213,8 +222,9 @@ def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code
         samesite="lax",
     )
     try:
-        user = google.complete(db, cfg, state, code, request.cookies.get(google.FLOW_COOKIE, ""))
-        tokens.start_session(db, user, cfg, response)
+        user, name = google.complete(db, cfg, state, code, request.cookies.get(google.FLOW_COOKIE, ""))
+        tokens.start_session(db, user, cfg, response, cookie_name=name)
+        tokens.prune_cookies(request, response, cfg)
     except Exception as exc:
         db.rollback()
         reason = google.failure_category(exc)

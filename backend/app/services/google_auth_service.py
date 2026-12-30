@@ -21,6 +21,7 @@ from app.repositories.user_repository import audit, by_email, lock_user
 from app.schemas.auth import Email
 from app.schemas.user import FullName
 from app.services.registration_policy import registration_enabled
+from app.services.token_service import new_tab
 
 FLOW_COOKIE = "fintrack_google"
 CALLBACK_PATH = "/api/v1/auth/google/callback"
@@ -69,6 +70,7 @@ def begin(
             "state": state,
             "nonce": nonce,
             "verifier": verifier,
+            "tab": new_tab(response),
             "aud": "fintrack-google-flow",
             "exp": datetime.now(UTC) + timedelta(minutes=5),
             "link": str(user_id) if user_id else None,
@@ -142,14 +144,14 @@ def exchange(cfg: Settings, code: str, flow: dict) -> dict:
     return claims
 
 
-def complete(db: Session, cfg: Settings, state: str, code: str, cookie: str) -> User:
+def complete(db: Session, cfg: Settings, state: str, code: str, cookie: str) -> tuple[User, str]:
     try:
         flow = jwt.decode(
             cookie,
             cfg.signing_key,
             algorithms=[cfg.jwt_algorithm],
             audience="fintrack-google-flow",
-            options={"require": ["exp", "state", "nonce"]},
+            options={"require": ["exp", "state", "nonce", "tab"]},
         )
     except jwt.PyJWTError:
         # An expired or stale flow cookie is a pending-flow problem, not a bad
@@ -193,4 +195,4 @@ def complete(db: Session, cfg: Settings, state: str, code: str, cookie: str) -> 
             audit(db, user, "CREATE")
     if not user.is_active or not user.is_verified:
         raise ValueError("Account unavailable")
-    return user
+    return user, flow["tab"]

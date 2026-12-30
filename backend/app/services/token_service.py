@@ -1,7 +1,9 @@
+import re
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -15,23 +17,80 @@ from app.schemas.user import UserResponse
 
 COOKIE = "fintrack_refresh"
 COOKIE_PATH = "/api/v1/auth"
+TAB_HEADER = "X-FinTrack-Tab"
+MAX_BROWSER_SESSIONS = 16
 
 
-def set_cookie(response: Response, cfg: Settings, raw: str, expiry: datetime) -> None:
+def tab_cookie(key: str) -> str:
+    # Only a one-way selector is shared by the browser's cookie jar.
+    return f"{COOKIE}_{digest(key)[:32]}"
+
+
+def new_tab(response: Response) -> str:
+    key = opaque_token()
+    response.headers[TAB_HEADER] = key
+    return tab_cookie(key)
+
+
+def current_cookie(request: Request) -> str | None:
+    keys = request.headers.getlist(TAB_HEADER)
+    if len(keys) != 1 or not re.fullmatch(r"[a-zA-Z0-9_-]{64}", keys[0]):
+        return None
+    name = tab_cookie(keys[0])
+    return name if request.cookies.get(name) else None
+
+
+def _browser_cookies(request: Request) -> list[str]:
+    return [name for name in request.cookies if re.fullmatch(rf"{COOKIE}_[0-9a-f]{{32}}", name)]
+
+
+def prune_cookies(request: Request, response: Response, cfg: Settings) -> None:
+    # Closed tabs cannot reliably remove HttpOnly cookies. Bound the request
+    # header even when the browser repeatedly restores its session cookies.
+    if COOKIE in request.cookies:
+        clear_cookie(response, cfg, COOKIE)
+    for name in _browser_cookies(request)[: 1 - MAX_BROWSER_SESSIONS]:
+        clear_cookie(response, cfg, name)
+
+
+def browser_sessions(db: Session, request: Request) -> dict[str, tuple[UUID, UUID]]:
+    """Map cookies to families for logout only, including the pre-tab cookie."""
+    names = _browser_cookies(request)
+    hashes = {digest(f"{name}:{request.cookies[name]}"): name for name in names}
+    if COOKIE in request.cookies:
+        hashes[digest(request.cookies[COOKIE])] = COOKIE
+    if not hashes:
+        return {}
+    rows = db.execute(
+        select(RefreshToken.token_hash, RefreshToken.user_id, RefreshToken.session_id).where(
+            RefreshToken.token_hash.in_(hashes.keys())
+        )
+    )
+    return {hashes[key]: (uid, sid) for key, uid, sid in rows}
+
+
+def clear_user_cookies(
+    db: Session, request: Request, response: Response, user_id: UUID, session_id: UUID | None = None
+) -> None:
+    for name, (uid, sid) in browser_sessions(db, request).items():
+        if uid == user_id and (session_id is None or sid == session_id):
+            clear_cookie(response, request.app.state.settings, name)
+
+
+def set_cookie(response: Response, cfg: Settings, name: str, raw: str) -> None:
     response.set_cookie(
-        COOKIE,
+        name,
         raw,
         path=COOKIE_PATH,
         httponly=True,
         secure=cfg.cookie_secure,
         samesite=cfg.cookie_samesite,
-        expires=expiry,
     )
 
 
-def clear_cookie(response: Response, cfg: Settings) -> None:
+def clear_cookie(response: Response, cfg: Settings, name: str) -> None:
     response.delete_cookie(
-        COOKIE,
+        name,
         path=COOKIE_PATH,
         httponly=True,
         secure=cfg.cookie_secure,
@@ -68,6 +127,7 @@ def _issue(
     cfg: Settings,
     response: Response,
     *,
+    cookie_name: str,
     remember: bool = False,
     previous: RefreshToken | None = None,
 ) -> AuthResponse:
@@ -90,28 +150,37 @@ def _issue(
             session_started_at=start,
             last_activity_at=now,
             expires_at=expiry,
-            token_hash=digest(raw),
+            # Bind the opaque value to its selector, even if a cookie is renamed.
+            token_hash=digest(f"{cookie_name}:{raw}"),
         )
     )
     result = AuthResponse(
         access_token=access_token(cfg, user.id, sid, expiry), user=UserResponse.model_validate(user)
     )
     db.commit()
-    set_cookie(response, cfg, raw, expiry)
+    set_cookie(response, cfg, cookie_name, raw)
     return result
 
 
 def start_session(
-    db: Session, user: User, cfg: Settings, response: Response, remember: bool = False
+    db: Session,
+    user: User,
+    cfg: Settings,
+    response: Response,
+    remember: bool = False,
+    *,
+    cookie_name: str | None = None,
 ) -> AuthResponse:
-    return _issue(db, user, cfg, response, remember=remember)
+    return _issue(
+        db, user, cfg, response, cookie_name=cookie_name or new_tab(response), remember=remember
+    )
 
 
 def rotate(
-    db: Session, raw: str, cfg: Settings, response: Response, limiter: RateLimiter
+    db: Session, cookie_name: str, raw: str, cfg: Settings, response: Response, limiter: RateLimiter
 ) -> AuthResponse:
     received = datetime.now(UTC)
-    user, token = locked_token(db, RefreshToken, raw)
+    user, token = locked_token(db, RefreshToken, f"{cookie_name}:{raw}")
     if not user or not token or not user.is_active or not user.is_verified:
         raise unauthorized()
     if token.revoked_at:
@@ -126,4 +195,4 @@ def rotate(
     if token.expires_at <= datetime.now(UTC):
         raise unauthorized()
     limiter.take("refresh", str(token.session_id), cfg.refresh_limit, 60)
-    return _issue(db, user, cfg, response, previous=token)
+    return _issue(db, user, cfg, response, cookie_name=cookie_name, previous=token)
