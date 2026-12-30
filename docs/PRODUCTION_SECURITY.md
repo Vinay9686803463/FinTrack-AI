@@ -11,14 +11,15 @@ evidence of a live production penetration test or provider verification.
   same public site origin in the supported same-site Vercel proxy architecture.
 - Cookies are set with `HttpOnly`, `Secure=true`, `SameSite=Lax` (in deployed
   settings), host-only (no `Domain` attribute), and narrow paths:
-  `fintrack_refresh` → `/api/v1/auth`; `fintrack_google` →
+  `fintrack_refresh_<selector>` → `/api/v1/auth`; `fintrack_google_<state digest>` →
   `/api/v1/auth/google/callback`. `SameSite=None` is rejected without Secure
   and is not needed behind the same-site rewrite proxy.
 - State-changing requests require BOTH an exact `Origin` match against
   `CORS_ORIGINS` (list-valued exact comparison) and `X-FinTrack-CSRF: 1`;
   CORS is restricted to explicit origins/methods/headers with credentials.
 - Vercel API proxy rewrites must preserve `Origin`, `Cookie`, `Authorization`,
-  `X-FinTrack-CSRF`, `Content-Length`, `Content-Disposition`, and `Cache-Control`.
+  `X-FinTrack-CSRF`, `X-FinTrack-Tab`, `Content-Length`, `Content-Disposition`, and
+  `Cache-Control`. Forward `X-FinTrack-Tab` in both directions and redact it in logs.
   The proxy keeps cookies first-party and avoids split-domain third-party cookie
   blocking.
 
@@ -27,7 +28,8 @@ evidence of a live production penetration test or provider verification.
 - Argon2id password hashing, password strength checks, short-lived JWT access
   tokens (15 minutes in production), rotating opaque refresh tokens with family
   revocation and reuse detection, email verification, single-use password reset
-  and change flows.
+  and change flows. Refresh requires a [tab key](AUTHENTICATION.md#client-session-behavior)
+  alongside the session cookie, including for Remember me.
 - Google OAuth uses PKCE S256, signed state/nonce/verifier flow cookie,
   strict audience/issuer/expiry/azp/email verification checks, and never exposes
   provider tokens to the browser.

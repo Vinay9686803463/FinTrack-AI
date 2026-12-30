@@ -27,7 +27,7 @@ uses local services and disposable test infrastructure.
   local and live mail settings. Step 10 adds the [deployment guide](DEPLOYMENT_GUIDE.md),
   Vercel/Neon/S3 configuration, provider setup guidance and local verification;
   live provider verification and deployment remain manual/unperformed.
-- Preserve `Origin`, `Authorization`, `X-FinTrack-CSRF`, `Content-Length`,
+- Preserve `Origin`, `Authorization`, `X-FinTrack-CSRF`, `X-FinTrack-Tab`, `Content-Length`,
   `Content-Disposition` and `Cache-Control` through the proxy. Permit PUT.
   Set route-specific upload limits (CSV envelope 600 KiB, receipt files up
   to 5 MiB plus multipart overhead). Bypass shared caches for private data.

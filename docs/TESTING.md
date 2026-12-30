@@ -85,6 +85,26 @@ private cluster, a local mailbox, temporary receipts, an ephemeral loopback
 API and Vite at `127.0.0.1:5184`. The browser signs up and verifies test users
 through real requests. Run browser jobs sequentially because they share 5184.
 
+For [tab session behavior](AUTHENTICATION.md#client-session-behavior), run
+`npm run test:e2e -- e2e/auth.spec.js e2e/logout.spec.js e2e/tab-session.spec.js`.
+These specs close and open actual tabs in one cookie jar, reload two accounts,
+and check both Remember me settings, rotation, logout and revocation. They also
+simulate restored storage, persisted page events and an expired refresh response.
+The Google chooser is intercepted by Playwright and the test API substitutes
+the provider exchange. The actual FinTrack start, callback, signed flow, refresh
+and logout use the isolated API. Backend tests separately validate signed mock
+Google ID tokens and exercise real session expiry against disposable PostgreSQL.
+
+For a browser restart check, use a disposable browser profile, the production
+build and a test account on an isolated API. Enable “Continue where you left
+off”, sign in with Remember me checked, reload `/dashboard`, quit the browser
+and reopen that profile. Confirm the restored document redirects to `/login`
+without showing the workspace or calling `/auth/refresh`. Inspect the original
+navigation entry as well as the final URL: a restored document may come from
+the browser cache without an HTTP request for `/dashboard`. Repeat with a
+normal back/forward-cache navigation. Chrome 159 on Linux required sign-in
+in both checks on 2026-12-30, including a restart that retained the cookie.
+
 `step7.spec.js` uses real authenticated fixture requests, planning dialogs,
 notification preferences and detail links, an exact contribution replay,
 rollover, dashboard totals, analytics and foreign links in a second session.

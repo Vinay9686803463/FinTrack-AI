@@ -27,13 +27,13 @@ schema at [/openapi.json](http://localhost:8001/openapi.json).
 
 | Method | Path | Request | Success |
 | --- | --- | --- | --- |
-| GET | `/auth/config` | — | `{"google_enabled":bool,"has_session":bool}` |
+| GET | `/auth/config` | optional `X-FinTrack-Tab` | `{"google_enabled":bool,"has_session":bool}`; cookie hint is false without the key |
 | POST | `/auth/register` | `full_name`, `email`, `password`, `confirm_password` | 202 generic message; verification email |
 | POST | `/auth/verify-email` | `token` | 204; consumes token once |
 | POST | `/auth/resend-verification` | `email` | 202 generic message |
-| POST | `/auth/login` | Email address, passphrase and remember-me flag | Bearer access token, user profile and refresh cookie |
-| POST | `/auth/refresh` | refresh cookie only | rotated cookie and new access token |
-| POST | `/auth/logout` | refresh cookie or bearer | 204; family revoked and cookie cleared |
+| POST | `/auth/login` | Email address, passphrase and remember-me flag | Bearer access token, user profile, refresh cookie and `X-FinTrack-Tab` response header |
+| POST | `/auth/refresh` | `X-FinTrack-Tab` and matching session cookie | rotated cookie and new access token |
+| POST | `/auth/logout` | browser cookies or bearer | 204; presented session families revoked and corresponding cookies cleared |
 | POST | `/auth/logout-all` | bearer | 204; all sessions revoked |
 | GET | `/auth/me` | bearer | user profile |
 | GET | `/auth/sessions` | bearer | list of `session_id`, `session_started_at`, `last_activity_at`, `expires_at`, `current` |
@@ -41,15 +41,19 @@ schema at [/openapi.json](http://localhost:8001/openapi.json).
 | POST | `/auth/forgot-password` | `email` | 202 generic message |
 | POST | `/auth/reset-password` | `token`, `password`, `confirm_password` | 204; sessions revoked |
 | POST | `/auth/change-password` | `current_password`, `password`, `confirm_password` | 204; sessions revoked |
-| GET | `/auth/google` | — | 303 redirect to Google |
-| POST | `/auth/google/link` | `current_password` | `{"url": "https://accounts.google.com/..."}` |
+| POST | `/auth/google` | CSRF and Origin headers | Google authorization URL in `url` and `X-FinTrack-Tab` response header |
+| GET | `/auth/google` | — | 303 redirect for clients able to capture `X-FinTrack-Tab` before following the redirect |
+| POST | `/auth/google/link` | bearer and `current_password` | Google authorization URL in `url` and `X-FinTrack-Tab` response header |
 | GET | `/auth/google/callback` | `state`, `code`, flow cookie | 303 redirect; `?error=denied` on failure |
 | GET | `/auth/admin-check` | admin bearer | `{"role":"ADMIN"}` |
 
-Passwords must be 15–256 characters; confirmation must match exactly. A
-remember-me session lasts 30 days, otherwise 7 days. Refresh cookies are
-HttpOnly, path-scoped and Secure in production. Client code must keep access
-tokens in memory and retry a private 401 once after a shared refresh.
+Passwords must be 15–256 characters; confirmation must match exactly.
+Remember me extends the server limit from 7 to 30 days within the signed-in
+tab. Both options use HttpOnly, path-scoped session cookies, Secure in production.
+Keep access tokens in memory. Retain the tab key from the login or Google start
+response only in the initiating tab. Send it to `/auth/config` and `/auth/refresh`;
+never put it in a URL or log. Retry a private 401 once after rotation.
+See [tab sessions and browser limitations](AUTHENTICATION.md#client-session-behavior).
 
 ## Profile
 
@@ -244,7 +248,7 @@ bounded (max 1096 days; daily interval max 366 days).
 | 200 / 201 / 202 / 204 | Success; 202 for intentionally generic email responses. |
 | 303 | Google authorization or application callback redirect. |
 | 400 | Invalid token, business rule violation, insufficient funds or invalid receipt. |
-| 401 | Missing, invalid or revoked identity; invalid refresh also clears the cookie. |
+| 401 | Missing, invalid or revoked identity; failed refresh clears only its matching tab cookie. |
 | 403 | CSRF/origin rejection, unverified account, non-admin role or protected default category. |
 | 404 | Missing or inaccessible session or financial resource. |
 | 409 | Conflicting request key, duplicate category, immutable void/reversal or concurrent refresh. |

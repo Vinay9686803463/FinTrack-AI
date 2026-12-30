@@ -125,6 +125,11 @@ All liveness routes return:
 {"status":"healthy","service":"FinTrack AI API","version":"1.0.0"}
 ```
 
+Sign in separately in each tab. Reloading keeps the current session; a new tab
+asks you to sign in again, even with **Remember me in this tab** selected.
+**Sign Out** signs out all FinTrack tabs in this browser. See
+[tab sessions and browser limitations](docs/AUTHENTICATION.md#client-session-behavior).
+
 Authentication endpoints are under `/api/v1/auth`; see the
 [API reference](docs/API_REFERENCE.md). With no SMTP host, development mail is
 captured as private `.eml` files in ignored `backend/.mail/`. No external email

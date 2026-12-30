@@ -55,7 +55,7 @@ configured in external dashboards during Step 10 local preparation.
       secret is in the frontend project.
 - [ ] Confirm Vercel rewrite proxies `/api/*` to the backend and preserves
       method/path/query and `Origin`, `Cookie`, `Authorization`,
-      `X-FinTrack-CSRF`, `Content-Length`, `Content-Disposition`,
+      `X-FinTrack-CSRF`, `X-FinTrack-Tab` (request and response), `Content-Length`, `Content-Disposition`,
       `Cache-Control`; confirm no redirect to the backend host exposes cookies.
 - [ ] Confirm Vercel Schedule `fintrack-due-tasks` (`POST /api/v1/tasks/run`,
       daily UTC `15 0 * * *`) exists, has `CRON_SECRET`, and respects plan
@@ -110,7 +110,10 @@ configured in external dashboards during Step 10 local preparation.
       headers present.
 - [ ] Register → verification email → verify → login → refresh page restores
       session → logout; refresh cookie HttpOnly/Secure/Lax/host-only/path
-      `/api/v1/auth`; no third-party cookie errors.
+      `/api/v1/auth`, no persistent expiry; no third-party cookie errors.
+- [ ] With and without Remember me, check a fresh tab and a reopened closed tab
+      require sign-in. Sign in separately in two tabs, reload both, then verify
+      Sign Out ends access in both. Confirm tab keys are absent from logs.
 - [ ] Forgot/reset/change password flows and session revocation smoke tested.
 - [ ] Google sign-in/link callback works if enabled; failure callback shows
       sanitized error; no provider token in browser storage/logs.

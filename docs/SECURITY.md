@@ -25,16 +25,19 @@ not a claim that external providers have been configured.
   absent accounts share one response.
 - Access JWTs are short-lived (15 minutes), signed HS256, and checked for
   issuer, strict audience, type, required claims and an active session.
-- Refresh tokens are high-entropy opaque values stored only as SHA-256 digests.
+- Refresh cookies are high-entropy opaque values. The database stores a SHA-256
+  digest that includes the cookie name selected by the tab key.
   Rotation preserves the family and absolute expiry; replay revokes the family.
   A partial unique index plus user-row locking serializes concurrent writers.
 - Cookies are `HttpOnly`, `SameSite=Lax`, path-scoped to `/api/v1/auth`, and
-  `Secure` in deployed environments. Failed refresh clears the cookie.
-  The browser keeps only access tokens in memory and clears its query cache on
-  logout, expiry or deactivation.
+  `Secure` in deployed environments. Renewal requires both the session cookie and
+  its matching `X-FinTrack-Tab` key. Failed refresh clears only the selected cookie.
+  Access JWTs stay in memory. The client clears private state on logout, expiry
+  or deactivation. See [tab handoff and browser limitations](AUTHENTICATION.md#client-session-behavior).
   Finance query keys contain the authenticated owner ID. A refresh with a
   different user or an ended session cannot replay a pending private write.
-- Logout works from cookie or bearer alone. Session listing/revocation is
+- Explicit logout revokes sessions presented by the browser's cookies or bearer
+  and broadcasts to other tabs. Session listing and targeted revocation are
   owner-scoped; another user's session ID returns 404. Role and verification
   flags cannot be injected through registration or profile updates.
 - Google flows use PKCE, signed state/nonce cookies, exact state comparison,

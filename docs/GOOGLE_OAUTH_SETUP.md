@@ -35,14 +35,21 @@ deployed environment. Restart the API after changing settings.
 
 ## 3. Flow and verification
 
-- `GET /auth/google` creates signed state, nonce and PKCE verifier values in a
-  short-lived HttpOnly `fintrack_google` cookie scoped to the callback path.
+- The SPA calls `POST /auth/google` with CSRF protection. It reads the
+  `X-FinTrack-Tab` response header before following the returned Google URL.
+  The redirecting GET variant is for clients able to retain the header from
+  the 303 response. Start browser sign-in from the FinTrack button.
+- The API signs the state, nonce, PKCE verifier and tab selector in a
+  five-minute HttpOnly `fintrack_google_<state digest>` cookie scoped to the
+  callback path. Simultaneous attempts use independent cookies.
   Authlib builds the authorization URI with `openid email profile`, `prompt=select_account`
   and `code_challenge_method=S256`.
 - The callback exchanges the code over HTTPS with the verifier, fetches Google's
   JWKS, validates the ID token as RS256 with `iss`, strict `aud`, `azp`, `exp`,
   `iat`, `nonce`, `sub`, `email` and `email_verified`, then starts a normal
-  FinTrack session.
+  FinTrack session. Only the initiating tab has the key for that session.
+  The SPA removes the pending key from `sessionStorage` on return and requires
+  the successful callback path and matching cookie before requesting a JWT.
 - A new Google subject with no existing account creates a verified user with a
   default settings row. An address already registered with a password is not
   silently joined: the client must sign in and explicitly link Google.
@@ -62,8 +69,9 @@ rejection, missing configuration and password-confirmed linking. These are
 
 1. Confirm `google_enabled: true` from `/api/v1/auth/config`.
 2. Sign in with a Google test user from `/login` and land on `/dashboard`.
-3. Reload the page; the memory session should be restored via the refresh
-   cookie.
+3. Reload the page; the same tab should regain access. Open `/dashboard` in a
+   new tab and verify it asks for sign-in. A direct visit to the client callback
+   in a fresh tab must not activate the session.
 4. Sign out and confirm the Google account cannot access `/dashboard`.
 5. For an existing password account, use “Link Google” in the account screen,
    confirm the password, and verify the linking callback.

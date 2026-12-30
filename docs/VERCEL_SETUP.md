@@ -38,7 +38,8 @@ Consequences:
   apply. No `SameSite=None` or parent-domain wildcard cookie is needed.
 - Keep proxy headers intact (Vercel rewrites preserve method, path/query,
   `Cookie`, `Origin`, `Authorization`, `X-FinTrack-CSRF`, `Content-Type`, and
-  `Content-Length`). Verify in a production smoke test before launch.
+  `Content-Length`). Forward `X-FinTrack-Tab` on requests and responses without
+  logging its value. Verify in a production smoke test before launch.
 
 ## 1. Backend project (FastAPI)
 
@@ -155,7 +156,8 @@ After both projects are deployed and the frontend rewrite points at the backend:
    unavailable and must not reveal connection details.
 4. Register/login over the public site and refresh the page. Confirm the
    refresh cookie is host-only on the public site (HttpOnly, Secure, Lax,
-   path `/api/v1/auth`) and session restores without third-party-cookie errors.
+   path `/api/v1/auth`) and the same tab restores without third-party-cookie
+   errors. A new tab must require sign-in, including with Remember me checked.
 5. Complete Google sign-in if configured; confirm the callback stays on the
    public-site origin and returns to `/auth/google/callback`.
 6. Upload/download/delete a receipt via S3; run the receipt smoke checks in
