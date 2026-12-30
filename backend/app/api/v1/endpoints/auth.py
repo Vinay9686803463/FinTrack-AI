@@ -8,7 +8,7 @@ from app.api.dependencies import DB, Bearer, Config, Verified, csrf, require_adm
 from app.core.logging import logger
 from app.core.rate_limit import client_ip
 from app.core.security import read_access_token, unauthorized
-from app.models import PasswordResetToken, User
+from app.models import PasswordResetToken, RefreshToken, User
 from app.repositories.token_repository import active_sessions, revoke
 from app.repositories.user_repository import audit, lock_user
 from app.schemas.auth import (
@@ -222,7 +222,9 @@ def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code
         samesite="lax",
     )
     try:
-        user, name = google.complete(db, cfg, state, code, request.cookies.get(google.FLOW_COOKIE, ""))
+        user, name = google.complete(
+            db, cfg, state, code, request.cookies.get(google.FLOW_COOKIE, "")
+        )
         tokens.start_session(db, user, cfg, response, cookie_name=name)
         tokens.prune_cookies(request, response, cfg)
     except Exception as exc:

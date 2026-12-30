@@ -133,7 +133,11 @@ async def test_no_credential_or_status_enumeration(c, engine):
         (h.EMAIL, "' OR 1=1 --"),
     ]:
         response = await c.post("auth/login", json=dict(email=email, password=pw))
-        assert response.status_code == 401 and not response.cookies and TAB_HEADER not in response.headers
+        assert (
+            response.status_code == 401
+            and not response.cookies
+            and TAB_HEADER not in response.headers
+        )
         results.append(response.text)
     assert len(set(results)) == 1
 
@@ -200,7 +204,9 @@ async def test_cookie_rotation_replay_and_expiry(c, engine, remember, days):
     assert c.cookies[name] != old
     with Session(engine) as db:
         rows = db.scalars(select(RefreshToken).order_by(RefreshToken.created_at)).all()
-        assert len(rows) == 2 and rows[0].token_hash == digest(f"{name}:{old}") and rows[0].rotated_at
+        assert (
+            len(rows) == 2 and rows[0].token_hash == digest(f"{name}:{old}") and rows[0].rotated_at
+        )
         assert rows[1].token_hash == digest(f"{name}:{c.cookies[name]}")
         assert rows[0].session_id == rows[1].session_id
         assert (

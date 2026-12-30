@@ -151,7 +151,9 @@ async def test_google_spa_session_requires_the_initiating_tab(c, monkeypatch, ke
     assert tab_cookie(tab) in response.cookies and tab not in response.headers["location"]
     assert not (await c.get("auth/config")).json()["has_session"]
     assert (await c.post("auth/refresh")).status_code == 401
-    assert (await c.post("auth/refresh", headers={TAB_HEADER: token_urlsafe(48)})).status_code == 401
+    assert (
+        await c.post("auth/refresh", headers={TAB_HEADER: token_urlsafe(48)})
+    ).status_code == 401
     result = await c.post("auth/refresh", headers={TAB_HEADER: tab})
     assert result.status_code == 200 and result.json()["user"]["email"] == h.EMAIL
 
@@ -205,7 +207,9 @@ async def test_google_link_requires_authenticated_confirmation(
     result = await callback(c, monkeypatch, key, url=start.json()["url"])
     assert "error" not in result.headers["location"]
     assert tab_cookie(start.headers[TAB_HEADER]) in result.cookies
-    assert (await c.post("auth/refresh", headers={TAB_HEADER: start.headers[TAB_HEADER]})).status_code == 200
+    assert (
+        await c.post("auth/refresh", headers={TAB_HEADER: start.headers[TAB_HEADER]})
+    ).status_code == 200
     with Session(engine) as db:
         assert h.get_user(db).google_id == "test-subject"
 
