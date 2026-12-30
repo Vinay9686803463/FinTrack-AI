@@ -23,7 +23,7 @@ export default function Login() {
         <PasswordInput field={form.register('password')} error={form.formState.errors.password}
           placeholder="Enter your password" autoComplete="current-password" />
         <div className="auth-options">
-          <label><input type="checkbox" {...form.register('remember_me')} />Remember me</label>
+          <label><input type="checkbox" {...form.register('remember_me')} />Remember me in this tab</label>
           <Link to="/forgot-password" className="text-link">Forgot password?</Link>
         </div>
         <Submit form={form}>Sign In</Submit>

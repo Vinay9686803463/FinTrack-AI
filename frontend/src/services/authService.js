@@ -1,13 +1,16 @@
-import { api, baseURL, refreshSession } from './api'
+import { api, refreshSession } from './api'
+import { consumeHandoff, responseTabKey, startGoogleHandoff } from './tabSession'
 import { acceptSession, clearSession, useAuthStore } from '../store/authStore'
 
 let startup
 export function restoreAuth() {
   if (useAuthStore.getState().ready) return Promise.resolve()
   if (!startup) {
-    startup = api.get('/auth/config').then(({ data }) => {
+    const tabKey = consumeHandoff()
+    const headers = tabKey ? { 'X-FinTrack-Tab': tabKey } : {}
+    startup = api.get('/auth/config', { headers }).then(({ data }) => {
       useAuthStore.setState({ google: data.google_enabled })
-      if (data.has_session && !useAuthStore.getState().ready) return refreshSession()
+      if (tabKey && data.has_session && !useAuthStore.getState().ready) return refreshSession(tabKey)
     }).catch(() => {
       // Missing API or cookie: public pages remain usable and sign-in can be retried.
     }).finally(() => {
@@ -18,8 +21,19 @@ export function restoreAuth() {
   return startup
 }
 
+async function beginGoogle(path, data, config) {
+  const { generation } = useAuthStore.getState()
+  const response = await api.post(path, data, config)
+  if (generation !== useAuthStore.getState().generation) return
+  const url = new URL(response.data.url)
+  if (url.origin !== 'https://accounts.google.com') throw new Error('Invalid Google URL')
+  startGoogleHandoff(responseTabKey(response))
+  window.location.assign(url.href)
+}
+
 export const authService = {
-  googleURL: `${baseURL}/auth/google`,
+  googleLogin: () => beginGoogle('/auth/google'),
+  linkGoogle: (data) => beginGoogle('/auth/google/link', data, { private: true }),
   register: (data) => api.post('/auth/register', data),
   forgot: (data) => api.post('/auth/forgot-password', data),
   resend: (data) => api.post('/auth/resend-verification', data),
@@ -29,8 +43,11 @@ export const authService = {
     clearSession({ broadcast: true })
   },
   async login(data) {
-    const { data: result } = await api.post('/auth/login', data)
-    acceptSession(result)
+    const { generation } = useAuthStore.getState()
+    const result = await api.post('/auth/login', data)
+    if (generation === useAuthStore.getState().generation) {
+      acceptSession(result.data, responseTabKey(result))
+    }
   },
   _logoutPending: false,
   async logout() {
@@ -42,12 +59,6 @@ export const authService = {
     } finally {
       this._logoutPending = false
     }
-  },
-  async linkGoogle(data) {
-    const { data: result } = await api.post('/auth/google/link', data, { private: true })
-    const url = new URL(result.url)
-    if (url.origin !== 'https://accounts.google.com') throw new Error('Invalid Google URL')
-    window.location.assign(url.href)
   },
   admin: async () => (await api.get('/auth/admin-check', { private: true })).data,
 }

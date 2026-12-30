@@ -37,7 +37,7 @@ test('header Sign Out revokes the session, replaces history and protects routes'
   await expect(page).toHaveURL('/login')
   expect(await page.evaluate(() => history.length)).toBe(historyLength)
   await expect(page.getByText('Signed out.')).toBeVisible()
-  expect((await context.cookies()).some((item) => item.name === 'fintrack_refresh')).toBe(false)
+  expect((await context.cookies()).some((item) => item.name.startsWith('fintrack_refresh'))).toBe(false)
   await page.goBack()
   await expect(page.locator('.workspace')).toHaveCount(0)
   await expect(page).not.toHaveURL('/dashboard')
@@ -113,19 +113,33 @@ test('Sign Out fits desktop, tablet and mobile with keyboard and Axe checks', as
   await expect(page).toHaveURL('/login')
 })
 
-test('Google sign-in controls and callback wiring stay intact', async ({ page }) => {
+test('Google sign-in, callback, tab reload and sign out with a local provider', async ({ page, context }) => {
+  await page.route('https://accounts.google.com/**', async route => {
+    const { searchParams } = new URL(route.request().url())
+    const redirect = new URL(searchParams.get('redirect_uri'))
+    expect(redirect.href).toBe(`${api}/auth/google/callback`)
+    expect(searchParams.get('code_challenge_method')).toBe('S256')
+    redirect.searchParams.set('state', searchParams.get('state'))
+    redirect.searchParams.set('code', 'fintrack-browser-test')
+    await route.fulfill({ contentType: 'text/html', body: `<a href="${redirect.href}">Use test Google account</a>` })
+  })
   await page.goto('/login')
   const config = await (await page.request.get(`${api}/auth/config`)).json()
-  const expected = config.google_enabled ? 'Continue with Google' : 'Google sign-in unavailable'
-  await expect(page.getByRole('button', { name: expected })).toBeVisible()
-  const enabled = await page.getByRole('button', { name: expected }).isEnabled()
-  expect(enabled).toBe(config.google_enabled)
-  if (config.google_enabled) {
-    await page.getByRole('button', { name: expected }).click()
-    await expect(page).toHaveURL('/dashboard')
-  } else {
-    await expect(page.getByText('Google sign-in unavailable')).toBeVisible()
-  }
+  expect(config.google_enabled).toBe(true)
+  await page.getByRole('button', { name: 'Continue with Google' }).click()
+  await page.getByRole('link', { name: 'Use test Google account' }).click()
+  await expect(page).toHaveURL('/dashboard')
+  await expect(page.getByText('Welcome, Google Reader')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Welcome, Google Reader')).toBeVisible()
+  const other = await context.newPage()
+  await other.goto('/auth/google/callback')
+  await expect(other.getByText('Google sign-in did not complete')).toBeVisible()
+  await other.goto('/dashboard')
+  await expect(other).toHaveURL('/login')
+  await other.close()
+  await signOut(page).click()
+  await expect(page).toHaveURL('/login')
   const user = await registerVerified(page, 'Sign Out Tester')
   await signIn(page, ...user)
   await signOut(page).press('Enter')

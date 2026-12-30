@@ -282,7 +282,7 @@ test('a failed token rotation clears private planning data without replaying a c
     calls.push(config.url)
     throw Object.assign(new Error('Session expired'), { config, response: { status: 401 } })
   }
-  acceptSession({ user: { id: 'owner' }, access_token: crypto.randomUUID() })
+  acceptSession({ user: { id: 'owner' }, access_token: crypto.randomUUID() }, 'a'.repeat(64))
   const key = ['finance', 'owner', 'goal', 'summary', 'INR']
   queryClient.setQueryData(key, goalSummary)
   try {

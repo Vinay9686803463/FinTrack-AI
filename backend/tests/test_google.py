@@ -115,7 +115,7 @@ async def callback(
             params={"code": "mock-code", "state": state, "next": "https://untrusted.example"},
         )
     assert calls == ([] if invalid_state else [google.GOOGLE_TOKEN, google.GOOGLE_KEYS])
-    assert response.status_code == 303 and google.FLOW_COOKIE not in c.cookies
+    assert response.status_code == 303 and google.flow_cookie(state) not in c.cookies
     assert response.headers["location"].startswith(h.ORIGIN + "/auth/google/callback")
     return response
 
@@ -156,6 +156,20 @@ async def test_google_spa_session_requires_the_initiating_tab(c, monkeypatch, ke
     ).status_code == 401
     result = await c.post("auth/refresh", headers={TAB_HEADER: tab})
     assert result.status_code == 200 and result.json()["user"]["email"] == h.EMAIL
+
+
+async def test_google_overlapping_starts_keep_separate_flows_and_refresh_cookies(
+    c, monkeypatch, key
+):
+    first = await c.post("auth/google")
+    second = await c.post("auth/google")
+    assert first.headers[TAB_HEADER] != second.headers[TAB_HEADER]
+    for start in [first, second]:
+        await callback(c, monkeypatch, key, url=start.json()["url"])
+    for start in [first, second]:
+        headers = {TAB_HEADER: start.headers[TAB_HEADER]}
+        assert (await c.post("auth/refresh", headers=headers)).status_code == 200
+    assert not any(name.startswith(google.FLOW_COOKIE) for name in c.cookies)
 
 
 async def test_google_rejects_invalid_state_claims_and_signature(
@@ -220,8 +234,8 @@ async def test_google_link_requires_authenticated_confirmation(
 )
 async def test_google_provider_failure_is_redacted(c, monkeypatch, denial_log, error, reason):
     start = await c.get("auth/google")
-    assert start.status_code == 303 and google.FLOW_COOKIE in c.cookies
     state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    assert start.status_code == 303 and google.flow_cookie(state) in c.cookies
 
     def fail_exchange(cfg, code, flow):
         raise error(f"{code} {flow['verifier']} {h.EMAIL}")
@@ -233,22 +247,24 @@ async def test_google_provider_failure_is_redacted(c, monkeypatch, denial_log, e
 
 
 async def test_google_expired_flow_cookie_is_invalid_flow(c, app, denial_log):
+    state = token_urlsafe()
     expired = jwt.encode(
         {
-            "state": token_urlsafe(),
+            "state": state,
             "nonce": token_urlsafe(),
             "verifier": token_urlsafe(),
+            "tab": tab_cookie(token_urlsafe(48)),
             "aud": "fintrack-google-flow",
             "exp": 1,
         },
         app.state.settings.signing_key,
         algorithm=app.state.settings.jwt_algorithm,
     )
-    await c.get("auth/google")
-    c.cookies.set(google.FLOW_COOKIE, expired, path=google.CALLBACK_PATH, domain="localhost.local")
-    response = await c.get("auth/google/callback", params={"state": "s", "code": token_urlsafe()})
+    name = google.flow_cookie(state)
+    c.cookies.set(name, expired, path=google.CALLBACK_PATH, domain="localhost.local")
+    response = await c.get("auth/google/callback", params={"state": state, "code": token_urlsafe()})
     assert_denied(response, denial_log, "invalid_flow")
-    assert google.FLOW_COOKIE not in c.cookies
+    assert name not in c.cookies
 
 
 async def test_google_session_failure_rolls_back_before_denial(

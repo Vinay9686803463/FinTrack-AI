@@ -6,8 +6,10 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
 from threading import Thread
+from unittest.mock import patch
 
 import uvicorn
 from alembic import command
@@ -29,6 +31,14 @@ from tests.postgres import fresh_database, private_cluster
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
 
+def google_exchange(_cfg, code, _flow):
+    # Only the provider is simulated. The API still signs and validates state,
+    # handles the callback and creates the session against the disposable DB.
+    if code != "fintrack-browser-test":
+        raise ValueError("Unknown test authorization code")
+    return {"sub": "google-browser-test", "email": "google@example.com", "name": "Google Reader"}
+
+
 def main() -> None:
     with (
         private_cluster() as server,
@@ -36,6 +46,7 @@ def main() -> None:
         TemporaryDirectory(dir=server.query["host"]) as inbox,
         TemporaryDirectory(dir=server.query["host"]) as receipts,
         socket.socket() as sock,
+        patch("app.services.google_auth_service.exchange", google_exchange),
     ):
         engine = create_engine(url, poolclass=NullPool)
         with engine.connect() as conn:
@@ -59,6 +70,8 @@ def main() -> None:
             frontend_url=web,
             backend_url=api,
             cors_origins=[web],
+            google_client_id="browser-test-client",
+            google_client_secret=token_urlsafe(32),
             receipt_storage_dir=Path(receipts),
             # Private disposable harness: loopback registrations/logins from the full
             # browser suite share one IP; production keeps its strict defaults.

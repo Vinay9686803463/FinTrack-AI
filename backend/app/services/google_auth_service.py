@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.security import opaque_token
+from app.core.security import digest, opaque_token
 from app.models import RefreshToken, User, UserSettings
 from app.repositories.token_repository import active_sessions
 from app.repositories.user_repository import audit, by_email, lock_user
@@ -28,6 +28,11 @@ CALLBACK_PATH = "/api/v1/auth/google/callback"
 GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
 GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs"
+
+
+def flow_cookie(state: str) -> str:
+    # Two tabs can be at Google's account chooser simultaneously.
+    return f"{FLOW_COOKIE}_{digest(state)[:32]}"
 
 
 class InvalidFlow(ValueError):
@@ -80,7 +85,7 @@ def begin(
         algorithm=cfg.jwt_algorithm,
     )
     response.set_cookie(
-        FLOW_COOKIE,
+        flow_cookie(state),
         flow,
         path=CALLBACK_PATH,
         httponly=True,

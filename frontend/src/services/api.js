@@ -18,7 +18,7 @@ api.interceptors.request.use((config) => {
   if (!config.url.startsWith('/') || config.url.startsWith('//')) throw new Error('Invalid API path')
   if (config.method !== 'get') config.headers.set('X-FinTrack-CSRF', '1')
   const { access, generation } = useAuthStore.getState()
-  if (config.private && access) {
+  if ((config.private || config.url === '/auth/logout') && access) {
     config.headers.set('Authorization', `Bearer ${access}`)
     config.generation = generation
   }
@@ -26,19 +26,19 @@ api.interceptors.request.use((config) => {
 })
 
 let refreshing
-export function refreshSession() {
+export function refreshSession(tabKey = useAuthStore.getState().tabKey) {
   if (refreshing) return refreshing
   const { generation, user } = useAuthStore.getState()
   const rotate = async () => {
+    if (!tabKey || generation !== useAuthStore.getState().generation) throw new Error('Session ended')
+    const { data } = await api.post('/auth/refresh', null, { headers: { 'X-FinTrack-Tab': tabKey } })
     if (generation !== useAuthStore.getState().generation) throw new Error('Session ended')
-    const { data } = await api.post('/auth/refresh')
-    if (generation !== useAuthStore.getState().generation) throw new Error('Session ended')
-    // Another tab can replace the shared cookie. Never replay private writes as a new owner.
+    // Never replay private writes under a different owner.
     if (user && data.user.id !== user.id) throw new Error('Account changed')
-    acceptSession(data)
+    acceptSession(data, tabKey)
     return data
   }
-  // The cookie is shared across tabs. Serialize browser rotations as well as coalescing requests.
+  // Serialize rotations even if a browser cloned an in-flight navigation.
   refreshing = (navigator.locks ? navigator.locks.request('fintrack-ai:refresh', rotate) : rotate())
     .catch((error) => {
       if (generation === useAuthStore.getState().generation) clearSession({ expired: Boolean(user) || error.response?.status === 401 })

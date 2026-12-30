@@ -214,17 +214,16 @@ def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code
     request.app.state.limiter.take("google-callback", client_ip(request), cfg.google_ip_limit, 900)
     destination = f"{cfg.frontend_url}auth/google/callback"
     response = RedirectResponse(destination, status_code=303)
+    flow_cookie = google.flow_cookie(state)
     response.delete_cookie(
-        google.FLOW_COOKIE,
+        flow_cookie,
         path=google.CALLBACK_PATH,
         httponly=True,
         secure=cfg.cookie_secure,
         samesite="lax",
     )
     try:
-        user, name = google.complete(
-            db, cfg, state, code, request.cookies.get(google.FLOW_COOKIE, "")
-        )
+        user, name = google.complete(db, cfg, state, code, request.cookies.get(flow_cookie, ""))
         tokens.start_session(db, user, cfg, response, cookie_name=name)
         tokens.prune_cookies(request, response, cfg)
     except Exception as exc:
