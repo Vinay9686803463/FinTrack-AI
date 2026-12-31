@@ -122,8 +122,9 @@ The SPA saves the new key before leaving for Google. Only a successful callback
 navigation in the initiating tab within five minutes can use this pending key.
 Opening the callback URL alone never grants access. The key stays out of URLs.
 Linking requires an authenticated password confirmation and a matching verified
-email. A provider error redirects to the client callback with `?error=denied`;
-no provider tokens are stored. See [Google OAuth setup](GOOGLE_OAUTH_SETUP.md).
+email. A denied sign-in redirects to the client with `?error=denied&reason=<category>`.
+Provider tokens are never stored. The API keeps provider and database diagnostics
+out of the redirect. See [callback troubleshooting](GOOGLE_OAUTH_SETUP.md#5-diagnosing-a-denied-callback).
 
 ## Client session behavior
 

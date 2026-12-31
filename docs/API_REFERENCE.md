@@ -44,7 +44,7 @@ schema at [/openapi.json](http://localhost:8001/openapi.json).
 | POST | `/auth/google` | CSRF and Origin headers | Google authorization URL in `url` and `X-FinTrack-Tab` response header |
 | GET | `/auth/google` | — | 303 redirect for clients able to capture `X-FinTrack-Tab` before following the redirect |
 | POST | `/auth/google/link` | bearer and `current_password` | Google authorization URL in `url` and `X-FinTrack-Tab` response header |
-| GET | `/auth/google/callback` | `state`, `code`, flow cookie | 303 redirect; `?error=denied` on failure |
+| GET | `/auth/google/callback` | One `state`, one `code`, matching flow cookie | 303 to the frontend; `?error=denied&reason=<category>` on denial |
 | GET | `/auth/admin-check` | admin bearer | `{"role":"ADMIN"}` |
 
 Passwords must be 15–256 characters; confirmation must match exactly.

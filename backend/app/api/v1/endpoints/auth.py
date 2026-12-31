@@ -1,8 +1,12 @@
+import re
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
+from psycopg import Error as PsycopgError
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import DB, Bearer, Config, Verified, csrf, require_admin
 from app.core.logging import logger
@@ -209,12 +213,66 @@ def google_link(
     }
 
 
+def _google_db_error(request_id: str, stage: str, exc: Exception) -> None:
+    # SQLAlchemy exceptions can contain SQL, bound parameters and driver details.
+    driver = getattr(exc, "orig", exc)
+    state = getattr(driver, "sqlstate", None) or getattr(driver, "pgcode", None)
+    fields = {"request_id": request_id, "stage": stage, "exception_type": type(exc).__name__}
+    if isinstance(state, str) and re.fullmatch(r"[0-9A-Z]{5}", state):
+        fields["sqlstate"] = state
+    logger.error("auth.google_db_error", extra=fields)
+
+
+def _rollback_google(db: Session, request_id: str) -> bool:
+    try:
+        db.rollback()
+        return True
+    except Exception as exc:
+        _google_db_error(request_id, "rollback", exc)
+        return False
+
+
+def _audit_google_denial(db: Session, request_id: str) -> None:
+    # Never commit a pending account/link/session write alongside a denial.
+    if not _rollback_google(db, request_id):
+        return
+    try:
+        audit(db, None, "LOGIN", outcome="DENIED")
+        db.commit()
+    except Exception as exc:
+        _google_db_error(request_id, "denial_audit", exc)
+        _rollback_google(db, request_id)
+
+
 @router.get("/google/callback")
 def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code: str = ""):
     request.app.state.limiter.take("google-callback", client_ip(request), cfg.google_ip_limit, 900)
     destination = f"{cfg.frontend_url}auth/google/callback"
     response = RedirectResponse(destination, status_code=303)
     flow_cookie = google.flow_cookie(state)
+    try:
+        params = request.query_params
+        if (
+            "error" in params
+            or len(params.getlist("state")) != 1
+            or len(params.getlist("code")) != 1
+        ):
+            raise google.InvalidFlow("Cancelled or ambiguous Google callback")
+        user, name = google.complete(db, cfg, state, code, request.cookies.get(flow_cookie, ""))
+        tokens.prune_cookies(request, response, cfg)
+        tokens.start_session(db, user, cfg, response, cookie_name=name)
+    except Exception as exc:
+        request_id = request.state.request_id
+        reason = google.failure_category(exc)
+        fields: dict[str, str | int] = {"request_id": request_id, "reason": reason}
+        if isinstance(exc, google.ProviderFailure):
+            fields.update(exc.diagnostics)
+        logger.warning("auth.google_denied", extra=fields)
+        if isinstance(exc, (SQLAlchemyError, PsycopgError)):
+            _google_db_error(request_id, "authentication", exc)
+        _audit_google_denial(db, request_id)
+        # Discard all pending success headers. Only a fixed category reaches the SPA.
+        response = RedirectResponse(f"{destination}?error=denied&reason={reason}", status_code=303)
     response.delete_cookie(
         flow_cookie,
         path=google.CALLBACK_PATH,
@@ -222,21 +280,6 @@ def google_callback(request: Request, cfg: Config, db: DB, state: str = "", code
         secure=cfg.cookie_secure,
         samesite="lax",
     )
-    try:
-        user, name = google.complete(db, cfg, state, code, request.cookies.get(flow_cookie, ""))
-        tokens.start_session(db, user, cfg, response, cookie_name=name)
-        tokens.prune_cookies(request, response, cfg)
-    except Exception as exc:
-        db.rollback()
-        reason = google.failure_category(exc)
-        logger.warning(
-            "auth.google_denied",
-            extra={"request_id": request.state.request_id, "reason": reason},
-        )
-        audit(db, None, "LOGIN", outcome="DENIED")
-        db.commit()
-        # Pass sanitized reason code (no secrets, cookies, or JWT values)
-        response.headers["Location"] = destination + f"?error=denied&reason={reason}"
     return response
 
 

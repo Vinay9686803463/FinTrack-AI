@@ -76,10 +76,11 @@ def production_options(**overrides):
 
 
 def test_production_configuration_accepts_complete_settings_and_rejects_risk():
-    settings = Settings(**production_options())
+    callback = "https://app.fintrack.dev/api/v1/auth/google/callback"
+    settings = Settings(**production_options(google_redirect_uri=callback))
     assert settings.app_env == "production"
     assert settings.receipt_storage_backend == "s3"
-    assert settings.google_callback.startswith("https://app.fintrack.dev/")
+    assert settings.google_callback == callback
     for changes in (
         dict(cron_secret=None),
         dict(receipt_storage_backend="local"),
@@ -94,6 +95,7 @@ def test_production_configuration_accepts_complete_settings_and_rejects_risk():
         dict(upstash_redis_rest_token=SecretStr("replace-me-placeholder-token-0123456789")),
         dict(receipt_s3_secret_access_key=SecretStr("placeholder-secret-value-0123456789")),
         dict(backend_url="https://api.fintrack.dev"),
+        dict(google_redirect_uri="https://api.fintrack.dev/api/v1/auth/google/callback"),
         dict(cors_origins=["https://other.fintrack.dev"]),
         dict(direct_database_url="postgresql+psycopg://owner:pw@localhost/db?sslmode=require"),
         dict(

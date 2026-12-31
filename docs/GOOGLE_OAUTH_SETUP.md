@@ -1,9 +1,8 @@
 # Google OAuth setup
 
-Google sign-in is implemented but **disabled** until credentials are supplied.
-`GET /api/v1/auth/config` then reports `google_enabled: false`, the button is
-disabled and labeled “Google sign-in unavailable”, and `/auth/google` returns
-503. No live Google sign-in was performed in this workspace.
+Google sign-in requires both client credentials. Without them,
+`GET /api/v1/auth/config` reports `google_enabled: false` and `/auth/google`
+returns 503. `google_enabled: true` confirms configuration presence only.
 
 ## 1. Create Google credentials
 
@@ -14,8 +13,9 @@ disabled and labeled “Google sign-in unavailable”, and `/auth/google` return
 3. Add the exact FinTrack callback as an authorized redirect URI. Development
    default:
    `http://localhost:8001/api/v1/auth/google/callback`
-   Production: the HTTPS value of `BACKEND_URL` plus
-   `/api/v1/auth/google/callback`.
+   Production: `https://<public-frontend-host>/api/v1/auth/google/callback`.
+   Include `/api/v1` and omit the trailing slash. The shorter
+   `/auth/google/callback` is the React result page.
 4. Copy the client ID and client secret privately. Do not commit them.
 
 ## 2. Configure the backend
@@ -32,6 +32,11 @@ GOOGLE_REDIRECT_URI=http://localhost:8001/api/v1/auth/google/callback
 `GOOGLE_REDIRECT_URI` is optional but, when set, must exactly match the value
 computed from `BACKEND_URL`. Set `COOKIE_SECURE=true` with HTTPS URLs in a
 deployed environment. Restart the API after changing settings.
+
+On Vercel, set `FRONTEND_URL` and `BACKEND_URL` to the same public HTTPS
+frontend origin and include it in `CORS_ORIGINS`. The frontend proxies `/api/*`
+to FastAPI. Keep the web client's matching ID and secret in the backend
+project's environment for the target deployment. See [Vercel setup](VERCEL_SETUP.md).
 
 ## 3. Flow and verification
 
@@ -57,8 +62,11 @@ deployed environment. Restart the API after changing settings.
   the correct current password. The callback then checks that the flow belongs
   to that user, the email still matches, the account is verified and the
   session is active before setting `google_id`.
-- Failures clear the flow cookie, write a denied audit entry and redirect to
-  `/auth/google/callback?error=denied`. Provider tokens are never persisted.
+- A denied callback clears the matching flow cookie and redirects with HTTP
+  303 to `/auth/google/callback?error=denied&reason=<category>`. The API rolls
+  back pending user and session changes before recording `LOGIN/DENIED` in a
+  separate transaction. A failure to record that denial still returns the
+  redirect. Successful sign-ins require their normal audit and session commit.
 
 Automated coverage in `tests/test_google.py` mocks the token endpoint and JWKS
 and signs a test ID token to validate the complete flow, state/nonce/signature
@@ -78,5 +86,23 @@ rejection, missing configuration and password-confirmed linking. These are
 6. Confirm two state values or an altered ID token are rejected.
 7. Check that no provider access token appears in browser storage or logs.
 
-Nothing here creates paid resources or modifies Google projects; credential
-creation and test-user approval must be performed by the project owner.
+## 5. Diagnosing a denied callback
+
+Correlate the callback response's `X-Request-ID` with `request_id` in the
+backend logs. Keep callback URLs, query strings, cookies, tab keys, provider
+payloads and database error messages out of logs and support tickets.
+
+| Event and stage | What to check |
+| --- | --- |
+| `auth.google_denied`, `token_exchange` | Check `http_status` and the optional allowlisted `provider_error`. For `invalid_client`, verify the credentials belong to the same Google Web application. For `redirect_uri_mismatch`, compare the public callback above with the Google Cloud authorized redirect URI. For `invalid_grant`, start a fresh sign-in; codes expire and can only be redeemed once. |
+| `auth.google_denied`, `signing_keys` | The token endpoint returned an ID token. Check outbound HTTPS to `www.googleapis.com/oauth2/v3/certs` and Google's service availability. Verification must succeed before a session is issued. |
+| `auth.google_denied`, `reason=provider_timeout` | Check connectivity to the named stage. A timeout can occur without an HTTP status. Start a fresh login instead of replaying the callback. |
+| `auth.google_db_error`, `authentication` | The database operation for sign-in or account linking failed. Check the runtime database and schema. |
+| `auth.google_db_error`, `denial_audit` or `rollback` | The original denial is in `auth.google_denied` with the same request ID. Investigate the database failure separately; the denied audit row may be missing. |
+
+Database events include `exception_type` and a five-character `sqlstate` when
+available. For `42P01`, confirm the runtime database and search path can see
+`audit_logs`. For `42703`, compare its columns and deployed Alembic revision
+with the application. For `42501`, check schema usage and the runtime role's
+`INSERT` and `SELECT` privileges for `INSERT ... RETURNING`. Inspect metadata
+before making any changes. See [Neon setup](NEON_SETUP.md).
