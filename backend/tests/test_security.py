@@ -2,6 +2,7 @@ import json
 import logging
 from io import StringIO
 from secrets import token_urlsafe
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
-from app.core.logging import RedactingJsonFormatter, logger
+from app.core.logging import RedactingJsonFormatter, exception_fields, logger
 from app.core.rate_limit import RateLimiter
 from app.core.security import digest
 from app.db.dependencies import get_db
@@ -157,6 +158,7 @@ async def test_internal_failures_are_redacted(engine, monkeypatch):
 @pytest.mark.parametrize(
     "state,expected",
     [
+        ("42P01", {"sqlstate": "42P01", "relation": "users"}),
         ("42703", {"sqlstate": "42703"}),
         (None, {}),
         ("42P01\nprivate", {}),
@@ -168,6 +170,7 @@ async def test_database_error_logs_only_safe_fields(rollback_engine, monkeypatch
     app = h.test_app(rollback_engine)
     marker = token_urlsafe(24)
     driver = RuntimeError(f"private driver detail postgresql://user:{marker}@host/database")
+    driver.diag = SimpleNamespace(table_name="users", message_primary=marker)
     if state is not None:
         driver.sqlstate = state
 
@@ -201,6 +204,33 @@ async def test_database_error_logs_only_safe_fields(rollback_engine, monkeypatch
         **expected,
     }
     assert request["message"] == "http.request" and common.items() <= request.items()
+
+
+@pytest.mark.parametrize(
+    "table,primary,expected",
+    [
+        (None, 'relation "public.refresh_tokens" does not exist', {"relation": "refresh_tokens"}),
+        ("audit_logs", "private details", {"relation": "audit_logs"}),
+        (None, None, {}),
+        (["users"], None, {}),
+        (None, 42, {}),
+        ("users\nprivate", 'relation "users" does not exist', {}),
+        (None, 'relation "private_identifier" does not exist', {}),
+        (None, 'relation "private.users" does not exist', {}),
+        (None, 'relation "users" does not exist\nprivate details', {}),
+        (None, 'missing FROM-clause entry for table "users"', {}),
+    ],
+)
+def test_missing_relation_requires_an_allowlisted_diagnostic(table, primary, expected):
+    driver = RuntimeError("private driver text")
+    driver.sqlstate = "42P01"
+    driver.diag = SimpleNamespace(table_name=table, message_primary=primary)
+    error = ProgrammingError("SELECT * FROM users", {"password": token_urlsafe(32)}, driver)
+    assert exception_fields(error) == {
+        "exception_type": "ProgrammingError",
+        "sqlstate": "42P01",
+        **expected,
+    }
 
 
 @pytest.mark.anyio

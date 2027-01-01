@@ -35,12 +35,36 @@ _QUERY_SECRET = re.compile(
     r"(?i)\b(api[_-]?key|token|secret|password|code|state|signature)=([^&\s]+)"
 )
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_AUTH_RELATIONS = ("users", "user_settings", "refresh_tokens", "audit_logs", "system_settings")
 
 
 def route_template(scope: Scope) -> str | None:
     # Included FastAPI routers keep the prefixed template separate from the leaf route.
     effective = scope.get("fastapi", {}).get("effective_route_context")
     return getattr(effective, "path", None) or getattr(scope.get("route"), "path", None)
+
+
+def _missing_relation(driver: object) -> str | None:
+    """Return only a constant from the auth schema, never driver-provided text."""
+    diag = getattr(driver, "diag", None)
+    table = getattr(diag, "table_name", None)
+    if table is not None:
+        if not isinstance(table, str):
+            return None
+        return next((name for name in _AUTH_RELATIONS if table == name), None)
+
+    # PostgreSQL often omits table_name for 42P01 at parse time. Match the
+    # complete primary diagnostic; never format the exception or inspect SQL.
+    primary = getattr(diag, "message_primary", None)
+    if not isinstance(primary, str):
+        return None
+    for name in _AUTH_RELATIONS:
+        if primary in (
+            f'relation "{name}" does not exist',
+            f'relation "public.{name}" does not exist',
+        ):
+            return name
+    return None
 
 
 def exception_fields(exc: Exception) -> dict[str, str]:
@@ -57,6 +81,8 @@ def exception_fields(exc: Exception) -> dict[str, str]:
         state = getattr(driver, "pgcode", None)
     if isinstance(state, str) and re.fullmatch(r"[0-9A-Z]{5}", state):
         fields["sqlstate"] = state
+        if state == "42P01" and (relation := _missing_relation(driver)):
+            fields["relation"] = relation
     return fields
 
 

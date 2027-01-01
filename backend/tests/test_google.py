@@ -375,6 +375,7 @@ async def test_google_rejection_with_audit_programming_error_still_redirects(
             "stage": "denial_audit",
             "exception_type": "ProgrammingError",
             "sqlstate": "42P01",
+            "relation": "audit_logs",
         },
     )
     assert not c.cookies and not callback_db.in_transaction()

@@ -69,6 +69,40 @@ database name match, PostgreSQL version/tables/revision state. Stop if either
 route fails, the targets disagree, tables unexpectedly exist, or an unexpected
 revision is present. Do not stamp, reset, truncate, or seed an unknown target.
 
+### Diagnosing login SQLSTATE 42P01
+
+Match the response's `X-Request-ID` to `http.unexpected_error.request_id`.
+Password login locks `users` first. Rejected credentials write `audit_logs`;
+successful logins update `users` and insert into `audit_logs` and `refresh_tokens`
+in one transaction. `user_settings` is not queried by password login. A healthy
+readiness probe only confirms that `SELECT 1` works.
+
+Use a private SQL session with the backend deployment's **pooled runtime**
+connection and role. Check the intended Neon project, branch, database and
+role privately. Keep connection strings and query output out of application logs.
+
+```sql
+BEGIN READ ONLY;
+SHOW search_path;
+SELECT current_database(), current_user, current_schema(), current_schemas(true),
+       has_schema_privilege(current_user, to_regnamespace('public'), 'USAGE') AS public_usage;
+SELECT t.name, c.oid IS NOT NULL AS in_public,
+       to_regclass(t.name)::oid = c.oid AS resolves_to_public
+FROM (VALUES ('users'), ('audit_logs'), ('refresh_tokens'), ('alembic_version')) AS t(name)
+LEFT JOIN pg_catalog.pg_class c
+  ON c.relnamespace = to_regnamespace('public') AND c.relname = t.name;
+ROLLBACK;
+```
+
+If the target differs, correct the backend Production `DATABASE_URL` to use the
+pooled endpoint and database on the intended migrated branch. Keep the direct
+owner connection separate. If the public tables exist but resolution is null
+or false, verify schema `USAGE` and restore `public` to the runtime role's
+effective search path ahead of any shadowing schema. Check role/database defaults
+and URL `options` for overrides. All three login tables should resolve to their
+`public` counterparts. Verify `public.alembic_version` on that same target before
+considering any migration.
+
 ## 3. Authorized first migration
 
 Only after the project owner explicitly authorizes changes to that confirmed

@@ -79,10 +79,15 @@ evidence of a live production penetration test or provider verification.
 - HTTP/client library debug logs (`httpx`, `httpcore`, Upstash, boto3/botocore,
   urllib3) are quieted; Uvicorn access logs are disabled to avoid callback query
   or credential leaks.
-- Unexpected exceptions return generic `500 internal_error` with a request ID
-  and log only the exception type; validation errors omit input values;
-  database/provider/S3 errors are mapped to fixed safe messages. Receipt
-  filename/content-type/PDF-active-feature/animation/size checks are retained.
+- Unexpected exceptions return generic `500 internal_error` with `X-Request-ID`.
+  The `http.unexpected_error` event records the matching `request_id`, route
+  template, exception type and validated PostgreSQL `sqlstate` when available.
+  For `42P01`, `relation` appears only for a recognized authentication table.
+  Unknown names, raw driver messages, SQL and parameters are omitted. See
+  [login database checks](NEON_SETUP.md#diagnosing-login-sqlstate-42p01).
+- Validation errors omit input values; database/provider/S3 errors are mapped
+  to fixed safe messages. Receipt filename/content-type/PDF-active-feature/
+  animation/size checks are retained.
 - Public health is minimal: `/`, `/api/health`, `/api/v1/health` liveness do not
   touch external services; `/api/health/ready` and `/api/v1/health/ready` report
   only a boolean database up/down and return 503 when unavailable.

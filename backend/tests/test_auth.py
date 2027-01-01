@@ -175,6 +175,7 @@ async def test_login_missing_relation_is_redacted_and_rolled_back(
             "route": "/api/v1/auth/login",
             "exception_type": "ProgrammingError",
             "sqlstate": "42P01",
+            "relation": relation,
         },
     )
     with Session(engine) as db:
