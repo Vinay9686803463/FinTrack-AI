@@ -1,4 +1,3 @@
-import re
 from typing import Annotated
 from uuid import UUID
 
@@ -9,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import DB, Bearer, Config, Verified, csrf, require_admin
-from app.core.logging import logger
+from app.core.logging import exception_fields, logger
 from app.core.rate_limit import client_ip
 from app.core.security import read_access_token, unauthorized
 from app.models import PasswordResetToken, RefreshToken, User
@@ -214,13 +213,10 @@ def google_link(
 
 
 def _google_db_error(request_id: str, stage: str, exc: Exception) -> None:
-    # SQLAlchemy exceptions can contain SQL, bound parameters and driver details.
-    driver = getattr(exc, "orig", exc)
-    state = getattr(driver, "sqlstate", None) or getattr(driver, "pgcode", None)
-    fields = {"request_id": request_id, "stage": stage, "exception_type": type(exc).__name__}
-    if isinstance(state, str) and re.fullmatch(r"[0-9A-Z]{5}", state):
-        fields["sqlstate"] = state
-    logger.error("auth.google_db_error", extra=fields)
+    logger.error(
+        "auth.google_db_error",
+        extra={"request_id": request_id, "stage": stage, **exception_fields(exc)},
+    )
 
 
 def _rollback_google(db: Session, request_id: str) -> bool:

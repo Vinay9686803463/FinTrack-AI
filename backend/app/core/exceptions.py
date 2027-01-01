@@ -3,7 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.core.logging import logger
+from app.core.logging import exception_fields, logger, route_template
 from app.repositories.finance_repository import FinanceError
 from app.repositories.ownership import ResourceNotFound
 from app.services.token_service import clear_cookie, current_cookie
@@ -61,10 +61,13 @@ def register_exception_handlers(app: FastAPI) -> None:
 def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     # Handle errors inside the request middleware so the server doesn't log a
     # full exception containing database or provider response details.
-    request_id = request.state.request_id
     logger.error(
         "http.unexpected_error",
-        extra={"request_id": request_id, "exception_type": type(exc).__name__},
+        extra={
+            "request_id": request.state.request_id,
+            "route": route_template(request.scope),
+            **exception_fields(exc),
+        },
     )
     return JSONResponse(
         status_code=500,

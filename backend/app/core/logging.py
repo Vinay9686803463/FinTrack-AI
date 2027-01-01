@@ -2,7 +2,10 @@ import logging
 import re
 import sys
 
+from psycopg import Error as PsycopgError
 from pythonjsonlogger.json import JsonFormatter
+from sqlalchemy.exc import StatementError
+from starlette.types import Scope
 
 logger = logging.getLogger("fintrack")
 
@@ -32,6 +35,29 @@ _QUERY_SECRET = re.compile(
     r"(?i)\b(api[_-]?key|token|secret|password|code|state|signature)=([^&\s]+)"
 )
 _EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+
+
+def route_template(scope: Scope) -> str | None:
+    # Included FastAPI routers keep the prefixed template separate from the leaf route.
+    effective = scope.get("fastapi", {}).get("effective_route_context")
+    return getattr(effective, "path", None) or getattr(scope.get("route"), "path", None)
+
+
+def exception_fields(exc: Exception) -> dict[str, str]:
+    """Allowlist diagnostics without formatting exceptions, SQL or bound parameters."""
+    fields = {"exception_type": type(exc).__name__}
+    if isinstance(exc, StatementError):
+        driver = exc.orig
+    elif isinstance(exc, PsycopgError):
+        driver = exc
+    else:
+        return fields
+    state = getattr(driver, "sqlstate", None)
+    if state is None:
+        state = getattr(driver, "pgcode", None)
+    if isinstance(state, str) and re.fullmatch(r"[0-9A-Z]{5}", state):
+        fields["sqlstate"] = state
+    return fields
 
 
 def _scrub_text(value: str) -> str:

@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import RequestResponseEndpoint
 
 from app.core.exceptions import unexpected_error
-from app.core.logging import logger
+from app.core.logging import logger, route_template
 
 _PAYLOAD_TOO_LARGE = (
     b'{"error":{"code":"payload_too_large","message":"Request body is too large."}}'
@@ -128,7 +128,7 @@ async def log_request(request: Request, call_next: RequestResponseEndpoint) -> R
             extra={
                 "request_id": request.state.request_id,
                 "method": request.method,
-                "route": getattr(request.scope.get("route"), "path", None),
+                "route": route_template(request.scope),
                 "status": status,
                 "duration_ms": round((perf_counter() - start) * 1000, 2),
             },

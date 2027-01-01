@@ -1,13 +1,14 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
+from unittest.mock import Mock
 from uuid import uuid4
 
 import jwt
 import pytest
 from argon2 import PasswordHasher
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -140,6 +141,46 @@ async def test_no_credential_or_status_enumeration(c, engine):
         )
         results.append(response.text)
     assert len(set(results)) == 1
+
+
+@pytest.mark.parametrize("relation", ["users", "audit_logs", "refresh_tokens"])
+async def test_login_missing_relation_is_redacted_and_rolled_back(
+    app, c, engine, monkeypatch, relation
+):
+    h.account(engine)
+    errors = Mock()
+    monkeypatch.setattr("app.core.exceptions.logger.error", errors)
+
+    @event.listens_for(app.state.database.session_factory, "after_begin")
+    def restrict_search_path(session, transaction, connection):
+        # Hide public only for the lookup or the targeted INSERT in this request.
+        @event.listens_for(connection, "before_cursor_execute")
+        def hide_relation(conn, cursor, statement, parameters, context, executemany):
+            if relation == "users" or (
+                context.isinsert and context.compiled.statement.table.name == relation
+            ):
+                cursor.execute("SET LOCAL search_path TO pg_catalog")
+
+    password = token_urlsafe(24) if relation == "audit_logs" else h.PASSWORD
+    response = await c.post("auth/login", json={"email": h.EMAIL, "password": password})
+    assert response.status_code == 500
+    assert response.json() == {
+        "error": {"code": "internal_error", "message": "Internal server error"}
+    }
+    assert not response.cookies and TAB_HEADER not in response.headers
+    errors.assert_called_once_with(
+        "http.unexpected_error",
+        extra={
+            "request_id": response.headers["x-request-id"],
+            "route": "/api/v1/auth/login",
+            "exception_type": "ProgrammingError",
+            "sqlstate": "42P01",
+        },
+    )
+    with Session(engine) as db:
+        assert h.get_user(db).last_login_at is None
+        assert db.scalar(select(AuditLog)) is None
+        assert db.scalar(select(RefreshToken)) is None
 
 
 async def test_rehash_role_and_profile_restrictions(c, engine):

@@ -1,16 +1,23 @@
+import json
+import logging
+from io import StringIO
 from secrets import token_urlsafe
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 from alembic import command
 from fastapi import HTTPException
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
+from app.core.logging import RedactingJsonFormatter, logger
 from app.core.rate_limit import RateLimiter
 from app.core.security import digest
+from app.db.dependencies import get_db
 from app.models import RefreshToken
 from app.services.email_service import Mailer
 from tests import auth_helpers as h
@@ -135,8 +142,65 @@ async def test_internal_failures_are_redacted(engine, monkeypatch):
     async with h.client(app) as client:
         response = await client.post("auth/login", json={"email": h.EMAIL, "password": marker})
         assert response.status_code == 500
-        assert record.called and marker not in str(record.call_args)
+        record.assert_called_once_with(
+            "http.unexpected_error",
+            extra={
+                "request_id": response.headers["x-request-id"],
+                "route": "/api/v1/auth/login",
+                "exception_type": "RuntimeError",
+            },
+        )
         assert marker not in response.text and response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "state,expected",
+    [
+        ("42703", {"sqlstate": "42703"}),
+        (None, {}),
+        ("42P01\nprivate", {}),
+        ("42p01", {}),
+        (42501, {}),
+    ],
+)
+async def test_database_error_logs_only_safe_fields(rollback_engine, monkeypatch, state, expected):
+    app = h.test_app(rollback_engine)
+    marker = token_urlsafe(24)
+    driver = RuntimeError(f"private driver detail postgresql://user:{marker}@host/database")
+    if state is not None:
+        driver.sqlstate = state
+
+    def fail():
+        raise ProgrammingError("SELECT private_sql", {"password": marker, "email": h.EMAIL}, driver)
+
+    app.dependency_overrides[get_db] = fail
+    stream = StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(RedactingJsonFormatter("%(message)s"))
+    monkeypatch.setattr(logger, "handlers", [handler])
+    session_id = str(uuid4())
+    async with h.client(app) as client:
+        response = await client.delete(f"auth/sessions/{session_id}", params={"token": marker})
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "error": {"code": "internal_error", "message": "Internal server error"}
+    }
+    logs = stream.getvalue()
+    assert marker not in logs and session_id not in logs
+    error, request = map(json.loads, logs.splitlines())
+    common = {
+        "request_id": response.headers["x-request-id"],
+        "route": "/api/v1/auth/sessions/{session_id}",
+    }
+    assert error == {
+        "message": "http.unexpected_error",
+        "exception_type": "ProgrammingError",
+        **common,
+        **expected,
+    }
+    assert request["message"] == "http.request" and common.items() <= request.items()
 
 
 @pytest.mark.anyio
