@@ -227,6 +227,31 @@ def test_midnight_partial_month_and_full_month():
     assert dates("this_month", date(2024, 2, 29))[-1] == date(2024, 1, 31)
 
 
+@pytest.mark.parametrize(
+    "instant,prior,first,today",
+    [
+        (datetime(2026, 12, 31, 18, 30, tzinfo=UTC), "2026-12-31", "2027-01-01", "2027-01-01"),
+        (datetime(2024, 3, 1, 18, 30, tzinfo=UTC), "2024-02-29", "2024-03-01", "2024-03-02"),
+    ],
+)
+def test_dashboard_month_to_date_at_local_midnight(
+    db, ledger, monkeypatch, instant, prior, first, today
+):
+    monkeypatch.setattr(
+        "app.services.analytics_periods.local_date", lambda zone: local_date(zone, instant)
+    )
+    add(db, ledger, "100", prior)
+    add(db, ledger, "1500", first)
+    add(db, ledger, "6000", today)
+    add(db, ledger, "500", today)
+
+    report = Report(db, ledger.user, Filters()).overview(dashboard=True)
+    assert report["window"].start.isoformat() == first
+    assert report["window"].end.isoformat() == today
+    assert report["current"]["expenses"] == 8000
+    assert report["dashboard"]["all_time_expenses"] == 8100
+
+
 @pytest.mark.anyio
 async def test_analytics_api_security_empty_and_limits(engine):
     owner = account(engine)

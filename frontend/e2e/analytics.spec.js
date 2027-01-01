@@ -13,11 +13,11 @@ const row = (scope, text) => scope.getByRole('row').filter({ hasText: text })
 const stat = (page, label) => page.locator('.stat-card').filter({ has: page.getByText(label, { exact: true }) })
 const editor = (page, name) => page.getByRole('region', { name, exact: true })
 
-function localDate(offset = 0) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date())
-  const get = (type) => Number(parts.find((part) => part.type === type).value)
-  const date = new Date(Date.UTC(get('year'), get('month') - 1, get('day') + offset))
-  return date.toISOString().slice(0, 10)
+function reportDates({ window: { start, end, today, timezone } }) {
+  expect(timezone).toBe('Asia/Kolkata')
+  expect(start).toBe(`${today.slice(0, 7)}-01`)
+  expect(end).toBe(today)
+  return { monthStart: start, today }
 }
 
 function monitor(page) {
@@ -88,7 +88,7 @@ async function addTransaction(page, kind, title, amount, category, account, date
   const created = page.waitForResponse((r) => r.url() === `${api}/transactions` && r.status() === 201)
   await button(form, 'Save transaction').click()
   await expect(form).toHaveCount(0)
-  return (await (await created).json())
+  expect(await (await created).json()).toMatchObject({ transaction_type: kind, transaction_date: date })
 }
 
 async function fits(page, width) {
@@ -99,10 +99,14 @@ async function fits(page, width) {
 test('dashboard and analytics: real data, filters, drill-down, refresh, persistence, responsive and isolation', async ({ page, context }) => {
   test.setTimeout(180000)
   const network = monitor(page)
-  const today = localDate(0)
-  const earlier = localDate(-2)
+  const credentials = await registerVerified(page, 'Asha Ledger')
+  const [dashboard] = await Promise.all([
+    page.waitForResponse(`${api}/analytics/dashboard`),
+    signIn(page, ...credentials),
+  ])
+  // Use both ends of the owner's month-to-date window, even when they coincide on day one.
+  const { monthStart, today } = reportDates(await dashboard.json())
 
-  await signIn(page, ...await registerVerified(page, 'Asha Ledger'))
   await expect(page.getByRole('heading', { name: 'Welcome, Asha Ledger' })).toBeVisible()
   await expect(stat(page, 'Total balance')).toContainText('₹0.00')
   await expect(stat(page, 'Net savings')).toContainText('₹0.00')
@@ -122,13 +126,14 @@ test('dashboard and analytics: real data, filters, drill-down, refresh, persiste
 
   await navigate(page, 'Expenses')
   await addTransaction(page, 'EXPENSE', 'Rent', '6000', 'Rent', 'Savings Pot', today)
-  await addTransaction(page, 'EXPENSE', 'Groceries', '1500', 'Food and Dining', 'Savings Pot', earlier)
+  await addTransaction(page, 'EXPENSE', 'Groceries', '1500', 'Food and Dining', 'Savings Pot', monthStart)
   await addTransaction(page, 'EXPENSE', 'Climbing pass', '500', 'Climbing', 'Savings Pot', today)
 
   await navigate(page, 'Transfers')
   await combo(page, 'From account').selectOption(savings)
   await combo(page, 'To account').selectOption(wallet)
   await field(page, 'Amount').fill('5000')
+  await field(page, 'Date').fill(today)
   const transfer = page.waitForResponse((r) => r.url() === `${api}/transfers` && r.status() === 201)
   await button(page, 'Transfer money').click()
   await transfer
