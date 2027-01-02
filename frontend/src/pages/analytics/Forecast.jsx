@@ -26,23 +26,23 @@ export default function Forecast() {
       </div>
     </div>
 
-    <div className="panel row" style={{ gap: '1rem', flexWrap: 'wrap' }}>
-      <label className="field-wrap">Currency<input className="input" value={currency} onChange={(e) => {
+    <div className="panel row" style={{ gap: '1rem', flexWrap: 'wrap', alignItems: 'end' }}>
+      <label className="field-wrap" style={{ flex: '1 1 10rem', minWidth: 0 }}>Currency<input className="input" value={currency} onChange={(e) => {
         setCurrency(e.target.value.toUpperCase())
         setAccountId('')
       }} maxLength={3} /></label>
-      <label className="field-wrap">Months<select className="select" value={months} onChange={(e) => setMonths(Number(e.target.value))}>{[3,6,12].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
-      <label className="field-wrap">Method<select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
+      <label className="field-wrap" style={{ flex: '1 1 10rem', minWidth: 0 }}>Months<select className="select" value={months} onChange={(e) => setMonths(Number(e.target.value))}>{[3,6,12].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
+      <label className="field-wrap" style={{ flex: '1 1 10rem', minWidth: 0 }}>Method<select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
         <option value="weighted_ma">Weighted moving average</option>
         <option value="moving_average">Moving average</option>
         <option value="trend">Trend</option>
       </select></label>
-      <label className="field-wrap">Account<select className="select" value={accountId} onChange={(e) => {
+      <label className="field-wrap" style={{ flex: '1 1 10rem', minWidth: 0 }}>Account<select className="select" value={accountId} onChange={(e) => {
         const account = accounts.data?.find(a => a.id === e.target.value)
         setAccountId(e.target.value)
         if (account?.currency) setCurrency(account.currency)
       }}><option value="">All accounts</option>{(accounts.data || []).filter(a => a.is_active !== false).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-      <label className="field-wrap">Category<select className="select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label className="field-wrap" style={{ flex: '1 1 10rem', minWidth: 0 }}>Category<select className="select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     </div>
 
     <ChoiceState accounts={accounts} categories={categories} />

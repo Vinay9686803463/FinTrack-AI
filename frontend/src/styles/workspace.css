@@ -50,7 +50,7 @@
 .stat-meta { margin:8px 0 0; color:var(--ws-muted); font-size:13px; }
 .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
 .panel-title { margin:0; font-size:1.05rem; }
-.table-wrap { container-type:inline-size; }
+.table-wrap { container-type:inline-size; overflow-x:auto; }
 /* Tables without mobile cell labels need their headings at every width. */
 .table-wrap:has(> .data-table:not(.record-table)) { overflow-x:auto; }
 .data-table:not(.record-table) { overflow-wrap:break-word; }

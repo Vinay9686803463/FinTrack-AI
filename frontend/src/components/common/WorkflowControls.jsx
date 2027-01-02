@@ -23,7 +23,10 @@ export function DownloadButton({ path, filters, children, disabled }) {
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
       link.download = filename
+      link.rel = 'noopener'
+      document.body.append(link)
       link.click()
+      link.remove()
       window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
       toast.success('Download ready.')
     } catch (error) {
