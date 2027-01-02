@@ -14,7 +14,7 @@ export default defineConfig({
     baseURL: 'http://127.0.0.1:5184',
     launchOptions: { executablePath: process.env.FINTRACK_CHROME || undefined },
     reducedMotion: 'reduce',
-    trace: 'off',
+    trace: 'retain-on-failure',
   },
   webServer: {
     command: 'npm run build && node_modules/.bin/vite preview --host 127.0.0.1 --port 5184 --strictPort',

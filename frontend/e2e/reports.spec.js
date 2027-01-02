@@ -66,9 +66,12 @@ test('reports preview loads and exports download', async ({ page }) => {
 })
 
 async function save(page, format, filename) {
-  const pending = page.waitForEvent('download')
-  await page.getByRole('button',{name:'Download '+format}).click()
-  const file = await pending
+  const button = page.getByRole('button', { name: `Download ${format}` })
+  await expect(button).toBeEnabled()
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    button.click(),
+  ])
   expect(file.suggestedFilename()).toBe(filename)
   const bytes = readFileSync(await file.path())
   await file.delete()
