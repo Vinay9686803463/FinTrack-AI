@@ -11,9 +11,9 @@ export default function Categories() {
   const save = useFinanceMutation(
     (data) => editing ? finance.updateCategory(editing.id, data) : finance.createCategory(data),
     editing ? 'Category updated.' : 'Category created.',
-    { onSaved: () => { setEditing(null); form.current?.reset(); setKind('') }, invalidate: [['categories'], ['transactions'], ['summary'], ['breakdown'], ['budgets'], ['analytics']] },
+    { onSaved: () => { setEditing(null); form.current?.reset(); setKind('') }, invalidate: [['categories'], ['transactions'], ['transaction'], ['summary'], ['breakdown'], ['budgets'], ['analytics']] },
   )
-  const status = useFinanceMutation((c) => c.is_active ? finance.archiveCategory(c.id) : finance.restoreCategory(c.id), 'Category status updated.', { invalidate: [['categories'], ['transactions'], ['summary'], ['breakdown'], ['budgets'], ['analytics']] })
+  const status = useFinanceMutation((c) => c.is_active ? finance.archiveCategory(c.id) : finance.restoreCategory(c.id), 'Category status updated.', { invalidate: [['categories'], ['transactions'], ['transaction'], ['summary'], ['breakdown'], ['budgets'], ['analytics']] })
   function submit(event) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget))

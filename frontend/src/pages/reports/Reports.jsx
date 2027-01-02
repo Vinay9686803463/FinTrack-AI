@@ -22,21 +22,24 @@ export default function Reports({ csv = false }) {
   const settings = useOutletContext()
   const today = settings?.today || todayISO(settings?.timezone)
   const { accounts, categories } = useChoices()
-  const [report, setReport] = useState(csv ? 'transactions' : 'monthly')
+  const allowed = csv ? csvReports : pdfReports
+  const fallback = csv ? 'transactions' : 'monthly'
+  const [report, setReport] = useState(fallback)
+  const activeReport = Object.hasOwn(allowed, report) ? report : fallback
   const [range, setRange] = useState({ start: '', end: '' })
   const [scope, setScope] = useState({})
   const [month, setMonth] = useState(today.slice(0, 7))
   const [year, setYear] = useState(today.slice(0, 4))
-  const annual = !csv && report === 'annual'
-  const snapshot = !csv && ['budgets','goals','anomalies','savings','forecast'].includes(report)
-  const whole = snapshot && report !== 'forecast'
-  const monthly = !csv && report === 'monthly'
+  const annual = !csv && activeReport === 'annual'
+  const snapshot = !csv && ['budgets','goals','anomalies','savings','forecast'].includes(activeReport)
+  const whole = snapshot && activeReport !== 'forecast'
+  const monthly = !csv && activeReport === 'monthly'
   const selected = accounts.data?.find(a => a.id === scope.account_id)
   const currencies = [...new Set(accounts.data?.map(a => a.currency))]
   const filters = { ...scope, currency: selected?.currency || scope.currency }
   if (csv) Object.assign(filters, { date_from: range.start, date_to: range.end })
   else {
-    filters.report = report
+    filters.report = activeReport
     if (annual) {
       filters.start_date = year + '-01-01'
       filters.end_date = year === today.slice(0,4) ? today : year + '-12-31'
@@ -47,11 +50,11 @@ export default function Reports({ csv = false }) {
     } else Object.assign(filters, { start_date: range.start, end_date: range.end })
   }
   const invalid = annual ? !/^\d{4}$/.test(year) || +year < 1900 || +year > +today.slice(0,4) : monthly ? !month || month > today.slice(0, 7) || month < '1900-01' :
-    (!csv && (report === 'custom' || range.start || range.end) && (!range.start || !range.end || range.end > today)) ||
+    (!csv && (activeReport === 'custom' || range.start || range.end) && (!range.start || !range.end || range.end > today)) ||
     (range.start && range.end && range.start > range.end)
 
   const preview = useFinanceQuery(
-    ['report-preview', csv ? 'csv' : report, JSON.stringify(filters)],
+    ['report-preview', csv ? 'csv' : activeReport, JSON.stringify(filters)],
     ({ signal }) => {
       if (csv || invalid) return Promise.resolve(null)
       const params = new URLSearchParams()
@@ -81,8 +84,8 @@ export default function Reports({ csv = false }) {
     expenses: [overview[1]],
     categories: [overview[1], ...counts],
     accounts: [['Assets', totals.assets], ['Liabilities', totals.liabilities], ['Net worth', totals.net_worth]],
-  }[report] || overview)
-  const showLedger = ['monthly','annual','custom','income','expenses','statement','cashflow','transactions'].includes(report)
+  }[activeReport] || overview)
+  const showLedger = ['monthly','annual','custom','income','expenses','statement','cashflow','transactions'].includes(activeReport)
   return <div className="stack">
     <PageHead title={csv ? 'Export data' : 'Financial reports'} description={csv ?
       'Download up to 10,000 records per CSV or XLSX.' : 'Preview and download private reports using the same owner-scoped data as the app.'}>
@@ -94,7 +97,7 @@ export default function Reports({ csv = false }) {
       <ChoiceState accounts={accounts} categories={categories} />
       <div className="form-grid">
         <Select label={csv ? 'Dataset' : 'Report'} options={Object.entries(csv ? csvReports : pdfReports).map(([id, name]) => ({ id, name }))}
-          value={report} onChange={e => { setReport(e.target.value); setScope({ currency: filters.currency }); setRange({start: '', end: ''}) }} />
+          value={activeReport} onChange={e => { setReport(e.target.value); setScope({ currency: filters.currency }); setRange({start: '', end: ''}) }} />
         <Select label="Currency" value={filters.currency || ''} disabled={!!selected} empty={csv ? 'All currencies' : 'Default currency'}
           options={currencies} onChange={e => setScope({ ...scope, currency: e.target.value })} />
         <Select disabled={whole} label="Account" value={scope.account_id || ''} empty="All accounts" options={accounts.data || []}
@@ -113,9 +116,9 @@ export default function Reports({ csv = false }) {
         <p className="muted">Reports use the same owner-scoped totals as the app. Forecast/savings values are estimates, not guarantees.</p>}
       {invalid && <p role="alert">Choose a valid period{!csv && ' through today'}.</p>}
       <div className="row">
-        <DownloadButton path={csv ? `/exports/${report}` : '/reports/pdf'} disabled={!!invalid || !accounts.data || !categories.data}
+        <DownloadButton path={csv ? `/exports/${activeReport}` : '/reports/pdf'} disabled={!!invalid || !accounts.data || !categories.data}
           filters={filters}>Download {csv ? 'CSV' : 'PDF'}</DownloadButton>
-        {csv && <DownloadButton path={`/exports-xlsx/${report}`} disabled={!!invalid || !accounts.data || !categories.data}
+        {csv && <DownloadButton path={`/exports-xlsx/${activeReport}`} disabled={!!invalid || !accounts.data || !categories.data}
           filters={filters}>Download XLSX</DownloadButton>}
       </div>
     </section>

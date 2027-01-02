@@ -69,7 +69,7 @@ function PlanRow({ item, today, bill, edit, accounts, categories }) {
       toast.error(result.error_message)
       setExpanded(true)
     } else toast.success(result?.status === 'PROCESSED' ? 'Payment recorded.' : 'Updated.')
-  }, invalidate: [['/bills'], ['/subscriptions'], ['/subscriptions/summary'], ['/recurring'], ['/notifications'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['analytics'], ['/upcoming']] })
+  }, invalidate: [['/bills'], ['/subscriptions'], ['/subscriptions/summary'], ['/recurring'], ['/notifications'], ['transactions'], ['transaction'], ['accounts'], ['account'], ['summary'], ['monthly'], ['breakdown'], ['transfers'], ['transfer'], ['analytics'], ['/upcoming']] })
   function act(key) {
     const prompt = {
       process: `Record ${amount} for ${title} on ${date}?`, pay: `Pay ${amount} for ${title} today?`,

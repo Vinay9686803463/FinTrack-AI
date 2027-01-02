@@ -8,7 +8,7 @@ test('categorization suggestions, preferences and bulk preview', async ({ page }
   await signIn(page, email, password, name)
 
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Categories' }).click()
-  await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Categories', level: 1 })).toBeVisible()
   await page.getByLabel('Name').fill('Transport')
   await page.getByRole('button', { name: 'Create category' }).click()
   await expect(page.getByText('Category created.').last()).toBeVisible()

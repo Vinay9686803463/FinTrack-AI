@@ -17,7 +17,7 @@ export default defineConfig({
     trace: 'off',
   },
   webServer: {
-    command: 'node_modules/.bin/vite --host 127.0.0.1 --port 5184 --strictPort --bypass-lock',
+    command: 'npm run build && node_modules/.bin/vite preview --host 127.0.0.1 --port 5184 --strictPort',
     url: 'http://127.0.0.1:5184',
     reuseExistingServer: false,
   },

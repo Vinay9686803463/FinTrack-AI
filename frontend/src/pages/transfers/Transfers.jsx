@@ -20,7 +20,7 @@ function TransferForm({ accounts, saved }) {
       withKey(null)
       saved()
     },
-    invalidate: [['transfers'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['transactions'], ['analytics']],
+    invalidate: [['transfers'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['transactions'], ['transaction'], ['analytics']],
   })
   function submit(event) {
     event.preventDefault()
@@ -61,7 +61,7 @@ export default function Transfers() {
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const transfers = useFinanceQuery(['transfers', page], () => finance.transfers({ page, page_size: 15 }))
   const detail = useFinanceQuery(['transfer', id], () => finance.transfer(id), { enabled: !!id })
-  const reverse = useFinanceMutation(finance.reverseTransfer, 'Reversal transfer created.', { onSaved: () => setPage(1), invalidate: [['transfers'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['transactions'], ['analytics']] })
+  const reverse = useFinanceMutation(finance.reverseTransfer, 'Reversal transfer created.', { onSaved: () => setPage(1), invalidate: [['transfers'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['transactions'], ['transaction'], ['analytics']] })
   const rows = id ? detail.data && [detail.data] : transfers.data?.items
   return <div className="stack">
     <div className="page-head">
