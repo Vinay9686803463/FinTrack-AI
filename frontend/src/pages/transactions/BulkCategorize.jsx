@@ -9,6 +9,7 @@ export default function BulkCategorize({ entries, clear }) {
 
   async function loadPreview() {
     setBusy(true)
+    setPreview(null)
     setError('')
     try {
       setPreview(await finance.categorizeBulk(entries.map((e) => e.id)))
@@ -21,7 +22,7 @@ export default function BulkCategorize({ entries, clear }) {
 
   const apply = useFinanceMutation(async () => {
     const items = (preview || []).filter((s) => s?.category_id)
-    for (const item of items) await finance.acceptCategorization(item.transaction_id)
+    await finance.acceptCategories(Object.fromEntries(items.map(item => [item.transaction_id, item.category_id])))
     setPreview(null)
     clear()
     return items.length
@@ -34,7 +35,7 @@ export default function BulkCategorize({ entries, clear }) {
       <h3 className="panel-title">Bulk categorization</h3>
       <p className="muted">Preview suggestions for {entries.length} selected transaction(s). Nothing changes until you confirm.</p>
       <div className="row">
-        <button className="btn btn-secondary" type="button" disabled={busy} onClick={loadPreview}>
+        <button className="btn btn-secondary" type="button" disabled={busy || apply.busy} onClick={loadPreview}>
           {busy ? 'Loading...' : 'Preview suggestions'}
         </button>
         {preview && applicable > 0 && (
@@ -42,14 +43,14 @@ export default function BulkCategorize({ entries, clear }) {
             {apply.busy ? 'Applying...' : `Apply ${applicable} suggestion(s)`}
           </button>
         )}
-        <button className="btn btn-secondary" type="button" onClick={() => { setPreview(null); clear() }}>Cancel</button>
+        <button className="btn btn-secondary" type="button" disabled={apply.busy} onClick={() => { setPreview(null); clear() }}>Cancel</button>
       </div>
       {error && <p className="error">{error}</p>}
       {preview && (
         <ul className="stack">
           {preview.map((s) => (
             <li key={s.transaction_id} className="muted">
-              {s.category_name ? `${s.category_name} (${s.confidence}, ${s.source}) — ${s.explanation}` : 'No suggestion'}
+              {entries.find(entry => entry.id === s.transaction_id)?.title}: {s.category_name ? `${s.category_name} (${s.confidence}, ${s.source}) — ${s.explanation}` : 'No suggestion'}
             </li>
           ))}
         </ul>

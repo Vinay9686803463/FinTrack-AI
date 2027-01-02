@@ -160,6 +160,10 @@ test('forecast renders populated charts, filters and accessible projection table
   )
   await expect(panel('Recurring impact').getByRole('table')).toContainText('Forecast Subscription')
   await expect(panel('Savings goal projections').getByRole('table')).toContainText('Forecast Goal')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await expect(panel('Cash flow projection').locator('thead')).toHaveCSS('position', 'static')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await page.setViewportSize({ width: 1280, height: 800 })
 
   const cashflowResponse = page.waitForResponse(
     (r) => r.url().includes('/forecast/summary') && r.url().includes('account_id='),

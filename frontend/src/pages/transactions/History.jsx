@@ -145,7 +145,8 @@ export default function History({ accounts, categories, kind }) {
       Matching income: {formatMoney(t.income, t.currency)} · Expenses: {formatMoney(t.expenses, t.currency)}
     </p>)}
     {chosen.length > 0 && <BulkActions entries={chosen} tags={tags} categories={categories || []} clear={() => select([])} />}
-    {chosen.length > 0 && <BulkCategorize entries={chosen} clear={() => select([])} />}
+    {chosen.length > 0 && !chosen.some(t => t.is_void) &&
+      <BulkCategorize key={chosen.map(t => t.id).join(',')} entries={chosen} clear={() => select([])} />}
     {data?.items.length > 0 && Object.entries(groups).map(([month, rows]) =>
       <div key={month}>
         {month && <h3 className="panel-title">{month}</h3>}

@@ -121,16 +121,16 @@ export const finance = {
 
   anomalies: (currency = 'INR', signal) => read('/anomaly/user', { currency }, signal),
   anomalyHistory: (signal) => read('/anomaly/history', {}, signal),
-  generateAnomalies: (currency = 'INR') => send('post', `/anomaly/generate?currency=${currency}`),
-  acknowledgeAnomaly: (id) => send('post', `/anomaly/${encodeURIComponent(id)}/acknowledge`),
-  dismissAnomaly: (id) => send('post', `/anomaly/${encodeURIComponent(id)}/dismiss`),
+  generateAnomalies: (currency = 'INR') => send('post', `/anomaly/generate?currency=${encodeURIComponent(currency)}`),
+  acknowledgeAnomaly: (id, currency) => review('/anomaly', id, 'acknowledge', currency),
+  dismissAnomaly: (id, currency) => review('/anomaly', id, 'dismiss', currency),
 
   recommendations: (currency = 'INR', minPriority, signal) =>
     read('/savings-recs', { currency, ...(minPriority ? { min_priority: minPriority } : {}) }, signal),
   recommendationHistory: (signal) => read('/savings-recs/history', {}, signal),
-  generateRecommendations: (currency = 'INR') => send('post', `/savings-recs/generate?currency=${currency}`),
-  acknowledgeRecommendation: (id) => send('post', `/savings-recs/${encodeURIComponent(id)}/acknowledge`),
-  dismissRecommendation: (id) => send('post', `/savings-recs/${encodeURIComponent(id)}/dismiss`),
+  generateRecommendations: (currency = 'INR') => send('post', `/savings-recs/generate?currency=${encodeURIComponent(currency)}`),
+  acknowledgeRecommendation: (id, currency) => review('/savings-recs', id, 'acknowledge', currency),
+  dismissRecommendation: (id, currency) => review('/savings-recs', id, 'dismiss', currency),
 
   forecastSummary: (params = {}) => {
     const q = new URLSearchParams()
@@ -162,11 +162,16 @@ export const finance = {
   aiChat: (data) => send('post', '/ai/chat', data),
 
   categorizePreview: (data) => send('post', '/ai/categorize/preview', data),
-  categorizeTransaction: (transactionId) => p('/ai/categorize', { transaction_id: transactionId }),
+  categorizeTransaction: (transactionId) => read('/ai/categorize', { transaction_id: transactionId }),
   categorizeBulk: (transaction_ids) => send('post', '/ai/categorize/bulk', { transaction_ids }),
+  acceptCategories: (categories) => send('post', '/ai/categorize/accept-bulk', { categories }),
   acceptCategorization: (transaction_id) => send('post', '/ai/categorize/accept', { transaction_id }),
   rejectCategorization: (transaction_id) => send('post', '/ai/categorize/reject', { transaction_id }),
   merchantPreferences: () => p('/ai/merchant-preferences'),
   setMerchantPreference: (data) => send('post', '/ai/merchant-preferences', data),
   deleteMerchantPreference: (merchant) => api.delete('/ai/merchant-preferences', { private: true, params: { merchant } }).then((r) => r.data),
+}
+
+function review(path, id, action, currency = 'INR') {
+  return send('post', `${path}/${encodeURIComponent(id)}/${action}?currency=${encodeURIComponent(currency)}`)
 }

@@ -82,7 +82,7 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
   }
 
   function validate() {
-    if (!form.total_amount || Number(form.total_amount) <= 0) return 'Total amount must be greater than zero.'
+    if (!/^\d{1,17}(\.\d{1,2})?$/.test(form.total_amount) || Number(form.total_amount) <= 0) return 'Total amount must be greater than zero and have at most two decimal places.'
     if (!form.transaction_date) return 'Transaction date is required.'
     if (!form.account_id) return 'Select an account.'
     if (!form.category_id) return 'Select a category.'
@@ -136,8 +136,8 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
       </div>)}
     </div>}
     <div className="row">
-      <button className="btn btn-secondary" disabled={save.busy} onClick={() => { setLocalError(''); save.submit(extractionPayload()) }}>Save review</button>
-      <button className="btn btn-primary" disabled={confirmTx.busy || !!receipt.transaction_id} onClick={() => {
+      <button className="btn btn-secondary" disabled={save.busy || confirmTx.busy} onClick={() => { setLocalError(''); save.submit(extractionPayload()) }}>Save review</button>
+      <button className="btn btn-primary" disabled={confirmTx.busy || save.busy || suggest.busy || !!receipt.transaction_id} onClick={() => {
         const err = validate(); if (err) { setLocalError(err); return }
         if (!confirm('Create a transaction from this receipt? This will affect balances.')) return
         confirmTx.submit({ account_id: form.account_id, category_id: form.category_id, title: form.title || form.merchant_name || 'Receipt purchase', amount: form.total_amount, transaction_date: form.transaction_date, currency: form.currency || null, description: form.notes || null, merchant_name: form.merchant_name || null, reference_number: form.receipt_number || null, notes: form.notes || null, idempotency_key: `receipt-${receipt.id}` })
@@ -177,7 +177,9 @@ export default function Receipts({ entry = null }) {
   const extract = useFinanceMutation(async (id) => {
     try { return await finance.extractReceipt(id, !demo) }
     catch (error) { aiStatus.refetch(); throw error }
-  }, 'Receipt extraction completed.')
+  }, 'Receipt extraction completed.', receipt => {
+    if (receipt?.id === reviewId) setReviewId(null)
+  })
   const remove = useFinanceMutation(finance.deleteReceipt, 'Receipt removed.')
   const busy = loading || upload.busy || remove.busy || extract.busy
 
@@ -221,7 +223,7 @@ export default function Receipts({ entry = null }) {
       <label className="field-wrap">Status<select className="select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">All</option><option value="PENDING">Pending</option><option value="PROCESSING">Processing</option><option value="COMPLETED">Completed</option><option value="FAILED">Failed</option></select></label>
     </div>
     <QueryState query={receipts} label="receipts" />
-    {rows.length === 0 && <p className="muted">No receipts found.</p>}
+    {receipts.data && !receipts.isError && rows.length === 0 && <p className="muted">No receipts found.</p>}
     {rows.length > 0 && <RecordTable label="Receipts" rows={rows} columns={['Name', 'Status', 'Merchant', 'Type', 'Size', 'Actions']} cells={(r) => [
       r.original_filename, r.processing_status || 'PENDING', r.merchant_name || '—', r.content_type, `${Math.ceil((r.size_bytes || 0) / 1024)} KB`,
       <div className="row">
@@ -232,7 +234,13 @@ export default function Receipts({ entry = null }) {
         <button className="btn btn-danger" disabled={busy} onClick={() => { if (confirm('Permanently remove this receipt?')) remove.submit(r.id) }}>Remove</button>
       </div>,
     ]} />}
-    {selected && <ExtractionReview receipt={selected} accounts={accounts.data} categories={categories.data} onDone={() => { receipts.refetch?.() }} aiStatus={aiStatus.data} />}
+    {selected && <>
+      <QueryState query={accounts} label="receipt accounts" />
+      <QueryState query={categories} label="receipt categories" />
+      {accounts.data && categories.data && <ExtractionReview key={selected.id} receipt={selected}
+        accounts={accounts.data.filter(account => account.is_active !== false)} categories={categories.data}
+        onDone={() => { receipts.refetch?.() }} aiStatus={aiStatus.data} />}
+    </>}
     {preview && <Preview receipt={preview} close={() => setPreview(null)} />}
   </section>
 }

@@ -17,7 +17,7 @@ const anomaly = {
   amount: '9000.00',
   entity_type: 'TRANSACTION',
   entity_id: 'tx-1',
-  action_url: '/transactions?id=tx-1',
+  action_url: '/transactions/tx-1',
   acknowledged: false,
   dismissed: false,
   review_id: null,
@@ -88,12 +88,12 @@ describe('Anomalies', () => {
     expect(screen.getByText('Unusual spending')).toBeInTheDocument()
     expect(screen.getByText('Unusually large expense: Laptop')).toBeInTheDocument()
     expect(screen.getByText(/historical average/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', '/transactions?id=tx-1')
+    expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', '/transactions/tx-1')
 
     fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }))
-    expect(finance.acknowledgeAnomaly).toHaveBeenCalledWith('large:tx-1')
+    expect(finance.acknowledgeAnomaly).toHaveBeenCalledWith('large:tx-1', 'INR')
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    expect(finance.dismissAnomaly).toHaveBeenCalledWith('large:tx-1')
+    expect(finance.dismissAnomaly).toHaveBeenCalledWith('large:tx-1', 'INR')
     fireEvent.click(screen.getByRole('button', { name: 'Refresh signals' }))
     expect(finance.generateAnomalies).toHaveBeenCalledWith('INR')
   })

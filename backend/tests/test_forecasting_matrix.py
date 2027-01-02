@@ -1,6 +1,6 @@
 """Grouped, parameterized verification matrix for deterministic forecasting."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -11,10 +11,12 @@ from app.models import (
     Category,
     GoalContribution,
     RecurringTransaction,
+    SavingsGoal,
     Transaction,
     Transfer,
 )
 from app.services import forecasting_service as fs
+from app.services import savings_recommendations as sr
 
 
 def _add_transaction(
@@ -196,6 +198,68 @@ def test_month_and_year_boundaries(
     assert list(result.keys())[-1] == expected_last
 
 
+@pytest.mark.parametrize(
+    ("method", "net", "first_balance"),
+    [("moving_average", "105.00", "415.25"), ("trend", "150.00", "460.25")],
+)
+def test_forecast_balance_reconciles_with_selected_method(db, ledger, method, net, first_balance):
+    for offset, income, expense in [(-2, "100.00", "10.00"), (-1, "150.00", "30.00")]:
+        month = fs._add_months(date.today(), offset)
+        _add_transaction(db, ledger, amount=expense, when=month)
+        _add_transaction(
+            db, ledger, amount=income, when=month, transaction_type="INCOME", category_id=ledger.income
+        )
+    data = fs.forecast_summary(db, ledger.user, months=3, method=method, account_id=ledger.bank)
+    first = next(iter(data["cashflow"]))
+    assert data["cashflow"][first]["net"] == net
+    assert data["account_balance"][first] == first_balance
+    prior = Decimal("310.25")
+    for month, row in data["cashflow"].items():
+        prior += Decimal(row["net"])
+        assert Decimal(data["account_balance"][month]) == prior
+
+
+def test_forecast_sparse_history_uses_one_horizon_and_skips_unavailable_income(db, ledger):
+    for offset in (-5, -3):
+        _add_transaction(db, ledger, amount="10", when=fs._add_months(date.today(), offset))
+    _add_transaction(
+        db,
+        ledger,
+        amount="75",
+        transaction_type="INCOME",
+        category_id=ledger.income,
+        when=fs._add_months(date.today(), -1),
+    )
+    data = fs.forecast_summary(db, ledger.user, months=3, account_id=ledger.bank)
+    assert data["income"] == {}
+    assert list(data["cashflow"]) == list(data["expenses"]) == list(data["account_balance"])
+    assert {row["net"] for row in data["cashflow"].values()} == {"-10.00"}
+    assert list(data["account_balance"].values()) == ["145.25", "135.25", "125.25"]
+
+
+def test_goal_estimates_use_net_savings_and_filter_currency(db, ledger):
+    today = date.today()
+    for kind, amount in [("DEPOSIT", "90"), ("WITHDRAWAL", "30")]:
+        db.add(
+            GoalContribution(
+                user_id=ledger.user,
+                goal_id=ledger.goal,
+                account_id=ledger.bank,
+                contribution_type=kind,
+                amount=Decimal(amount),
+                contribution_date=today - timedelta(days=110),
+            )
+        )
+    db.add(SavingsGoal(user_id=ledger.user, title="USD", target_amount=100, currency="USD"))
+    db.flush()
+    data = fs.forecast_summary(db, ledger.user, months=2)
+    assert [g["title"] for g in data["savings_goal_projections"]] == ["Study"]
+    assert list(data["savings_goal_projections"][0]["projection"].values()) == ["70.00", "80.00"]
+    advice = sr.recommend_savings_goal_related(db, ledger.user, today=today)
+    assert "23.33 per month" in advice[0].explanation
+    assert "remaining 140.00" in advice[0].explanation
+
+
 def test_summary_filters_propagate_to_all_projections(db, ledger):
     other_cat = Category(user_id=ledger.user, name="Travel", category_type="EXPENSE")
     db.add(other_cat)
@@ -249,6 +313,9 @@ def test_recurring_impact_normalizes_frequency(db, ledger, frequency, amount, ex
     impact = fs.forecast_recurring_impact(db, ledger.user, currency="INR")
     assert impact["monthly_expense"] == expected_monthly
     assert impact["items"][0]["monthly_amount"] == expected_monthly
+    filtered = fs.forecast_summary(db, ledger.user, category_id=ledger.income)
+    assert filtered["recurring_impact"]["items"] == []
+    assert filtered["recurring_impact"]["monthly_expense"] == "0.00"
 
 
 def test_budget_and_savings_goal_projections(db, ledger):

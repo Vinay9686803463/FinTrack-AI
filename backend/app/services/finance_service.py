@@ -726,6 +726,10 @@ def receipt_payload(receipt: Receipt) -> dict:
         "content_type": receipt.content_type,
         "size_bytes": receipt.size_bytes,
         "processing_status": receipt.processing_status,
+        "merchant_name": receipt.merchant_name,
+        "extracted_date": receipt.extracted_date,
+        "extracted_amount": receipt.extracted_amount,
+        "extracted_data": receipt.extracted_data,
         "created_at": receipt.created_at,
     }
 

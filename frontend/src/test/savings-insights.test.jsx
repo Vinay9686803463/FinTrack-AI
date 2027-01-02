@@ -27,8 +27,8 @@ const state = { data: { items: [rec], total_count: 1, currency: 'INR' }, history
 vi.mock('../hooks/useFinance', () => ({
   useFinanceQuery: (key) => {
     const k = key[0]
+    if (k === 'recommendations' && key[1] === 'history') return { data: state.history, isLoading: false, error: null }
     if (k === 'recommendations') return { data: state.data, isLoading: false, error: null }
-    if (k === 'recommendation-history') return { data: state.history, isLoading: false, error: null }
     return { data: null, isLoading: false, error: null }
   },
   useScopedFinanceMutation: (_scope, fn) => ({ submit: (arg) => fn(arg), busy: false }),
@@ -61,9 +61,9 @@ describe('SavingsInsights', () => {
     expect(screen.getByText(/amount × billing-cycle/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'View' })).toHaveAttribute('href', '/subscriptions?id=sub-1')
     fireEvent.click(screen.getByRole('button', { name: 'Acknowledge' }))
-    expect(finance.acknowledgeRecommendation).toHaveBeenCalledWith('subscription:sub-1')
+    expect(finance.acknowledgeRecommendation).toHaveBeenCalledWith('subscription:sub-1', 'INR')
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
-    expect(finance.dismissRecommendation).toHaveBeenCalledWith('subscription:sub-1')
+    expect(finance.dismissRecommendation).toHaveBeenCalledWith('subscription:sub-1', 'INR')
     fireEvent.click(screen.getByRole('button', { name: 'Refresh insights' }))
     expect(finance.generateRecommendations).toHaveBeenCalledWith('INR')
   })
@@ -71,8 +71,9 @@ describe('SavingsInsights', () => {
   it('filters by priority and status', () => {
     renderPage()
     fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'low' } })
-    // priority filter is passed to API via key; UI still shows item because mock returns same data
-    expect(finance.recommendations).toBeDefined()
+    expect(screen.getByText(/No savings recommendations/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Priority'), { target: { value: 'high' } })
+    expect(screen.getByText('Review subscription: Streaming')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Review status'), { target: { value: 'dismissed' } })
     expect(screen.getByText(/No savings recommendations/)).toBeInTheDocument()
   })

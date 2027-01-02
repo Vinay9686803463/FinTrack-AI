@@ -5,7 +5,7 @@ import BulkCategorize from '../pages/transactions/BulkCategorize.jsx'
 
 const mocks = vi.hoisted(() => ({
   categorizeBulk: vi.fn(),
-  acceptCategorization: vi.fn(),
+  acceptCategories: vi.fn(),
   mutate: vi.fn(),
 }))
 
@@ -15,7 +15,7 @@ vi.mock('../hooks/useFinance', () => ({
 vi.mock('../services/financeService', () => ({
   finance: {
     categorizeBulk: mocks.categorizeBulk,
-    acceptCategorization: mocks.acceptCategorization,
+    acceptCategories: mocks.acceptCategories,
   },
 }))
 
@@ -26,7 +26,7 @@ describe('BulkCategorize', () => {
     mocks.categorizeBulk.mockResolvedValue([
       { transaction_id: 't1', category_name: 'Transport', confidence: 'medium', source: 'rule', explanation: 'Matched rule', category_id: 'c1' },
     ])
-    mocks.acceptCategorization.mockResolvedValue({})
+    mocks.acceptCategories.mockResolvedValue([])
     vi.stubGlobal('confirm', vi.fn(() => true))
 
     render(<BulkCategorize entries={[{ id: 't1' }]} clear={vi.fn()} />)
@@ -34,6 +34,6 @@ describe('BulkCategorize', () => {
     expect(await screen.findByText(/Transport/)).toBeInTheDocument()
     expect(screen.getByText(/medium, rule/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /Apply 1 suggestion/ }))
-    expect(mocks.acceptCategorization).toHaveBeenCalledWith('t1')
+    expect(mocks.acceptCategories).toHaveBeenCalledExactlyOnceWith({ t1: 'c1' })
   })
 })

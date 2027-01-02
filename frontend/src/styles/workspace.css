@@ -51,6 +51,9 @@
 .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
 .panel-title { margin:0; font-size:1.05rem; }
 .table-wrap { container-type:inline-size; }
+/* Tables without mobile cell labels need their headings at every width. */
+.table-wrap:has(> .data-table:not(.record-table)) { overflow-x:auto; }
+.data-table:not(.record-table) { overflow-wrap:break-word; }
 .data-table { width:100%; border-collapse:collapse; }
 .data-table th,.data-table td { padding:12px 10px; border-bottom:1px solid var(--ws-line); text-align:left; vertical-align:middle; }
 .data-table th { color:var(--ws-muted); font-size:13px; font-weight:600; }
@@ -102,11 +105,11 @@
 .plan-amounts dd { margin:3px 0 0; font-weight:600; }
 .workspace .plan-history h3,.workspace .plan-history h4 { font-size:1rem; }
 @container (max-width: 650px) {
-  .data-table, .data-table tbody { display:block; }
-  .data-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-  .data-table tr { display:block; padding:12px 0; border-bottom:1px solid var(--ws-line); }
-  .data-table td { display:grid; grid-template-columns: minmax(72px,28%) minmax(0,1fr); gap:8px; padding:4px 0; border:none; }
-  .data-table td::before { content:attr(data-label); color:var(--ws-muted); font-size:14px; }
+  .record-table, .record-table tbody { display:block; }
+  .record-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .record-table tr { display:block; padding:12px 0; border-bottom:1px solid var(--ws-line); }
+  .record-table td { display:grid; grid-template-columns: minmax(72px,28%) minmax(0,1fr); gap:8px; padding:4px 0; border:none; }
+  .record-table td::before { content:attr(data-label); color:var(--ws-muted); font-size:14px; }
   .data-table .row { gap:6px; }
   .data-table .btn { padding:0 10px; }
 }

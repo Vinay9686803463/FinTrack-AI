@@ -273,6 +273,10 @@ class ReceiptResponse(Response):
     content_type: str
     size_bytes: int
     processing_status: str
+    merchant_name: str | None
+    extracted_date: date | None
+    extracted_amount: DecimalText | None
+    extracted_data: dict | None
     created_at: datetime
 
 

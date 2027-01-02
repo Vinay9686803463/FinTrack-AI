@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts'
 import { useFinanceQuery, financeError } from '../../hooks/useFinance'
+import { ChoiceState } from '../../components/common/WorkflowControls'
 import { finance } from '../../services/financeService'
 
 function Money({ value }) { return <span>{Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> }
@@ -13,7 +14,8 @@ export default function Forecast() {
   const [categoryId, setCategoryId] = useState('')
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const categories = useFinanceQuery(['categories', '', { include_archived: false }], () => finance.categories({ include_archived: false }))
-  const q = useFinanceQuery(['forecast-summary', months, currency, method, accountId, categoryId], () => finance.forecastSummary({ months, currency, method, account_id: accountId || undefined, category_id: categoryId || undefined }))
+  const validCurrency = /^[A-Z]{3}$/.test(currency)
+  const q = useFinanceQuery(['forecast-summary', months, currency, method, accountId, categoryId], () => finance.forecastSummary({ months, currency, method, account_id: accountId || undefined, category_id: categoryId || undefined }), { enabled: validCurrency })
 
   return <div className="stack">
     <div className="page-head">
@@ -35,8 +37,10 @@ export default function Forecast() {
       <label className="field-wrap">Category<select className="select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     </div>
 
+    <ChoiceState accounts={accounts} categories={categories} />
+    {!validCurrency && <p role="alert">Enter a three-letter currency code.</p>}
     {q.isLoading && <p role="status">Loading forecast…</p>}
-    {q.error && <p role="alert" className="error-text">{financeError(q.error)}</p>}
+    {q.error && <p role="alert" className="error-text">{financeError(q.error)} <button className="text-link" onClick={() => q.refetch()}>Retry</button></p>}
     {q.data?.insufficient_data && <div className="panel"><p role="status">Insufficient historical data. Add at least 2 months of income or expense history to generate forecasts.</p></div>}
 
     {q.data && !q.data.insufficient_data && <>

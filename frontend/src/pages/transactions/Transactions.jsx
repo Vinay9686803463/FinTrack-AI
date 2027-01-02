@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
+import toast from 'react-hot-toast'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { Editor, Field, MoneyInput, QueryState, Stat } from '../../components/common/FinanceControls'
 import { useEditor, useFinanceMutation, useFinanceQuery, useRequestKey } from '../../hooks/useFinance'
@@ -22,6 +23,7 @@ function TxForm({ initial, accounts, categories, kind, close }) {
   const [suggestError, setSuggestError] = useState('')
   const [suggestBusy, setSuggestBusy] = useState(false)
   const [remember, setRemember] = useState(false)
+  const suggestionVersion = useRef(0)
   const choices = accounts.filter((a) => a.is_active && (!initial.currency || initial.currency === a.currency))
   const cats = categories.filter((c) => c.category_type === type && (c.is_active || c.id === initial.category_id))
   const withKey = useRequestKey()
@@ -29,24 +31,40 @@ function TxForm({ initial, accounts, categories, kind, close }) {
     async data => {
       const generation = useAuthStore.getState().generation
       const submit = confirmed => initial.id ? finance.updateTransaction(initial.id, data, confirmed) : finance.createTransaction(data, confirmed)
+      let result
       try {
-        const result = await submit(false)
-        if (remember && merchantName && data.category_id) {
-          try { await finance.setMerchantPreference({ merchant: merchantName, category_id: data.category_id }) } catch { /* preference save is best-effort */ }
-        }
-        return result
+        result = await submit(false)
       } catch (error) {
-        if (generation === useAuthStore.getState().generation && error.response?.data?.error?.code === 'possible_duplicate' &&
-          confirm('A similar transaction already exists. Record this one too?')) return submit(true)
-        throw error
+        if (generation !== useAuthStore.getState().generation || error.response?.data?.error?.code !== 'possible_duplicate' ||
+          !confirm('A similar transaction already exists. Record this one too?')) throw error
+        result = await submit(true)
       }
+      if (generation === useAuthStore.getState().generation && remember && data.merchant_name && data.category_id) {
+        try {
+          await finance.setMerchantPreference({ merchant: data.merchant_name, category_id: data.category_id })
+        } catch {
+          if (generation === useAuthStore.getState().generation) toast.error('Transaction saved, but the merchant preference could not be saved.')
+        }
+      }
+      return result
     },
     initial.id ? 'Transaction updated.' : 'Transaction saved.', close,
   )
+  function clearSuggestion() {
+    suggestionVersion.current++
+    setSuggestion(null)
+    setSuggestError('')
+    setRemember(false)
+  }
   async function suggest() {
+    clearSuggestion()
+    const version = suggestionVersion.current
     setSuggestBusy(true); setSuggestError('')
-    try { setSuggestion(await finance.categorizePreview({ merchant_name: merchantName || null, description: description || null })) }
-    catch (err) { setSuggestError(err?.response?.data?.detail || err.message || 'Could not load suggestion.') }
+    try {
+      const result = await finance.categorizePreview({ merchant_name: merchantName || null, description: description || null, transaction_type: type })
+      if (version === suggestionVersion.current) setSuggestion(result)
+    }
+    catch { if (version === suggestionVersion.current) setSuggestError('Could not load suggestion.') }
     finally { setSuggestBusy(false) }
   }
   function submit(event) {
@@ -61,7 +79,7 @@ function TxForm({ initial, accounts, categories, kind, close }) {
       <form onSubmit={submit}>
         <div className="form-grid">
           <Field label="Type">
-            <select className="select" value={type} disabled={!!kind} onChange={(e) => { setType(e.target.value); setCategoryId(''); setSuggestion(null) }}>
+            <select className="select" value={type} disabled={!!kind} onChange={(e) => { setType(e.target.value); setCategoryId(''); clearSuggestion() }}>
               <option value="EXPENSE">Expense</option><option value="INCOME">Income</option>
             </select>
           </Field>
@@ -84,9 +102,9 @@ function TxForm({ initial, accounts, categories, kind, close }) {
               {methods.map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
             </select>
           </Field>
-          <Field label="Merchant"><input className="input" name="merchant_name" value={merchantName} onChange={(e) => setMerchantName(e.target.value)} maxLength={200} /></Field>
+          <Field label="Merchant"><input className="input" name="merchant_name" value={merchantName} onChange={(e) => { setMerchantName(e.target.value); clearSuggestion() }} maxLength={200} /></Field>
           <Field label="Reference"><input className="input" name="reference_number" defaultValue={initial.reference_number} maxLength={128} /></Field>
-          <Field label="Description"><textarea className="input" name="description" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} /></Field>
+          <Field label="Description"><textarea className="input" name="description" value={description} onChange={(e) => { setDescription(e.target.value); clearSuggestion() }} maxLength={500} /></Field>
         </div>
         <div className="panel stack" style={{marginTop: '1rem'}}>
           <div className="row" style={{justifyContent:'space-between', gap:'0.75rem', flexWrap:'wrap'}}>
@@ -103,7 +121,7 @@ function TxForm({ initial, accounts, categories, kind, close }) {
               <p className="muted">{suggestion.explanation}</p>
               <div className="row" style={{gap:'0.75rem', flexWrap:'wrap'}}>
                 <button className="btn btn-secondary" type="button" onClick={() => setCategoryId(suggestion.category_id)}>Apply suggestion</button>
-                <button className="btn btn-secondary" type="button" onClick={() => setSuggestion(null)}>Dismiss</button>
+                <button className="btn btn-secondary" type="button" onClick={clearSuggestion}>Dismiss</button>
                 <label className="row"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember this merchant preference</label>
               </div>
             </div> : <p className="muted">No suggestion available. Choose a category manually.</p>

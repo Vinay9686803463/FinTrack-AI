@@ -3,9 +3,10 @@ import { useAuth } from '../../hooks/useAuth'
 import { useAnalytics } from '../../hooks/useAnalytics'
 import { useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
-import { periods, range } from '../../utils/analytics'
+import { expenseLink, periods, range } from '../../utils/analytics'
 import { formatMoney } from '../../utils/money'
 import { Field, RecordTable } from '../../components/common/FinanceControls'
+import { ChoiceState } from '../../components/common/WorkflowControls'
 import { Observations, ReportState, Summary } from '../../components/analytics/Metrics'
 import { MainPlots, TrendPlots } from '../../components/analytics/Charts'
 import Calendar from '../../components/analytics/Calendar'
@@ -42,7 +43,8 @@ export default function Analytics() {
       {data && <p className="page-sub report-range">{range(data.window.start, data.window.end)}</p>}
     </div>
 
-    <form className="panel report-filters" onSubmit={submit}>
+    <ChoiceState accounts={accounts} categories={categories} />
+    <form className="panel report-filters" onSubmit={submit} key={JSON.stringify(filters)}>
       <Field label="Period">
         <select className="select" name="period" value={period} onChange={(e) => update({
           period: e.target.value,
@@ -63,26 +65,34 @@ export default function Analytics() {
         </select>
       </Field>
       <Field label="Account">
-        <select className="select" name="account_id" defaultValue={filters.account_id || ''} key={`a-${filters.account_id || ''}`}>
+        <select className="select" name="account_id" defaultValue={filters.account_id || ''} key={`a-${!!accounts.data}`}
+          onChange={e => {
+            const account = accounts.data?.find(a => a.id === e.target.value)
+            if (account) e.target.form.elements.currency.value = account.currency
+          }}>
           <option value="">All accounts</option>
           {(accounts.data || data?.accounts || []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
       </Field>
       <Field label="Category">
-        <select className="select" name="category_id" defaultValue={filters.category_id || ''} key={`c-${filters.category_id || ''}`}>
+        <select className="select" name="category_id" defaultValue={filters.category_id || ''} key={`c-${!!categories.data}`}>
           <option value="">All categories</option>
           {(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </Field>
       <Field label="Currency">
-        <select className="select" name="currency" defaultValue={filters.currency || data?.window.currency || ''} key={`m-${filters.currency || data?.window.currency || ''}`}>
+        <select className="select" name="currency" defaultValue={filters.currency || data?.window.currency || ''} key={`m-${data?.window.currency || ''}`}
+          onChange={e => {
+            const selection = e.target.form.elements.account_id
+            if (accounts.data?.find(a => a.id === selection.value)?.currency !== e.target.value) selection.value = ''
+          }}>
           {!data && <option value="">Default</option>}
           {(data?.currencies || []).map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
       </Field>
       <div className="row filter-actions">
         <button className="btn btn-primary">Apply filters</button>
-        <button className="btn btn-secondary" type="button" onClick={reset}>Reset filters</button>
+        <button className="btn btn-secondary" type="reset" onClick={reset}>Reset filters</button>
       </div>
     </form>
 
@@ -121,7 +131,7 @@ export default function Analytics() {
         <div className="panel-head"><h2 className="panel-title">Category changes</h2></div>
         {data.categories.length ? <RecordTable label="Category changes" rows={data.categories.filter((c) => c.amount !== '0.00' || c.previous !== '0.00')}
           columns={['Category', 'Spent', 'Share', 'Previous', 'Change']}
-          cells={(c) => [c.id ? <Link className="text-link" to={c.name ? `/expenses?currency=${data.window.currency}&category_id=${c.id}&date_from=${data.window.start}&date_to=${data.window.end}` : '/expenses'}>{c.name}</Link> : c.name,
+          cells={(c) => [c.id ? <Link className="text-link" to={expenseLink(data.window, c.id)}>{c.name}</Link> : c.name,
             formatMoney(c.amount, data.window.currency), `${c.share}%`, formatMoney(c.previous, data.window.currency),
             c.change.percent == null ? c.change.reason : `${c.change.percent.startsWith('-') ? '' : '+'}${c.change.percent}%`]} />
           : <p className="plot-empty">No category spending in this period.</p>}

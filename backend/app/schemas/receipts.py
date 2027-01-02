@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.finance import Description, Input, Money, PositiveMoney, RequestKey, Title
+
 
 class ReceiptLineItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -13,8 +15,7 @@ class ReceiptLineItem(BaseModel):
     amount: Decimal | None = Field(default=None, ge=0)
 
 
-class ReceiptExtraction(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ReceiptExtraction(Input):
     merchant_name: str | None = Field(default=None, max_length=200)
     receipt_number: str | None = Field(default=None, max_length=120)
     transaction_date: date | None = None
@@ -22,7 +23,7 @@ class ReceiptExtraction(BaseModel):
     subtotal: Decimal | None = Field(default=None, ge=0)
     tax: Decimal | None = Field(default=None, ge=0)
     discount: Decimal | None = Field(default=None, ge=0)
-    total_amount: Decimal | None = Field(default=None, ge=0)
+    total_amount: Money | None = Field(default=None, ge=0)
     line_items: list[ReceiptLineItem] = Field(default_factory=list)
     suggested_category_id: UUID | None = None
     suggested_category_name: str | None = None
@@ -36,16 +37,15 @@ class ReceiptReviewUpdate(BaseModel):
     extraction: ReceiptExtraction
 
 
-class ReceiptConfirmRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ReceiptConfirmRequest(Input):
     account_id: UUID
     category_id: UUID
-    title: str = Field(min_length=1, max_length=200)
-    amount: Decimal = Field(gt=0)
+    title: Title
+    amount: PositiveMoney
     transaction_date: date
     currency: str | None = Field(default=None, min_length=3, max_length=3)
-    description: str | None = Field(default=None, max_length=2000)
+    description: Description | None = None
     merchant_name: str | None = Field(default=None, max_length=200)
     reference_number: str | None = Field(default=None, max_length=120)
-    notes: str | None = Field(default=None, max_length=1000)
-    idempotency_key: str | None = Field(default=None, min_length=1, max_length=128)
+    notes: Description | None = None
+    idempotency_key: RequestKey | None = None

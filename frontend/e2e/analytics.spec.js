@@ -96,6 +96,43 @@ async function fits(page, width) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
 }
 
+test('analytics retains account, category, currency and period when drilling into an expense', async ({ page }) => {
+  const credentials = await registerVerified(page, 'Filter Reader')
+  const [dashboard] = await Promise.all([
+    page.waitForResponse(`${api}/analytics/dashboard`),
+    signIn(page, ...credentials),
+  ])
+  const { today } = reportDates(await dashboard.json())
+  await navigate(page, 'Accounts')
+  const bank = await account(page, 'Statement Bank', 'BANK', '1000')
+  await account(page, 'Other Wallet', 'WALLET', '1000')
+  await navigate(page, 'Expenses')
+  await addTransaction(page, 'EXPENSE', 'Bank fare', '45.25', 'Transportation', 'Statement Bank', today)
+  await addTransaction(page, 'EXPENSE', 'Cash fare', '85.70', 'Transportation', 'Other Wallet', today)
+  await navigate(page, 'Analytics')
+  await combo(page, 'Account').selectOption(bank)
+  await combo(page, 'Interval').selectOption('weekly')
+  await combo(page, 'Category').selectOption({ label: 'Transportation' })
+  await button(page, 'Apply filters').click()
+  await expect(stat(page, 'Expenses')).toContainText('₹45.25')
+  await page.reload()
+  await expect(stat(page, 'Expenses')).toContainText('₹45.25')
+  await expect(combo(page, 'Account')).toHaveValue(bank)
+  await expect(combo(page, 'Category').locator('option:checked')).toHaveText('Transportation')
+  await expect(combo(page, 'Interval')).toHaveValue('weekly')
+  await link(table(page, 'Category changes'), 'Transportation').click()
+  await expect(combo(page, 'Account filter')).toHaveValue(bank)
+  await expect(combo(page, 'Currency filter')).toHaveValue('INR')
+  await expect(combo(page, 'Category filter').locator('option:checked')).toHaveText('Transportation')
+  await expect(link(page, 'Bank fare')).toBeVisible()
+  await expect(link(page, 'Cash fare')).toHaveCount(0)
+  await page.goBack()
+  await page.getByRole('region', { name: 'Daily expense calendar' }).getByRole('link', { name: /45\.25/ }).click()
+  await expect(field(page, 'From date')).toHaveValue(today)
+  await expect(field(page, 'To date')).toHaveValue(today)
+  await expect(combo(page, 'Account filter')).toHaveValue(bank)
+})
+
 test('dashboard and analytics: real data, filters, drill-down, refresh, persistence, responsive and isolation', async ({ page, context }) => {
   test.setTimeout(180000)
   const network = monitor(page)

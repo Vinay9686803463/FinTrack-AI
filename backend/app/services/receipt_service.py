@@ -39,18 +39,8 @@ def _audit(session: Session, actor: User, action: str, entity_id: UUID) -> None:
 
 def payload(receipt: Receipt) -> dict:
     return {
-        "id": receipt.id,
-        "transaction_id": receipt.transaction_id,
-        "original_filename": receipt.original_filename,
-        "content_type": receipt.content_type,
-        "size_bytes": receipt.size_bytes,
+        **finance.receipt_payload(receipt),
         "file_hash": receipt.file_hash,
-        "merchant_name": receipt.merchant_name,
-        "extracted_amount": receipt.extracted_amount,
-        "extracted_date": receipt.extracted_date,
-        "extracted_data": receipt.extracted_data,
-        "processing_status": receipt.processing_status,
-        "created_at": receipt.created_at,
     }
 
 
@@ -161,9 +151,8 @@ def extract_receipt(
     ai: AIService | None = None,
 ) -> Receipt:
     receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
-    if receipt.transaction_id is not None:
-        # still allow extraction/review, but do not auto-create
-        pass
+    if receipt.processing_status == "PROCESSING":
+        raise repo.Conflict("This receipt is already being processed.")
     if provider.name != "mock":
         if ai is None:
             raise ReceiptExtractionUnavailable("AI receipt extraction is unavailable.")
@@ -190,24 +179,31 @@ def extract_receipt(
         raise ReceiptExtractionUnavailable(message) from None
     receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
     receipt.processing_status = "COMPLETED"
-    receipt.merchant_name = extracted.merchant_name
-    receipt.extracted_amount = extracted.total_amount
-    receipt.extracted_date = extracted.transaction_date
-    receipt.extracted_data = extracted.model_dump(mode="json")
+    _save_extraction(receipt, extracted)
     session.commit()
     session.refresh(receipt)
     return receipt
+
+
+def _save_extraction(receipt, extracted):
+    receipt.merchant_name = extracted.merchant_name
+    receipt.extracted_amount = extracted.total_amount
+    receipt.extracted_date = extracted.transaction_date
+    metadata = {
+        key: value
+        for key, value in (receipt.extracted_data or {}).items()
+        if key in {"duplicate_of", "confirmed_transaction_id"}
+    }
+    receipt.extracted_data = {**extracted.model_dump(mode="json"), **metadata}
 
 
 def update_review(
     session: Session, actor: User, receipt_id: UUID, data: ReceiptReviewUpdate
 ) -> Receipt:
     receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
-    extracted = data.extraction
-    receipt.merchant_name = extracted.merchant_name
-    receipt.extracted_amount = extracted.total_amount
-    receipt.extracted_date = extracted.transaction_date
-    receipt.extracted_data = extracted.model_dump(mode="json")
+    if receipt.processing_status == "PROCESSING":
+        raise repo.Conflict("Wait for extraction to finish before saving a review.")
+    _save_extraction(receipt, data.extraction)
     session.commit()
     session.refresh(receipt)
     return receipt
@@ -250,9 +246,10 @@ def confirm_receipt_transaction(
             raise repo.Conflict("Receipt is already linked to a different transaction.")
         receipt.transaction_id = tx.id
         # also persist confirmed extraction summary
-        extracted = receipt.extracted_data or {}
-        extracted["confirmed_transaction_id"] = str(tx.id)
-        receipt.extracted_data = extracted
+        receipt.extracted_data = {
+            **(receipt.extracted_data or {}),
+            "confirmed_transaction_id": str(tx.id),
+        }
         session.commit()
     except IntegrityError:
         session.rollback()

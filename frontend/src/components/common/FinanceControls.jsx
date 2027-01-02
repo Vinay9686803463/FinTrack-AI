@@ -68,7 +68,7 @@ export function RecordRow({ columns, cells }) {
 
 export function RecordTable({ label, columns, rows, cells, children }) {
   return <div className="table-wrap">
-    <table className="data-table" aria-label={label}>
+    <table className="data-table record-table" aria-label={label}>
       <thead><tr>{columns.map((column) => <th scope="col" key={column}>{column}</th>)}</tr></thead>
       <tbody>{children ?? rows.map((item) => (
         <RecordRow key={item.id ?? item.month} columns={columns} cells={cells(item)} />

@@ -53,6 +53,7 @@ for (const [group, routes] of Object.entries(groups)) {
     const main = page.getByRole('main')
     const nav = page.getByRole('navigation', { name: 'Workspace' })
     await expect(nav.getByRole('link')).toHaveCount(Object.values(groups).flat().length)
+    await expect(nav.locator('.nav-section')).toHaveText(['Money', 'Planning', 'Insights', 'Data & reports'])
     await button(page, 'Collapse sidebar').click()
     await expect(button(page, 'Expand sidebar')).toHaveAttribute('aria-pressed', 'true')
     await expect(nav.locator('a span').first()).toBeHidden()
@@ -85,9 +86,10 @@ for (const [group, routes] of Object.entries(groups)) {
         const alert = main.getByRole('alert')
         await expect(alert).toBeVisible()
         await page.unroute(matches)
-        const success = page.waitForResponse(r => matches(new URL(r.url())) && r.ok())
-        await alert.getByRole('button', { name: /^Retry/ }).click()
-        await success
+        await Promise.all([
+          page.waitForResponse(r => matches(new URL(r.url())) && r.ok()),
+          main.getByRole('button', { name: /^Retry/ }).click(),
+        ])
         await expect(alert).toHaveCount(0)
         await expect(main.locator('h1')).toHaveText(heading)
         await page.setViewportSize({ width: 360, height: 800 })

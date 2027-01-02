@@ -212,7 +212,12 @@ def assets_and_liabilities(
 
 
 def saved_amount(
-    session: Session, user_id: UUID, goal_id: UUID, *, account_id: UUID | None = None
+    session: Session,
+    user_id: UUID,
+    goal_id: UUID,
+    *,
+    account_id: UUID | None = None,
+    since: date | None = None,
 ) -> Decimal:
     signed = case(
         (GoalContribution.contribution_type == "DEPOSIT", GoalContribution.amount),
@@ -223,6 +228,8 @@ def saved_amount(
     )
     if account_id is not None:
         query = query.where(GoalContribution.account_id == account_id)
+    if since is not None:
+        query = query.where(GoalContribution.contribution_date >= since)
     return session.scalar(query)
 
 

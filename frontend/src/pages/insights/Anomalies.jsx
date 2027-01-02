@@ -31,18 +31,20 @@ export default function Anomalies() {
   const [currency, setCurrency] = useState('INR')
   const [severity, setSeverity] = useState('')
   const [status, setStatus] = useState('')
-  const anomalies = useFinanceQuery(['anomalies', currency], ({ signal }) => finance.anomalies(currency, signal))
+  const validCurrency = /^[A-Z]{3}$/.test(currency)
+  const anomalies = useFinanceQuery(['anomalies', currency], ({ signal }) => finance.anomalies(currency, signal), { enabled: validCurrency })
   const history = useFinanceQuery(['anomalies', 'history'], ({ signal }) => finance.anomalyHistory(signal))
-  const generate = useScopedFinanceMutation(['anomalies'], () => finance.generateAnomalies(currency), 'Signals refreshed.')
-  const ack = useScopedFinanceMutation(['anomalies'], (id) => finance.acknowledgeAnomaly(id), 'Anomaly acknowledged.')
-  const dismiss = useScopedFinanceMutation(['anomalies'], (id) => finance.dismissAnomaly(id), 'Anomaly dismissed.')
+  // Generating findings can also deliver unread notifications.
+  const generate = useScopedFinanceMutation([], () => finance.generateAnomalies(currency), 'Signals refreshed.')
+  const ack = useScopedFinanceMutation(['anomalies'], (id) => finance.acknowledgeAnomaly(id, currency), 'Anomaly acknowledged.')
+  const dismiss = useScopedFinanceMutation(['anomalies'], (id) => finance.dismissAnomaly(id, currency), 'Anomaly dismissed.')
   const busy = generate.busy || ack.busy || dismiss.busy
 
   const groups = anomalies.data?.anomalies || {}
   const all = Object.values(groups).flat().filter((item) => {
     if (severity && item.severity !== severity) return false
     if (status === 'new' && (item.acknowledged || item.dismissed)) return false
-    if (status === 'acknowledged' && !item.acknowledged) return false
+    if (status === 'acknowledged' && (!item.acknowledged || item.dismissed)) return false
     if (status === 'dismissed' && !item.dismissed) return false
     return true
   })
@@ -54,7 +56,7 @@ export default function Anomalies() {
 
   return <div className="stack">
     <PageHead title="Unusual spending" description="Deterministic signals from your own spending history. Signals are not confirmed fraud.">
-      <button className="btn btn-primary" type="button" disabled={busy} onClick={() => generate.submit()}>Refresh signals</button>
+      <button className="btn btn-primary" type="button" disabled={busy || !validCurrency} onClick={() => generate.submit()}>Refresh signals</button>
     </PageHead>
 
     <section className="panel stack">
@@ -69,15 +71,16 @@ export default function Anomalies() {
         <article className="summary-card"><p className="eyebrow">New</p><p className="summary-value">{counts.new}</p></article>
       </div>
       {anomalies.isLoading && <p role="status">Loading unusual spending signals…</p>}
-      {anomalies.error && <p role="alert">Could not load unusual spending signals.</p>}
-      {!anomalies.isLoading && !anomalies.error && <FlatList items={all} onAck={(id) => ack.submit(id)} onDismiss={(id) => dismiss.submit(id)} busy={busy} />}
+      {!validCurrency && <p role="alert">Enter a three-letter currency code.</p>}
+      {anomalies.error && <p role="alert">Could not load unusual spending signals. <button className="text-link" onClick={() => anomalies.refetch()}>Retry</button></p>}
+      {validCurrency && !anomalies.isLoading && !anomalies.error && <FlatList items={all} onAck={(id) => ack.submit(id)} onDismiss={(id) => dismiss.submit(id)} busy={busy} />}
     </section>
 
     <section className="panel stack">
       <h2 className="panel-title">Review history</h2>
       {history.isLoading && <p role="status">Loading review history…</p>}
-      {history.error && <p role="alert">Could not load review history.</p>}
-      {!history.isLoading && !history.data?.items?.length && <p className="empty">No review history yet.</p>}
+      {history.error && <p role="alert">Could not load review history. <button className="text-link" onClick={() => history.refetch()}>Retry history</button></p>}
+      {!history.error && !history.isLoading && !history.data?.items?.length && <p className="empty">No review history yet.</p>}
       {!!history.data?.items?.length && <div className="table-wrap"><table className="data-table">
         <thead><tr><th>Signal</th><th>Message</th><th>Status</th><th>Reviewed</th></tr></thead>
         <tbody>{history.data.items.map((item) => (

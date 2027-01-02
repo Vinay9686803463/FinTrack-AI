@@ -89,12 +89,29 @@ async def test_receipt_upload_extract_review_confirm_flow(app, engine):
             "notes": "ok",
             "idempotency_key": "r1",
         }
+        for invalid in [{"amount": "10.001"}, {"amount": 10.25}, {"title": "   "}, {"notes": "a" * 501}]:
+            rejected = await c.post(f"receipts/{rid}/confirm", json={**payload, **invalid})
+            assert rejected.status_code == 422
+        assert (await c.get(f"receipts/{rid}")).json()["transaction_id"] is None
         conf = await c.post(f"receipts/{rid}/confirm", json=payload)
         assert conf.status_code == 200, conf.text
         tx_id = conf.json()["transaction_id"]
         conf2 = await c.post(f"receipts/{rid}/confirm", json=payload)
         assert conf2.status_code == 200
         assert conf2.json()["transaction_id"] == tx_id
+        saved = (await c.get(f"receipts/{rid}")).json()
+        assert saved["extracted_data"]["confirmed_transaction_id"] == tx_id
+        assert saved["extracted_data"]["merchant_name"] == "Shop"
+        linked = (await c.get(f"transactions/{tx_id}/receipts")).json()[0]
+        assert linked["merchant_name"] == "Shop"
+        assert linked["extracted_amount"] == "10.00"
+        assert linked["extracted_date"] == "2026-01-02"
+        assert linked["extracted_data"]["receipt_number"] == "R1"
+        assert "storage_key" not in linked
+        invalid_review = await c.patch(
+            f"receipts/{rid}/review", json={"extraction": {"total_amount": "9.991"}}
+        )
+        assert invalid_review.status_code == 422
 
 
 async def test_receipt_extract_requires_consent_for_ai_provider(app, engine):

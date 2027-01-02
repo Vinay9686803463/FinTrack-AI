@@ -21,10 +21,12 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, GoalContribution, SavingsGoal, Transaction
+from app.models import Account, Category, SavingsGoal, Transaction
+from app.services import schedules
 from app.services.financial_calculations import (
     ZERO,
-    current_account_balance,
+    accounts_with_balances,
+    saved_amount,
 )
 
 # ---------------------------------------------------------------------------
@@ -72,9 +74,9 @@ def _add_months(d: date, n: int) -> date:
 # ---------------------------------------------------------------------------
 
 
-def _history_window(months: int) -> tuple[date, date]:
+def _history_window(months: int, today: date) -> tuple[date, date]:
     """Return inclusive first/last day of the last `months` complete calendar months."""
-    current_month = _month_start(date.today())
+    current_month = _month_start(today)
     first = _add_months(current_month, -max(months, 1))
     last = current_month - timedelta(days=1)
     return first, last
@@ -94,7 +96,7 @@ def _monthly_spending_history(
     category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Return a dict of {date (month start): expense_total} for the last N complete months."""
-    first, last = _history_window(months)
+    first, last = _history_window(months, schedules.today(db, user_id))
     month = func.date_trunc("month", Transaction.transaction_date)
     rows = db.execute(
         select(
@@ -130,7 +132,7 @@ def _monthly_income_history(
     category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Return a dict of {date (month start): income_total} for the last N complete months."""
-    first, last = _history_window(months)
+    first, last = _history_window(months, schedules.today(db, user_id))
     month = func.date_trunc("month", Transaction.transaction_date)
     rows = db.execute(
         select(
@@ -165,7 +167,7 @@ def _moving_average(values: list[Decimal], window: int) -> Decimal:
     return sum(slice_vals) / window
 
 
-def _weighted_moving_average(values: list[Decimal], weights: list[float]) -> Decimal:
+def _weighted_moving_average(values: list[Decimal], weights: list[int]) -> Decimal:
     """Weighted moving average in chronological order; later weights should be larger."""
     if not values:
         return ZERO
@@ -174,7 +176,7 @@ def _weighted_moving_average(values: list[Decimal], weights: list[float]) -> Dec
     weighted_sum = Decimal("0")
     weight_total = Decimal("0")
     for value, weight in zip(window, weights[-n:], strict=True):
-        w = Decimal(str(weight))
+        w = Decimal(weight)
         weighted_sum += value * w
         weight_total += w
     if weight_total == 0:
@@ -231,43 +233,7 @@ def forecast_monthly_expenses(
         account_id=account_id,
         category_id=category_id,
     )
-    if not history:
-        return {}
-
-    # Sort chronologically
-    sorted_dates = sorted(history.keys())
-    values = [history[d] for d in sorted_dates]
-
-    result: dict[date, Decimal] = {}
-    last_date = sorted_dates[-1]
-
-    if method == "moving_average":
-        ma = _moving_average(values, window=min(6, len(values)))
-        for i in range(1, months + 1):
-            m = _add_months(last_date, i)
-            result[m] = ma.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    elif method == "weighted_ma":
-        # Weights: linear recency (1, 2, 3, ...)
-        n = min(len(values), 6)
-        weights = [float(i + 1) for i in range(n)]
-        weight_total = sum(weights)
-        weights = [w / weight_total for w in weights]
-        wa = _weighted_moving_average(values[-n:], weights) if values else ZERO
-        for i in range(1, months + 1):
-            m = _add_months(last_date, i)
-            result[m] = wa.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    elif method == "trend":
-        trend = _linear_trend(values)
-        for i in range(1, months + 1):
-            m = _add_months(last_date, i)
-            last_val = values[-1]
-            predicted = last_val + trend * Decimal(str(i))
-            predicted = max(predicted, ZERO)
-            result[m] = predicted.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-    return result
+    return _project(history, months, method)
 
 
 def forecast_monthly_income(
@@ -289,40 +255,55 @@ def forecast_monthly_income(
         account_id=account_id,
         category_id=category_id,
     )
+    return _project(history, months, method)
+
+
+def _project(history, months, method, *, anchor=None):
     if not history:
         return {}
-
-    sorted_dates = sorted(history.keys())
-    values = [history[d] for d in sorted_dates]
-    result: dict[date, Decimal] = {}
-    last_date = sorted_dates[-1]
-
+    values = [history[d] for d in sorted(history)]
+    anchor = anchor or max(history)
+    trend = ZERO
     if method == "moving_average":
-        ma = _moving_average(values, window=min(6, len(values)))
-        for i in range(1, months + 1):
-            m = _add_months(last_date, i)
-            result[m] = ma.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
+        base = _moving_average(values, window=6)
     elif method == "weighted_ma":
         n = min(len(values), 6)
-        weights = [float(i + 1) for i in range(n)]
-        weight_total = sum(weights)
-        weights = [w / weight_total for w in weights]
-        wa = _weighted_moving_average(values[-n:], weights) if values else ZERO
-        for i in range(1, months + 1):
-            m = _add_months(last_date, i)
-            result[m] = wa.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
+        base = _weighted_moving_average(values[-n:], list(range(1, n + 1)))
     elif method == "trend":
+        base = values[-1]
         trend = _linear_trend(values)
-        for i in range(1, months + 1):
-            m = _add_months(last_date, i)
-            last_val = values[-1]
-            predicted = last_val + trend * Decimal(str(i))
-            predicted = max(predicted, ZERO)
-            result[m] = predicted.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    else:
+        return {}
+    return {
+        _add_months(anchor, i): max(base + trend * i, ZERO).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        for i in range(1, months + 1)
+    }
 
-    return result
+
+def _flow_projections(db, user_id, months, currency, method, account_id, category_id):
+    # Both sides must describe the same future months, even with gaps in the ledger.
+    today = schedules.today(db, user_id)
+    scope = dict(currency=currency, account_id=account_id, category_id=category_id)
+    income_hist = _monthly_income_history(db, user_id, **scope)
+    expense_hist = _monthly_spending_history(db, user_id, **scope)
+
+    def project(history):
+        return _project(history, months, method, anchor=today) if len(history) >= 2 else {}
+
+    income = project(income_hist)
+    expenses = project(expense_hist)
+    cashflow = {
+        m: {
+            "income": income.get(m, ZERO),
+            "expenses": expenses.get(m, ZERO),
+            "net": income.get(m, ZERO) - expenses.get(m, ZERO),
+        }
+        for m in sorted(income.keys() | expenses.keys())
+    }
+    history_months = {"expenses": len(expense_hist), "income": len(income_hist)}
+    return income, expenses, cashflow, history_months
 
 
 def forecast_account_balance(
@@ -331,43 +312,30 @@ def forecast_account_balance(
     *,
     months: int = 6,
     currency: str = "INR",
+    method: str = "weighted_ma",
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ) -> dict[date, Decimal]:
     """Forecast total account balance for the next N months (currency-scoped)."""
-    income_forecast = forecast_monthly_income(
-        db,
-        user_id,
-        months=months,
-        currency=currency,
-        account_id=account_id,
-        category_id=category_id,
+    cashflow = forecast_cashflow(
+        db, user_id, months=months, currency=currency, method=method,
+        account_id=account_id, category_id=category_id,
     )
-    expense_forecast = forecast_monthly_expenses(
-        db,
-        user_id,
-        months=months,
-        currency=currency,
-        account_id=account_id,
-        category_id=category_id,
+    return _balances(db, user_id, currency, account_id, cashflow)
+
+
+def _balances(db, user_id, currency, account_id, cashflow):
+    if not cashflow:
+        return {}
+    running = sum(
+        (balance for balance, account in accounts_with_balances(db, user_id)
+         if account.is_active and account.currency == currency
+         and (not account_id or account.id == account_id)),
+        ZERO,
     )
-    accounts = db.scalars(
-        select(Account).where(
-            Account.user_id == user_id,
-            Account.currency == currency,
-            Account.is_active.is_(True),
-            *([Account.id == account_id] if account_id else []),
-        )
-    ).all()
-    opening = sum((current_account_balance(db, user_id, a.id) for a in accounts), ZERO)
     result: dict[date, Decimal] = {}
-    months_keys = sorted(set(income_forecast.keys()) | set(expense_forecast.keys()))
-    if not months_keys:
-        start_month = _month_start(date.today())
-        months_keys = [_add_months(start_month, i) for i in range(1, months + 1)]
-    running = opening
-    for m in months_keys[:months]:
-        running = running + income_forecast.get(m, ZERO) - expense_forecast.get(m, ZERO)
+    for m, row in cashflow.items():
+        running += row["net"]
         result[m] = running.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return result
 
@@ -388,39 +356,22 @@ def forecast_savings_goal_progress(
     if goal is None or goal.user_id != user_id:
         return {}
 
-    five_ago = date.today() - timedelta(days=180)
-    contributions = (
-        db.execute(
-            select(func.coalesce(func.sum(GoalContribution.amount), ZERO)).where(
-                GoalContribution.user_id == user_id,
-                GoalContribution.goal_id == goal_id,
-                GoalContribution.contribution_date >= five_ago,
-            )
-        ).scalar()
-        or ZERO
-    )
-
-    current = (
-        db.execute(
-            select(func.coalesce(func.sum(GoalContribution.amount), ZERO)).where(
-                GoalContribution.user_id == user_id, GoalContribution.goal_id == goal_id
-            )
-        ).scalar()
-        or ZERO
-    )
+    today = schedules.today(db, user_id)
+    contributions = saved_amount(db, user_id, goal_id, since=today - timedelta(days=180))
+    current = saved_amount(db, user_id, goal_id)
 
     avg_monthly = (contributions / Decimal("6")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     target = goal.target_amount
-    start = _month_start(date.today())
+    start = _month_start(today)
     result: dict[date, Decimal] = {}
 
     if avg_monthly <= ZERO:
-        if goal.target_date:
+        if goal.target_date and goal.status == "ACTIVE":
             months_remaining = max(
                 (goal.target_date.year - start.year) * 12 + goal.target_date.month - start.month, 1
             )
             monthly_needed = (
-                (target / Decimal(months_remaining)).quantize(
+                (max(target - current, ZERO) / Decimal(months_remaining)).quantize(
                     Decimal("0.01"), rounding=ROUND_HALF_UP
                 )
                 if target > ZERO
@@ -430,7 +381,7 @@ def forecast_savings_goal_progress(
             monthly_needed = ZERO
         for i in range(1, months + 1):
             m = _add_months(start, i)
-            projected = (monthly_needed * i) if monthly_needed > ZERO else current
+            projected = current + monthly_needed * i
             result[m] = (
                 min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
                 if target > ZERO
@@ -470,35 +421,10 @@ def forecast_cashflow(
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ) -> dict[date, dict[str, Decimal]]:
-    income = forecast_monthly_income(
-        db,
-        user_id,
-        months=months,
-        currency=currency,
-        method=method,
-        account_id=account_id,
-        category_id=category_id,
+    _, _, cashflow, _ = _flow_projections(
+        db, user_id, months, currency, method, account_id, category_id
     )
-    expenses = forecast_monthly_expenses(
-        db,
-        user_id,
-        months=months,
-        currency=currency,
-        method=method,
-        account_id=account_id,
-        category_id=category_id,
-    )
-    keys = sorted(set(income.keys()) | set(expenses.keys()))
-    return {
-        m: {
-            "income": income.get(m, ZERO),
-            "expenses": expenses.get(m, ZERO),
-            "net": (income.get(m, ZERO) - expenses.get(m, ZERO)).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            ),
-        }
-        for m in keys[:months]
-    }
+    return cashflow
 
 
 def backtest_expenses(
@@ -532,10 +458,7 @@ def backtest_expenses(
             pred = max(values[-1] + trend, ZERO)
         else:
             n = min(len(values), 6)
-            weights = [float(j + 1) for j in range(n)]
-            total_w = sum(weights)
-            weights = [w / total_w for w in weights]
-            pred = _weighted_moving_average(values[-n:], weights)
+            pred = _weighted_moving_average(values[-n:], list(range(1, n + 1)))
         preds.append(pred.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         actuals.append(history[dates[i]])
     if not actuals:
@@ -583,7 +506,7 @@ def forecast_budget_utilization(
 ) -> list[dict[str, object]]:
     from app.models import Budget
 
-    today = date.today()
+    today = schedules.today(db, user_id)
     start = _month_start(today)
     end = _month_end(today)
     budgets = db.scalars(
@@ -654,15 +577,19 @@ def forecast_recurring_impact(
     *,
     currency: str = "INR",
     account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> dict[str, object]:
     from app.models import RecurringTransaction
 
     rows = db.scalars(
-        select(RecurringTransaction).where(
+        select(RecurringTransaction).join(Account, RecurringTransaction.account_id == Account.id).where(
+            Account.user_id == user_id,
+            Account.is_active.is_(True),
             RecurringTransaction.user_id == user_id,
             RecurringTransaction.is_active.is_(True),
             RecurringTransaction.currency == currency,
             *([RecurringTransaction.account_id == account_id] if account_id else []),
+            *([RecurringTransaction.category_id == category_id] if category_id else []),
         )
     ).all()
     income = ZERO
@@ -697,11 +624,14 @@ def forecast_recurring_impact(
 
 
 def forecast_savings_goals(
-    db: Session, user_id: UUID, *, months: int = 6
+    db: Session, user_id: UUID, *, months: int = 6, currency: str | None = None,
+    account_id: UUID | None = None,
 ) -> list[dict[str, object]]:
     goals = db.scalars(
         select(SavingsGoal).where(
-            SavingsGoal.user_id == user_id, SavingsGoal.is_archived.is_(False)
+            SavingsGoal.user_id == user_id, SavingsGoal.is_archived.is_(False),
+            *([SavingsGoal.currency == currency] if currency else []),
+            *([SavingsGoal.linked_account_id == account_id] if account_id else []),
         )
     ).all()
     out = []
@@ -730,9 +660,7 @@ def forecast_category_spending(
     category_id: UUID | None = None,
 ) -> list[dict[str, object]]:
     # average recent monthly spend per category (last 3 complete months)
-    from datetime import date as _date
-
-    end = _month_start(_date.today()) - timedelta(days=1)
+    end = _month_start(schedules.today(db, user_id)) - timedelta(days=1)
     start = _add_months(_month_start(end), -2)
     rows = db.execute(
         select(
@@ -783,61 +711,11 @@ def forecast_summary(
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ) -> dict[str, object]:
-    expense_hist = _monthly_spending_history(
-        db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id
+    income, expenses, cashflow, history_months = _flow_projections(
+        db, user_id, months, currency, method, account_id, category_id
     )
-    income_hist = _monthly_income_history(
-        db, user_id, currency=currency, months=24, account_id=account_id, category_id=category_id
-    )
-    min_months = 2
-    insufficient = len(expense_hist) < min_months and len(income_hist) < min_months
-    expenses = (
-        forecast_monthly_expenses(
-            db,
-            user_id,
-            months=months,
-            currency=currency,
-            method=method,
-            account_id=account_id,
-            category_id=category_id,
-        )
-        if len(expense_hist) >= min_months
-        else {}
-    )
-    income = (
-        forecast_monthly_income(
-            db,
-            user_id,
-            months=months,
-            currency=currency,
-            method=method,
-            account_id=account_id,
-            category_id=category_id,
-        )
-        if len(income_hist) >= min_months
-        else {}
-    )
-    cashflow = (
-        forecast_cashflow(
-            db,
-            user_id,
-            months=months,
-            currency=currency,
-            method=method,
-            account_id=account_id,
-            category_id=category_id,
-        )
-        if not insufficient
-        else {}
-    )
-    balances = forecast_account_balance(
-        db,
-        user_id,
-        months=months,
-        currency=currency,
-        account_id=account_id,
-        category_id=category_id,
-    )
+    insufficient = not cashflow
+    balances = _balances(db, user_id, currency, account_id, cashflow)
     backtest = backtest_expenses(
         db,
         user_id,
@@ -852,7 +730,7 @@ def forecast_summary(
         "expense": {k: str(v) for k, v in _series_stats(exp_vals).items()},
         "income": {k: str(v) for k, v in _series_stats(inc_vals).items()},
         "method": method,
-        "history_months": {"expenses": len(expense_hist), "income": len(income_hist)},
+        "history_months": history_months,
     }
     explanation = []
     if insufficient:
@@ -863,6 +741,11 @@ def forecast_summary(
         explanation.append(
             f"Forecast uses {method.replace('_', ' ')} over available owner-scoped history."
         )
+        if not income or not expenses:
+            missing = "income" if not income else "expenses"
+            explanation.append(
+                f"Fewer than two months of {missing}. Cash flow and balance exclude {missing}."
+            )
         explanation.append(
             "Voided transactions and archived accounts are excluded; "
             "transfers are not counted as income/expense."
@@ -885,8 +768,12 @@ def forecast_summary(
     budgets = forecast_budget_utilization(db, user_id, currency=currency, account_id=account_id)
     if category_id:
         budgets = [b for b in budgets if b.get("category_id") in (None, str(category_id))]
-    recurring = forecast_recurring_impact(db, user_id, currency=currency, account_id=account_id)
-    goals = forecast_savings_goals(db, user_id, months=months)
+    recurring = forecast_recurring_impact(
+        db, user_id, currency=currency, account_id=account_id, category_id=category_id
+    )
+    goals = forecast_savings_goals(
+        db, user_id, months=months, currency=currency, account_id=account_id
+    )
     return {
         "currency": currency,
         "months": months,

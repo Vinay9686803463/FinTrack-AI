@@ -28,6 +28,7 @@ from app.models import (
 from app.services import forecasting_service as forecast
 from app.services import insight_reviews as reviews
 from app.services import schedules
+from app.services.financial_calculations import saved_amount
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -273,17 +274,18 @@ def recommend_savings_goal_related(
     ).all()
     out: list[Recommendation] = []
     for goal in goals:
-        deposits = db.scalars(
-            select(GoalContribution).where(
+        recent = db.scalar(
+            select(GoalContribution.id).where(
                 GoalContribution.user_id == user_id,
                 GoalContribution.goal_id == goal.id,
                 GoalContribution.contribution_type == "DEPOSIT",
                 GoalContribution.contribution_date >= day - timedelta(days=90),
-            )
-        ).all()
-        saved = sum((c.amount for c in deposits), ZERO)
-        remaining = max(goal.target_amount - saved, ZERO)
-        if remaining <= ZERO or deposits:
+            ).limit(1)
+        )
+        if recent:
+            continue
+        remaining = goal.target_amount - saved_amount(db, user_id, goal.id)
+        if remaining <= ZERO:
             continue
         months = 6
         pace = _money(remaining / Decimal(months))
@@ -299,9 +301,9 @@ def recommend_savings_goal_related(
                     f"cover the remaining {_money(remaining)}."
                 ),
                 savings=None,
-                methodology="remaining target ÷ 6 months (no contribution history)",
+                methodology="remaining target ÷ 6 months (no recent deposits)",
                 assumptions=(
-                    "Only deposits in the last 90 days count toward this goal.",
+                    "The remaining target accounts for all deposits and withdrawals.",
                     "This is a pacing suggestion, not an automatic transfer.",
                 ),
                 category=None,

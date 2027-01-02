@@ -124,6 +124,7 @@ def account_balances(
     user: Verified,
     months: Months = 6,
     currency: Currency = "INR",
+    method: Method = "weighted_ma",
     account_id: UUID | None = None,
     category_id: UUID | None = None,
 ):
@@ -132,6 +133,7 @@ def account_balances(
         user.id,
         months=months,
         currency=currency.upper(),
+        method=method,
         account_id=account_id,
         category_id=category_id,
     )

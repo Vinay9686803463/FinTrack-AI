@@ -20,21 +20,28 @@ test('import review shows categorization suggestions and applies explicit overri
 
   const csv = [
     'date,type,amount,currency,description,account,category,reference,tags',
-    '2026-01-02,EXPENSE,120.00,INR,Uber ride,Wallet,Transportation,REF1,',
+    '2026-01-02,EXPENSE,120.00,INR,Uber ride,Wallet,Other Expenses,REF1,',
   ].join('\n')
   await page.getByLabel('CSV file').setInputFiles({ name: 'tx.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
   await page.getByRole('button', { name: 'Preview CSV' }).click()
   await expect(page.getByRole('heading', { name: /Review .* rows/i })).toBeVisible()
 
-  // suggestion may appear for Uber; if present, use explicit override checkbox
+  // Confirm a suggestion for an existing default category.
   const useSuggestion = page.getByLabel('Use suggestion').first()
-  if (await useSuggestion.isVisible().catch(() => false)) {
-    await useSuggestion.check()
-    await expect(useSuggestion).toBeChecked()
-  }
+  await expect(useSuggestion).not.toBeChecked()
+  await useSuggestion.check()
+  await expect(useSuggestion).toBeChecked()
+  await useSuggestion.uncheck()
+  page.once('dialog', d => d.accept())
+  await page.getByRole('button', { name: 'Apply 1 suggestion(s)' }).click()
+  await expect(useSuggestion).toBeChecked()
 
   await page.getByLabel('Decision for row 2').selectOption('import')
   page.once('dialog', d => d.accept())
   await page.getByRole('button', { name: /Confirm import/ }).click()
   await expect(page.getByText(/tx.csv:/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('table', { name: 'Import history' })).toContainText('1 imported')
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Expenses' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'Uber ride' })).toContainText('Transportation')
 })
