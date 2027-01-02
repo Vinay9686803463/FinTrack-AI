@@ -89,7 +89,12 @@ async def test_receipt_upload_extract_review_confirm_flow(app, engine):
             "notes": "ok",
             "idempotency_key": "r1",
         }
-        for invalid in [{"amount": "10.001"}, {"amount": 10.25}, {"title": "   "}, {"notes": "a" * 501}]:
+        for invalid in [
+            {"amount": "10.001"},
+            {"amount": 10.25},
+            {"title": "   "},
+            {"notes": "a" * 501},
+        ]:
             rejected = await c.post(f"receipts/{rid}/confirm", json={**payload, **invalid})
             assert rejected.status_code == 422
         assert (await c.get(f"receipts/{rid}")).json()["transaction_id"] is None

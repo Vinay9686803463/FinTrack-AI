@@ -7,7 +7,6 @@ and dedupe keys are stable so review decisions persist across reads.
 
 from __future__ import annotations
 
-from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -357,7 +356,7 @@ def detect_unusual_frequency(
     total = sum((r["amount"] for r in current), ZERO)
     return [
         _finding(
-            ident=f"frequency:{week_start.isoformat()}",
+            ident=reviews.aggregate_id(f"frequency:{week_start.isoformat()}", currency),
             kind=ANOMALY_UNUSUAL_FREQUENCY,
             severity="medium",
             title="Higher transaction frequency this week",
@@ -406,7 +405,7 @@ def detect_spending_increase(
         return []
     return [
         _finding(
-            ident=f"spending-increase:{latest.isoformat()}",
+            ident=reviews.aggregate_id(f"spending-increase:{latest.isoformat()}", currency),
             kind=ANOMALY_SPENDING_INCREASE,
             severity="medium",
             title=f"Spending increased in {latest.strftime('%B %Y')}",
@@ -469,7 +468,9 @@ def detect_category_spending_spike(
         name = next(r["category_name"] for r in rows if r["category_id"] == cat_id)
         findings.append(
             _finding(
-                ident=f"category-spike:{latest.isoformat()}:{cat_id}",
+                ident=reviews.aggregate_id(
+                    f"category-spike:{latest.isoformat()}:{cat_id}", currency
+                ),
                 kind=ANOMALY_CATEGORY_SPENDING_SPIKE,
                 severity="medium",
                 title=f"{name} spending spike in {latest.strftime('%B %Y')}",
@@ -498,10 +499,8 @@ def detect_budget_deviation(
     *,
     today: date | None = None,
 ) -> list[Anomaly]:
-    """Flag active budgets whose month-to-date spending crossed the alert threshold."""
+    """Flag active budgets whose period spending crossed the effective limit threshold."""
     day = today or schedules.today(db, user_id)
-    month_start = _month_start(day)
-    month_end = month_start.replace(day=monthrange(day.year, day.month)[1])
     budgets = db.scalars(
         select(Budget).where(
             Budget.user_id == user_id,
@@ -518,27 +517,28 @@ def detect_budget_deviation(
             (
                 r["amount"]
                 for r in rows
-                if month_start <= r["date"] <= day
+                if budget.start_date <= r["date"] <= day
                 and (budget.category_id is None or r["category_id"] == budget.category_id)
             ),
             ZERO,
         )
         threshold = Decimal(max(budget.alert_threshold or 80, 1)) / Decimal(100)
-        if spent <= budget.amount * threshold:
+        limit = budget.amount + (budget.rollover_amount or ZERO)
+        if spent <= limit * threshold:
             continue
         findings.append(
             _finding(
-                ident=f"budget:{budget.id}:{month_start.isoformat()}",
+                ident=f"budget:{budget.id}:{budget.start_date.isoformat()}",
                 kind=ANOMALY_BUDGET_DEVIATION,
-                severity="high" if spent > budget.amount else "medium",
+                severity="high" if spent > limit else "medium",
                 title=f"Budget threshold reached: {budget.name}",
                 explanation=(
-                    f"Month-to-date spending for {budget.name} passed its "
+                    f"Spending for {budget.name} passed its "
                     f"{budget.alert_threshold or 80}% alert threshold."
                 ),
                 comparison=(
-                    f"{_money(spent)} spent of {_money(budget.amount)} budget "
-                    f"through {day.isoformat()} (period ends {month_end.isoformat()})."
+                    f"{_money(spent)} spent of {_money(limit)} budget "
+                    f"through {day.isoformat()} (period ends {budget.end_date.isoformat()})."
                 ),
                 action="Review remaining planned spending or adjust the budget deliberately.",
                 day=day,

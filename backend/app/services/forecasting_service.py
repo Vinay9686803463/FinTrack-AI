@@ -318,8 +318,13 @@ def forecast_account_balance(
 ) -> dict[date, Decimal]:
     """Forecast total account balance for the next N months (currency-scoped)."""
     cashflow = forecast_cashflow(
-        db, user_id, months=months, currency=currency, method=method,
-        account_id=account_id, category_id=category_id,
+        db,
+        user_id,
+        months=months,
+        currency=currency,
+        method=method,
+        account_id=account_id,
+        category_id=category_id,
     )
     return _balances(db, user_id, currency, account_id, cashflow)
 
@@ -328,9 +333,13 @@ def _balances(db, user_id, currency, account_id, cashflow):
     if not cashflow:
         return {}
     running = sum(
-        (balance for balance, account in accounts_with_balances(db, user_id)
-         if account.is_active and account.currency == currency
-         and (not account_id or account.id == account_id)),
+        (
+            balance
+            for balance, account in accounts_with_balances(db, user_id)
+            if account.is_active
+            and account.currency == currency
+            and (not account_id or account.id == account_id)
+        ),
         ZERO,
     )
     result: dict[date, Decimal] = {}
@@ -360,44 +369,24 @@ def forecast_savings_goal_progress(
     contributions = saved_amount(db, user_id, goal_id, since=today - timedelta(days=180))
     current = saved_amount(db, user_id, goal_id)
 
-    avg_monthly = (contributions / Decimal("6")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     target = goal.target_amount
     start = _month_start(today)
-    result: dict[date, Decimal] = {}
-
-    if avg_monthly <= ZERO:
-        if goal.target_date and goal.status == "ACTIVE":
+    pace = ZERO
+    if goal.status == "ACTIVE" and not goal.is_archived:
+        if contributions > ZERO:
+            pace = contributions / 6
+        elif goal.target_date:
             months_remaining = max(
                 (goal.target_date.year - start.year) * 12 + goal.target_date.month - start.month, 1
             )
-            monthly_needed = (
-                (max(target - current, ZERO) / Decimal(months_remaining)).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
-                if target > ZERO
-                else ZERO
-            )
-        else:
-            monthly_needed = ZERO
-        for i in range(1, months + 1):
-            m = _add_months(start, i)
-            projected = current + monthly_needed * i
-            result[m] = (
-                min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                if target > ZERO
-                else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            )
-        return result
-
-    for i in range(1, months + 1):
-        m = _add_months(start, i)
-        projected = current + avg_monthly * i
-        result[m] = (
-            min(projected, target).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if target > ZERO
-            else projected.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            pace = max(target - current, ZERO) / months_remaining
+    # Round each projected total once. Rounding the pace can leave the last month short.
+    return {
+        _add_months(start, i): min(current + pace * i, target).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
         )
-    return result
+        for i in range(1, months + 1)
+    }
 
 
 # Alias for import compatibility
@@ -503,6 +492,7 @@ def forecast_budget_utilization(
     *,
     currency: str = "INR",
     account_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> list[dict[str, object]]:
     from app.models import Budget
 
@@ -518,12 +508,21 @@ def forecast_budget_utilization(
             Budget.end_date >= start,
         )
     ).all()
-    elapsed_days = Decimal((today - start).days + 1)
-    total_days = Decimal((end - start).days + 1)
     out = []
     for b in budgets:
+        if category_id and b.category_id and b.category_id != category_id:
+            continue
+        through = min(today, b.end_date)
+        elapsed_days = max(1, (through - b.start_date).days + 1)
+        total_days = (b.end_date - b.start_date).days + 1
         q = (
-            select(func.coalesce(func.sum(Transaction.amount), ZERO))
+            select(
+                func.coalesce(func.sum(Transaction.amount), ZERO),
+                func.coalesce(
+                    func.sum(Transaction.amount).filter(Transaction.transaction_date >= start),
+                    ZERO,
+                ),
+            )
             .join(Account, Transaction.account_id == Account.id)
             .where(
                 Transaction.user_id == user_id,
@@ -532,27 +531,26 @@ def forecast_budget_utilization(
                 Account.is_active.is_(True),
                 Transaction.transaction_type == "EXPENSE",
                 Transaction.is_void.is_(False),
-                Transaction.transaction_date >= start,
-                Transaction.transaction_date <= end,
+                Transaction.transaction_date.between(b.start_date, through),
                 *([Transaction.account_id == account_id] if account_id else []),
+                *([Transaction.category_id == category_id] if category_id else []),
             )
         )
         if getattr(b, "category_id", None):
             q = q.where(Transaction.category_id == b.category_id)
-        spent = Decimal(db.execute(q).scalar() or ZERO).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
-        limit = Decimal(getattr(b, "amount", ZERO) or ZERO)
+        spent, monthly = db.execute(q).one()
+        limit = b.amount + (b.rollover_amount or ZERO)
         remaining = (limit - spent).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         pct = (
             ((spent / limit) * Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if limit > 0
             else None
         )
-        projected_month_end = (
-            (spent * total_days / elapsed_days).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            if elapsed_days > 0
-            else spent
+        pace = spent / elapsed_days
+        projected_period_end = (pace * total_days).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        remaining_days = max(0, (min(end, b.end_date) - today).days)
+        projected_month_end = (monthly + pace * remaining_days).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         out.append(
             {
@@ -560,12 +558,17 @@ def forecast_budget_utilization(
                 "category_id": str(b.category_id) if getattr(b, "category_id", None) else None,
                 "name": getattr(b, "name", "Budget"),
                 "currency": currency,
+                "active": b.start_date <= today <= b.end_date,
+                "start_date": str(b.start_date),
+                "end_date": str(b.end_date),
                 "limit": str(limit),
-                "spent_this_month": str(spent),
+                "spent_this_month": str(monthly),
+                "spent_to_date": str(spent),
                 "remaining": str(remaining),
                 "utilization_percent": str(pct) if pct is not None else None,
                 "projected_month_end": str(projected_month_end),
-                "projected_exhausted": bool(limit > 0 and projected_month_end >= limit),
+                "projected_period_end": str(projected_period_end),
+                "projected_exhausted": bool(limit > 0 and projected_period_end >= limit),
             }
         )
     return out
@@ -582,7 +585,9 @@ def forecast_recurring_impact(
     from app.models import RecurringTransaction
 
     rows = db.scalars(
-        select(RecurringTransaction).join(Account, RecurringTransaction.account_id == Account.id).where(
+        select(RecurringTransaction)
+        .join(Account, RecurringTransaction.account_id == Account.id)
+        .where(
             Account.user_id == user_id,
             Account.is_active.is_(True),
             RecurringTransaction.user_id == user_id,
@@ -624,12 +629,17 @@ def forecast_recurring_impact(
 
 
 def forecast_savings_goals(
-    db: Session, user_id: UUID, *, months: int = 6, currency: str | None = None,
+    db: Session,
+    user_id: UUID,
+    *,
+    months: int = 6,
+    currency: str | None = None,
     account_id: UUID | None = None,
 ) -> list[dict[str, object]]:
     goals = db.scalars(
         select(SavingsGoal).where(
-            SavingsGoal.user_id == user_id, SavingsGoal.is_archived.is_(False),
+            SavingsGoal.user_id == user_id,
+            SavingsGoal.is_archived.is_(False),
             *([SavingsGoal.currency == currency] if currency else []),
             *([SavingsGoal.linked_account_id == account_id] if account_id else []),
         )
@@ -765,9 +775,9 @@ def forecast_summary(
         account_id=account_id,
         category_id=category_id,
     )
-    budgets = forecast_budget_utilization(db, user_id, currency=currency, account_id=account_id)
-    if category_id:
-        budgets = [b for b in budgets if b.get("category_id") in (None, str(category_id))]
+    budgets = forecast_budget_utilization(
+        db, user_id, currency=currency, account_id=account_id, category_id=category_id
+    )
     recurring = forecast_recurring_impact(
         db, user_id, currency=currency, account_id=account_id, category_id=category_id
     )
@@ -790,7 +800,7 @@ def forecast_summary(
         "cashflow": {str(k): {kk: str(vv) for kk, vv in v.items()} for k, v in cashflow.items()},
         "account_balance": {str(k): str(v) for k, v in balances.items()},
         "category_projections": categories,
-        "budget_projections": budgets,
+        "budget_projections": [b for b in budgets if b["active"]],
         "recurring_impact": recurring,
         "savings_goal_projections": goals,
         "backtest": backtest,

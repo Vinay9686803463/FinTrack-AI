@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { PageHead } from '../../components/common/WorkflowControls'
 import { useFinanceQuery, useScopedFinanceMutation } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
+import { minorUnits } from '../../utils/money'
 
 const priorityLabel = { high: 'High', medium: 'Medium', low: 'Low' }
 
@@ -26,7 +27,8 @@ export default function SavingsInsights() {
     if (status === 'dismissed' && !item.dismissed) return false
     return true
   })
-  const totalPotential = items.reduce((sum, item) => sum + Number(item.estimated_potential_savings || 0), 0)
+  const monthly = items.filter(item => !item.dismissed && item.type !== 'BUDGET_ADJUSTMENT')
+  const total = monthly.reduce((sum, item) => sum + (minorUnits(item.estimated_potential_savings) ?? 0n), 0n)
 
   return <div className="stack">
     <PageHead title="Savings insights" description="Deterministic recommendations based on your records. Estimates are not guarantees.">
@@ -39,10 +41,11 @@ export default function SavingsInsights() {
         <label className="field-wrap">Priority<select className="select" value={priority} onChange={(e) => setPriority(e.target.value)}><option value="">All priorities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
         <label className="field-wrap">Review status<select className="select" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option><option value="new">New</option><option value="acknowledged">Acknowledged</option><option value="dismissed">Dismissed</option></select></label>
       </div>
-      <div className="summary-grid">
+      {recs.data && !recs.error && validCurrency && <div className="summary-grid">
         <article className="summary-card"><p className="eyebrow">Recommendations</p><p className="summary-value">{items.length}</p></article>
-        <article className="summary-card"><p className="eyebrow">Estimated monthly savings</p><p className="summary-value">{currency} {totalPotential.toFixed(2)}</p></article>
-      </div>
+        <article className="summary-card"><p className="eyebrow">Estimated monthly savings</p><p className="summary-value">{currency} {String(total / 100n)}.{String(total % 100n).padStart(2, '0')}</p>
+          <p className="muted">Excludes dismissed and budget-period estimates. Recommendations can overlap.</p></article>
+      </div>}
       {recs.isLoading && <p role="status">Loading savings insights…</p>}
       {!validCurrency && <p role="alert">Enter a three-letter currency code.</p>}
       {recs.error && <p role="alert">Could not load savings insights. <button className="text-link" onClick={() => recs.refetch()}>Retry</button></p>}

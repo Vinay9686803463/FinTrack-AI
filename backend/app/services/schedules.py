@@ -249,6 +249,11 @@ def process(db, user, key, due, *, skip=False):
     return event
 
 
+def annual_subscription_cost(amount: Decimal, cycle: str) -> Decimal:
+    """Keep the unrounded annual cost until the requested reporting unit is known."""
+    return amount * 365 / DAYS[cycle] if cycle in DAYS else amount * 12 / MONTHS[cycle]
+
+
 def costs(db, uid):
     # Group before normalizing to avoid rounding individual weekly/monthly prices.
     rows = db.execute(
@@ -273,7 +278,7 @@ def costs(db, uid):
     for currency, category, cycle, count, amount in rows:
         group = group_for(currency)
         group["active"] += count
-        annual = amount * 365 / DAYS[cycle] if cycle in DAYS else amount * 12 / MONTHS[cycle]
+        annual = annual_subscription_cost(amount, cycle)
         group["annual"] += annual
         parts = group["categories"]
         parts[category or "Other"] = parts.get(category or "Other", 0) + annual

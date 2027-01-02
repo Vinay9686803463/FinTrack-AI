@@ -160,7 +160,7 @@ def extract_receipt(
         if not status.consent_granted:
             raise AIUnavailable("AI data consent is required before using the assistant.")
         ai.reserve_quota(session, actor.id)
-        session.commit()  # reserve quota before external call
+    # Keep the row locked until the quota reservation and processing state are visible together.
     receipt.processing_status = "PROCESSING"
     session.commit()
     try:

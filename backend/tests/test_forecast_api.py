@@ -112,6 +112,12 @@ async def test_forecast_summary_and_endpoints_owner_scoped(app, engine):
         assert len(body["income"]) == 3
         assert "backtest" in body
         assert body["insufficient_data"] is False
+        balances = await c.get(
+            "forecast/account-balances?months=3&currency=inr&method=moving_average"
+        )
+        assert balances.status_code == 200
+        assert balances.json()["forecast"] == body["account_balance"]
+        assert balances.json()["method"] == body["method"]
 
         r2 = await c.get("forecast/monthly-expenses?months=2&currency=INR")
         assert r2.status_code == 200
@@ -271,6 +277,7 @@ async def test_forecast_summary_positive_filter_and_cross_owner_account(app, eng
         "forecast/summary?months=0",
         "forecast/summary?months=25",
         "forecast/summary?currency=IN",
+        "forecast/summary?currency=IN1",
         "forecast/monthly-expenses?method=unknown",
         "forecast/cashflow?method=unknown",
         "forecast/backtest?window=0",

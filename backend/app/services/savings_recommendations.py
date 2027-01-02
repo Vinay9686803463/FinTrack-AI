@@ -174,11 +174,12 @@ def recommend_subscription_savings(
     today: date | None = None,
 ) -> list[Recommendation]:
     """Estimate monthly savings from active subscriptions that can be reviewed."""
+    day = today or schedules.today(db, user_id)
     subs = db.scalars(
         select(Subscription).where(
             Subscription.user_id == user_id,
             Subscription.currency == currency,
-            Subscription.status.in_(["ACTIVE", "TRIAL"]),
+            schedules.subscription_status(day) == "ACTIVE",
         )
     ).all()
     return [
@@ -193,7 +194,7 @@ def recommend_subscription_savings(
                 "consider cancelling."
             ),
             savings=monthly,
-            methodology="amount × billing-cycle monthly factor ÷ interval_count",
+            methodology="annualized subscription cost ÷ 12",
             assumptions=(
                 "Subscription remains active at the current billing rate.",
                 "Cancellation is optional and requires the owner's explicit action.",
@@ -205,7 +206,12 @@ def recommend_subscription_savings(
             currency=currency,
         )
         for sub in subs
-        if (monthly := forecast._monthly_equivalent(sub.amount, sub.billing_cycle, 1)) > ZERO
+        if (
+            monthly := _money(
+                schedules.annual_subscription_cost(sub.amount, sub.billing_cycle) / 12
+            )
+        )
+        > ZERO
     ]
 
 
@@ -221,28 +227,28 @@ def recommend_budget_adjustment(
     projections = forecast.forecast_budget_utilization(db, user_id, currency=currency)
     out: list[Recommendation] = []
     for item in projections:
-        if item.get("projected_exhausted") is not True:
+        if item.get("projected_exhausted") is not True or not item.get("active", True):
             continue
-        projected = Decimal(str(item["projected_month_end"]))
+        projected = Decimal(str(item.get("projected_period_end") or item["projected_month_end"]))
         limit = Decimal(str(item["limit"]))
         if projected <= limit:
             continue
         budget_id = UUID(str(item["budget_id"]))
         out.append(
             _recommendation(
-                ident=f"budget:{budget_id}:{day.replace(day=1).isoformat()}",
+                ident=f"budget:{budget_id}:{item.get('start_date', day.replace(day=1))}",
                 kind="BUDGET_ADJUSTMENT",
                 priority="high",
                 title=f"Adjust budget: {item['name']}",
                 explanation=(
                     f"{item['name']} is projected to reach {_money(projected)} against a "
-                    f"{_money(limit)} cap this month. Reduce discretionary spend or "
+                    f"{_money(limit)} cap this period. Reduce discretionary spend or "
                     "revise the budget to match actual patterns."
                 ),
                 savings=projected - limit,
-                methodology="projected month-end spend minus active budget amount",
+                methodology="projected period spend minus the budget including rollover",
                 assumptions=(
-                    "Remaining days follow the month-to-date spending pace.",
+                    "Remaining days follow the spending pace so far this period.",
                     "The owner reviews and decides whether to cut spend or raise the cap.",
                 ),
                 category=str(item.get("category_name") or "") or None,
@@ -275,12 +281,14 @@ def recommend_savings_goal_related(
     out: list[Recommendation] = []
     for goal in goals:
         recent = db.scalar(
-            select(GoalContribution.id).where(
+            select(GoalContribution.id)
+            .where(
                 GoalContribution.user_id == user_id,
                 GoalContribution.goal_id == goal.id,
                 GoalContribution.contribution_type == "DEPOSIT",
                 GoalContribution.contribution_date >= day - timedelta(days=90),
-            ).limit(1)
+            )
+            .limit(1)
         )
         if recent:
             continue
@@ -350,7 +358,7 @@ def recommend_discretionary_cutting(
         return []
     return [
         _recommendation(
-            ident=f"discretionary:{cat_id}:{day.replace(day=1).isoformat()}",
+            ident=reviews.aggregate_id(f"discretionary:{cat_id}:{day.replace(day=1)}", currency),
             kind="DISCRETIONARY_CUT",
             priority="low",
             title=f"Trim {entry['name']} spending",
@@ -368,7 +376,7 @@ def recommend_discretionary_cutting(
             category=entry["name"],
             entity_type="CATEGORY",
             entity_id=cat_id,
-            action_url=f"/transactions?category_id={cat_id}",
+            action_url=f"/transactions?category_id={cat_id}&currency={currency}",
             currency=currency,
         )
     ]

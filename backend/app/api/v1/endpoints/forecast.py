@@ -11,7 +11,7 @@ from app.services import forecasting_service as fs
 router = APIRouter(prefix="/forecast", tags=["Forecasting"])
 
 Months = Annotated[int, Query(ge=1, le=24)]
-Currency = Annotated[str, Query(min_length=3, max_length=3)]
+Currency = Annotated[str, Query(pattern=r"^[a-zA-Z]{3}$")]
 Method = Annotated[Literal["moving_average", "weighted_ma", "trend"], Query()]
 Window = Annotated[int, Query(ge=1, le=12)]
 
@@ -139,6 +139,7 @@ def account_balances(
     )
     return {
         "forecast": {str(k): str(v) for k, v in result.items()},
+        "method": method,
         "months": months,
         "currency": currency.upper(),
     }

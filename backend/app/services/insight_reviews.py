@@ -19,6 +19,11 @@ from app.repositories.ownership import owned
 MAX_KEY = 200
 
 
+def aggregate_id(ident: str, currency: str) -> str:
+    """Separate same-period findings across currencies; retain the original INR IDs."""
+    return ident if currency == "INR" else f"{ident}:{currency}"
+
+
 def dedupe_key(prefix: str, ident: str) -> str:
     """Return a stable, bounded notification dedupe key."""
     key = f"{prefix}:{ident}"

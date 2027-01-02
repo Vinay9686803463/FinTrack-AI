@@ -78,6 +78,17 @@ describe('SavingsInsights', () => {
     expect(screen.getByText(/No savings recommendations/)).toBeInTheDocument()
   })
 
+  it('sums monthly amounts exactly and omits dismissed and period-specific estimates', () => {
+    state.data.items = [
+      { ...rec, estimated_potential_savings: '9007199254740992.10' },
+      { ...rec, id: 'second', estimated_potential_savings: '0.29' },
+      { ...rec, id: 'dismissed', dismissed: true },
+      { ...rec, id: 'weekly', type: 'BUDGET_ADJUSTMENT' },
+    ]
+    renderPage()
+    expect(screen.getByText('INR 9007199254740992.39')).toBeInTheDocument()
+  })
+
   it('renders empty and history states', () => {
     state.data = { items: [], total_count: 0, currency: 'INR' }
     state.history = { items: [{ review_id: 'r1', title: 'Old rec', dismissed: true, read_at: null, dismissed_at: '2026-12-25T00:00:00Z', created_at: null }] }

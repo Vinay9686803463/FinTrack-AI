@@ -1,3 +1,10 @@
+// Convert a non-negative decimal string to exact hundredths for comparisons and sums.
+export function minorUnits(value) {
+  if (value == null || !/^\d{1,24}(\.\d{1,2})?$/.test(value)) return null
+  const [whole, fraction = ''] = String(value).split('.')
+  return BigInt(whole + fraction.padEnd(2, '0'))
+}
+
 export function formatMoney(value, currency = 'INR') {
   if (value === null || value === undefined || value === '') return '—'
   // value is expected to be a decimal string like "12345.67" from the API.

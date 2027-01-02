@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import Receipts from '../pages/transactions/Receipts.jsx'
@@ -182,6 +182,31 @@ describe('Receipts', () => {
     expect(svc.categorizePreview).toHaveBeenCalled()
     await userEvent.selectOptions(screen.getByLabelText('Category'), 'c2')
     expect(screen.getByLabelText('Category')).toHaveValue('c2')
+  })
+
+  it('does not replace a later edit when the category preview arrives', async () => {
+    let finish
+    svc.categorizePreview.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    render(<MemoryRouter><Receipts /></MemoryRouter>)
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest category' }))
+    await userEvent.type(screen.getByLabelText('Merchant'), 'New store')
+    await act(async () => finish({ category_id: 'c1' }))
+    expect(screen.getByLabelText('Category')).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Suggest category' })).toBeEnabled()
+  })
+
+  it('compares cent differences without rounding large values and clears corrected warnings', async () => {
+    state.receipts[0].extracted_data = {
+      subtotal: '9007199254740992.10', tax: '0.20', total_amount: '9007199254740992.29',
+      warnings: ['Subtotal/tax/discount does not match total. Please review.'],
+    }
+    render(<MemoryRouter><Receipts /></MemoryRouter>)
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }))
+    expect(screen.getAllByText(/does not match total/)).toHaveLength(1)
+    await userEvent.clear(screen.getByLabelText('Total'))
+    await userEvent.type(screen.getByLabelText('Total'), '9007199254740992.30')
+    expect(screen.queryByLabelText('Receipt warnings')).not.toBeInTheDocument()
   })
 
   it('handles preview and download actions', async () => {

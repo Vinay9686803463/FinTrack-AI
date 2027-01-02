@@ -15,6 +15,7 @@ from app.models import (
     Transaction,
     Transfer,
 )
+from app.services import anomaly_detection as ad
 from app.services import forecasting_service as fs
 from app.services import savings_recommendations as sr
 
@@ -204,10 +205,15 @@ def test_month_and_year_boundaries(
 )
 def test_forecast_balance_reconciles_with_selected_method(db, ledger, method, net, first_balance):
     for offset, income, expense in [(-2, "100.00", "10.00"), (-1, "150.00", "30.00")]:
-        month = fs._add_months(date.today(), offset)
+        month = fs._add_months(fs.schedules.today(db, ledger.user), offset)
         _add_transaction(db, ledger, amount=expense, when=month)
         _add_transaction(
-            db, ledger, amount=income, when=month, transaction_type="INCOME", category_id=ledger.income
+            db,
+            ledger,
+            amount=income,
+            when=month,
+            transaction_type="INCOME",
+            category_id=ledger.income,
         )
     data = fs.forecast_summary(db, ledger.user, months=3, method=method, account_id=ledger.bank)
     first = next(iter(data["cashflow"]))
@@ -220,21 +226,62 @@ def test_forecast_balance_reconciles_with_selected_method(db, ledger, method, ne
 
 
 def test_forecast_sparse_history_uses_one_horizon_and_skips_unavailable_income(db, ledger):
+    today = fs.schedules.today(db, ledger.user)
     for offset in (-5, -3):
-        _add_transaction(db, ledger, amount="10", when=fs._add_months(date.today(), offset))
+        _add_transaction(db, ledger, amount="10", when=fs._add_months(today, offset))
     _add_transaction(
         db,
         ledger,
         amount="75",
         transaction_type="INCOME",
         category_id=ledger.income,
-        when=fs._add_months(date.today(), -1),
+        when=fs._add_months(today, -1),
     )
     data = fs.forecast_summary(db, ledger.user, months=3, account_id=ledger.bank)
     assert data["income"] == {}
     assert list(data["cashflow"]) == list(data["expenses"]) == list(data["account_balance"])
     assert {row["net"] for row in data["cashflow"].values()} == {"-10.00"}
     assert list(data["account_balance"].values()) == ["145.25", "135.25", "125.25"]
+    assert list(data["cashflow"]) == [str(fs._add_months(today, i)) for i in range(1, 4)]
+
+
+def test_budget_period_and_rollover_reconcile_across_insights(db, ledger, monkeypatch):
+    day = date(2027, 1, 2)
+    monkeypatch.setattr(fs.schedules, "today", lambda db, uid: day)
+    budget = Budget(
+        user_id=ledger.user,
+        category_id=ledger.expense,
+        name="Week",
+        amount=Decimal("100"),
+        rollover_amount=Decimal("50"),
+        rollover_enabled=True,
+        currency="INR",
+        period_type="WEEKLY",
+        start_date=date(2026, 12, 28),
+        end_date=date(2027, 1, 3),
+    )
+    db.add(budget)
+    for date_text, amount in [
+        ("2026-12-27", "50"),
+        ("2026-12-29", "80"),
+        ("2027-01-02", "30"),
+        ("2027-01-03", "50"),
+    ]:
+        _add_transaction(db, ledger, amount=amount, when=date.fromisoformat(date_text))
+    result = fs.forecast_budget_utilization(db, ledger.user)[0]
+    assert Decimal(result["limit"]) == Decimal("150.00")
+    assert result["spent_this_month"] == "30.00"
+    assert result["spent_to_date"] == "110.00"
+    assert result["remaining"] == "40.00"
+    assert result["projected_period_end"] == "128.33"
+    assert result["projected_exhausted"] is False
+    assert ad.detect_budget_deviation(db, ledger.user) == []
+    assert sr.recommend_budget_adjustment(db, ledger.user) == []
+    _add_transaction(db, ledger, amount="25", when=day)
+    assert ad.detect_budget_deviation(db, ledger.user)[0].amount == Decimal("135")
+    assert sr.recommend_budget_adjustment(db, ledger.user)[
+        0
+    ].estimated_potential_savings == Decimal("7.50")
 
 
 def test_goal_estimates_use_net_savings_and_filter_currency(db, ledger):
@@ -316,6 +363,24 @@ def test_recurring_impact_normalizes_frequency(db, ledger, frequency, amount, ex
     filtered = fs.forecast_summary(db, ledger.user, category_id=ledger.income)
     assert filtered["recurring_impact"]["items"] == []
     assert filtered["recurring_impact"]["monthly_expense"] == "0.00"
+
+
+def test_goal_date_pacing_reaches_target_without_monthly_rounding_drift(db, ledger, monkeypatch):
+    monkeypatch.setattr(fs.schedules, "today", lambda db, uid: date(2026, 12, 3))
+    goal = SavingsGoal(
+        user_id=ledger.user,
+        title="Course",
+        currency="INR",
+        target_amount=Decimal("100.00"),
+        target_date=date(2027, 3, 3),
+    )
+    db.add(goal)
+    db.flush()
+    projected = fs.forecast_savings_goal_progress(db, ledger.user, goal_id=goal.id, months=3)
+    assert list(projected.values()) == [Decimal("33.33"), Decimal("66.67"), Decimal("100.00")]
+    goal.status = "PAUSED"
+    paused = fs.forecast_savings_goal_progress(db, ledger.user, goal_id=goal.id, months=3)
+    assert set(paused.values()) == {Decimal("0.00")}
 
 
 def test_budget_and_savings_goal_projections(db, ledger):

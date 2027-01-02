@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { useAnalytics } from '../../hooks/useAnalytics'
@@ -14,26 +15,81 @@ import PlanningOverview from '../../components/planning/PlanningOverview'
 
 const intervals = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', yearly: 'Yearly' }
 
-export default function Analytics() {
-  const { user } = useAuth()
-  const { report, filters, update, setParams } = useAnalytics('overview')
+function AnalyticsFilters({ filters, data, setParams }) {
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const categories = useFinanceQuery(['categories', '', { include_archived: false }], () => finance.categories())
-  const data = report.data
-  const period = filters.period || (filters.start_date ? 'custom' : 'this_month')
-  const custom = period === 'custom'
+  const [draft, setDraft] = useState(filters)
+  const period = draft.period || (draft.start_date ? 'custom' : 'this_month')
+  const currencies = data?.currencies || [...new Set(accounts.data?.map(a => a.currency))]
 
   function submit(event) {
     event.preventDefault()
-    const values = Object.fromEntries(new FormData(event.currentTarget))
-    const next = { ...filters, ...values }
-    if (values.period !== 'custom') { delete next.start_date; delete next.end_date }
-    for (const key of Object.keys(next)) if (!next[key]) delete next[key]
-    setParams(new URLSearchParams(next))
+    setParams([...new FormData(event.currentTarget)].filter(([, value]) => value))
   }
 
-  function reset() { setParams(new URLSearchParams()) }
+  function reset() {
+    setDraft({})
+    setParams({})
+  }
 
+  function selectAccount(account_id) {
+    const account = accounts.data?.find(a => a.id === account_id)
+    setDraft({ ...draft, account_id, currency: account?.currency ?? draft.currency })
+  }
+
+  function selectCurrency(currency) {
+    const account = accounts.data?.find(a => a.id === draft.account_id)
+    setDraft({ ...draft, currency, account_id: account?.currency === currency ? account.id : '' })
+  }
+
+  return <>
+    <ChoiceState accounts={accounts} categories={categories} />
+    <form className="panel report-filters" onSubmit={submit}>
+      <Field label="Period">
+        <select className="select" name="period" value={period} onChange={e => setDraft({ ...draft, period: e.target.value })}>
+          {Object.entries(periods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </Field>
+      {period === 'custom' && <>
+        <Field label="Start date"><input className="input" type="date" name="start_date" defaultValue={filters.start_date || data?.window.start || ''} required /></Field>
+        <Field label="End date"><input className="input" type="date" name="end_date" defaultValue={filters.end_date || data?.window.end || ''} required /></Field>
+      </>}
+      <Field label="Interval">
+        <select className="select" name="interval" defaultValue={filters.interval || ''}>
+          <option value="">Automatic</option>
+          {Object.entries(intervals).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </Field>
+      <Field label="Account">
+        <select className="select" name="account_id" value={draft.account_id || ''} onChange={e => selectAccount(e.target.value)}>
+          <option value="">All accounts</option>
+          {(accounts.data || []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Category">
+        <select className="select" name="category_id" value={draft.category_id || ''} onChange={e => setDraft({ ...draft, category_id: e.target.value })}>
+          <option value="">All categories</option>
+          {(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Currency">
+        <select className="select" name="currency" value={draft.currency || data?.window.currency || ''} onChange={e => selectCurrency(e.target.value)}>
+          {!data && <option value="">Default</option>}
+          {currencies.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+      </Field>
+      <div className="row filter-actions">
+        <button className="btn btn-primary" disabled={!accounts.data || !categories.data}>Apply filters</button>
+        <button className="btn btn-secondary" type="reset" onClick={reset}>Reset filters</button>
+      </div>
+    </form>
+  </>
+}
+
+export default function Analytics() {
+  const { user } = useAuth()
+  const { report, filters, setParams } = useAnalytics('overview')
+  const data = report.data
   return <div className="stack report-page">
     <div className="page-head">
       <div>
@@ -43,60 +99,8 @@ export default function Analytics() {
       {data && <p className="page-sub report-range">{range(data.window.start, data.window.end)}</p>}
     </div>
 
-    <ChoiceState accounts={accounts} categories={categories} />
-    <form className="panel report-filters" onSubmit={submit} key={JSON.stringify(filters)}>
-      <Field label="Period">
-        <select className="select" name="period" value={period} onChange={(e) => update({
-          period: e.target.value,
-          start_date: e.target.value === 'custom' ? filters.start_date || data?.window.start : null,
-          end_date: e.target.value === 'custom' ? filters.end_date || data?.window.end : null,
-        })}>
-          {Object.entries(periods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </Field>
-      {custom && <>
-        <Field label="Start date"><input className="input" type="date" name="start_date" defaultValue={filters.start_date || ''} required /></Field>
-        <Field label="End date"><input className="input" type="date" name="end_date" defaultValue={filters.end_date || ''} required /></Field>
-      </>}
-      <Field label="Interval">
-        <select className="select" name="interval" defaultValue={filters.interval || ''} key={`i-${filters.interval || ''}`}>
-          <option value="">Automatic</option>
-          {Object.entries(intervals).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </Field>
-      <Field label="Account">
-        <select className="select" name="account_id" defaultValue={filters.account_id || ''} key={`a-${!!accounts.data}`}
-          onChange={e => {
-            const account = accounts.data?.find(a => a.id === e.target.value)
-            if (account) e.target.form.elements.currency.value = account.currency
-          }}>
-          <option value="">All accounts</option>
-          {(accounts.data || data?.accounts || []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
-      </Field>
-      <Field label="Category">
-        <select className="select" name="category_id" defaultValue={filters.category_id || ''} key={`c-${!!categories.data}`}>
-          <option value="">All categories</option>
-          {(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </Field>
-      <Field label="Currency">
-        <select className="select" name="currency" defaultValue={filters.currency || data?.window.currency || ''} key={`m-${data?.window.currency || ''}`}
-          onChange={e => {
-            const selection = e.target.form.elements.account_id
-            if (accounts.data?.find(a => a.id === selection.value)?.currency !== e.target.value) selection.value = ''
-          }}>
-          {!data && <option value="">Default</option>}
-          {(data?.currencies || []).map((c) => <option key={c} value={c}>{c}</option>)}
-        </select>
-      </Field>
-      <div className="row filter-actions">
-        <button className="btn btn-primary">Apply filters</button>
-        <button className="btn btn-secondary" type="reset" onClick={reset}>Reset filters</button>
-      </div>
-    </form>
-
-    <ReportState query={report} reset={reset} />
+    <AnalyticsFilters key={JSON.stringify(filters)} filters={filters} data={data} setParams={setParams} />
+    <ReportState query={report} reset={() => setParams({})} />
 
     {data && <>
       <Summary data={data} />

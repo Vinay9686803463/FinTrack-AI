@@ -4,7 +4,8 @@ import { useFinanceQuery, financeError } from '../../hooks/useFinance'
 import { ChoiceState } from '../../components/common/WorkflowControls'
 import { finance } from '../../services/financeService'
 
-function Money({ value }) { return <span>{Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> }
+const amounts = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+function Money({ value }) { return <span>{value == null ? '—' : amounts.format(value)}</span> }
 
 export default function Forecast() {
   const [months, setMonths] = useState(6)
@@ -26,14 +27,21 @@ export default function Forecast() {
     </div>
 
     <div className="panel row" style={{ gap: '1rem', flexWrap: 'wrap' }}>
-      <label className="field-wrap">Currency<input className="input" value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} /></label>
+      <label className="field-wrap">Currency<input className="input" value={currency} onChange={(e) => {
+        setCurrency(e.target.value.toUpperCase())
+        setAccountId('')
+      }} maxLength={3} /></label>
       <label className="field-wrap">Months<select className="select" value={months} onChange={(e) => setMonths(Number(e.target.value))}>{[3,6,12].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
       <label className="field-wrap">Method<select className="select" value={method} onChange={(e) => setMethod(e.target.value)}>
         <option value="weighted_ma">Weighted moving average</option>
         <option value="moving_average">Moving average</option>
         <option value="trend">Trend</option>
       </select></label>
-      <label className="field-wrap">Account<select className="select" value={accountId} onChange={(e) => setAccountId(e.target.value)}><option value="">All accounts</option>{(accounts.data || []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+      <label className="field-wrap">Account<select className="select" value={accountId} onChange={(e) => {
+        const account = accounts.data?.find(a => a.id === e.target.value)
+        setAccountId(e.target.value)
+        if (account?.currency) setCurrency(account.currency)
+      }}><option value="">All accounts</option>{(accounts.data || []).filter(a => a.is_active !== false).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
       <label className="field-wrap">Category<select className="select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}><option value="">All categories</option>{(categories.data || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     </div>
 
@@ -137,16 +145,16 @@ export default function Forecast() {
         <h2 className="panel-title">Budget utilization projections</h2>
         <div className="table-wrap">
           <table className="data-table">
-            <thead><tr><th>Budget</th><th>Limit</th><th>Spent this month</th><th>Remaining</th><th>Utilization %</th><th>Projected month-end</th><th>Status</th></tr></thead>
+            <thead><tr><th>Budget</th><th>Limit</th><th>Spent this period</th><th>Remaining</th><th>Utilization %</th><th>Projected period-end</th><th>Status</th></tr></thead>
             <tbody>
               {q.data.budget_projections.map((b) => (
                 <tr key={b.budget_id}>
                   <td>{b.name}</td>
                   <td><Money value={b.limit} /></td>
-                  <td><Money value={b.spent_this_month} /></td>
+                  <td><Money value={b.spent_to_date ?? b.spent_this_month} /></td>
                   <td><Money value={b.remaining} /></td>
                   <td>{b.utilization_percent ?? 'n/a'}</td>
-                  <td><Money value={b.projected_month_end} /></td>
+                  <td><Money value={b.projected_period_end ?? b.projected_month_end} /></td>
                   <td>{b.projected_exhausted ? 'At/over limit' : 'On track'}</td>
                 </tr>
               ))}

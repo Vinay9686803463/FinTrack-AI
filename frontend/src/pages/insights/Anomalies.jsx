@@ -65,11 +65,11 @@ export default function Anomalies() {
         <label className="field-wrap">Severity<select className="select" value={severity} onChange={(e) => setSeverity(e.target.value)}><option value="">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
         <label className="field-wrap">Review status<select className="select" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option><option value="new">New</option><option value="acknowledged">Acknowledged</option><option value="dismissed">Dismissed</option></select></label>
       </div>
-      <div className="summary-grid">
+      {validCurrency && anomalies.data && !anomalies.error && <div className="summary-grid">
         <article className="summary-card"><p className="eyebrow">Signals</p><p className="summary-value">{counts.total}</p></article>
         <article className="summary-card"><p className="eyebrow">High severity</p><p className="summary-value">{counts.high}</p></article>
         <article className="summary-card"><p className="eyebrow">New</p><p className="summary-value">{counts.new}</p></article>
-      </div>
+      </div>}
       {anomalies.isLoading && <p role="status">Loading unusual spending signals…</p>}
       {!validCurrency && <p role="alert">Enter a three-letter currency code.</p>}
       {anomalies.error && <p role="alert">Could not load unusual spending signals. <button className="text-link" onClick={() => anomalies.refetch()}>Retry</button></p>}

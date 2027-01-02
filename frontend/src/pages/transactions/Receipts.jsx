@@ -6,6 +6,7 @@ import { QueryState, RecordTable } from '../../components/common/FinanceControls
 import { financeError, useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
 import { finance } from '../../services/financeService'
 import { useAuthStore } from '../../store/authStore'
+import { minorUnits } from '../../utils/money'
 
 function Preview({ receipt, close }) {
   const dialog = useRef(null)
@@ -28,22 +29,24 @@ function Preview({ receipt, close }) {
   </dialog>
 }
 
-function num(v) { return v === '' || v == null ? null : Number(v) }
+const mismatch = 'Subtotal/tax/discount does not match total. Please review.'
+const missingTotal = 'Total amount is required before confirmation.'
 function moneyStr(v) { return v === '' || v == null ? '' : String(v) }
 
 function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
   const data = receipt.extracted_data || {}
+  const initialAccount = accounts.find(a => a.currency === data.currency) || accounts[0]
   const [form, setForm] = useState({
     merchant_name: receipt.merchant_name || '',
     receipt_number: data.receipt_number || '',
     transaction_date: receipt.extracted_date || '',
-    currency: data.currency || accounts?.[0]?.currency || 'INR',
+    currency: data.currency || initialAccount?.currency || 'INR',
     subtotal: moneyStr(data.subtotal),
     tax: moneyStr(data.tax),
     discount: moneyStr(data.discount),
     total_amount: moneyStr(receipt.extracted_amount ?? data.total_amount),
     notes: data.notes || '',
-    account_id: accounts?.[0]?.id || '',
+    account_id: initialAccount?.id || '',
     category_id: '',
     title: receipt.merchant_name || 'Receipt purchase',
     line_items: (data.line_items || []).map((i) => ({ description: i.description || '', quantity: moneyStr(i.quantity), unit_price: moneyStr(i.unit_price), amount: moneyStr(i.amount) })),
@@ -51,18 +54,30 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
   const [localError, setLocalError] = useState('')
   const save = useFinanceMutation((payload) => finance.reviewReceipt(receipt.id, { extraction: payload }), 'Receipt review saved.', onDone)
   const confirmTx = useFinanceMutation((payload) => finance.confirmReceipt(receipt.id, payload), 'Transaction created from receipt.', onDone)
-  const suggest = useFinanceMutation(async () => {
-    const res = await finance.categorizePreview({ merchant_name: form.merchant_name || undefined, description: form.title || undefined, transaction_type: 'EXPENSE' })
-    if (res?.category_id) setForm((f) => ({ ...f, category_id: res.category_id }))
-    return res
-  }, null)
-  const warnings = [...(data.warnings || [])]
-  const subtotal = num(form.subtotal); const tax = num(form.tax); const discount = num(form.discount); const total = num(form.total_amount)
-  if (subtotal != null && total != null) {
-    const computed = subtotal + (tax || 0) - (discount || 0)
-    if (Math.abs(computed - total) > 0.01) warnings.push('Subtotal/tax/discount does not match total. Please review.')
+  const [suggesting, setSuggesting] = useState(false)
+  async function suggest() {
+    setSuggesting(true)
+    setLocalError('')
+    try {
+      const res = await finance.categorizePreview({
+        merchant_name: form.merchant_name || undefined, description: form.title || undefined, transaction_type: 'EXPENSE',
+      })
+      if (!res?.category_id) setLocalError('No suggestion available. Choose a category manually.')
+      else setForm(current => current === form ? { ...current, category_id: res.category_id } : current)
+    } catch (error) {
+      setLocalError(financeError(error))
+    } finally {
+      setSuggesting(false)
+    }
   }
-  if (total == null) warnings.push('Total amount is required before confirmation.')
+  const warnings = (data.warnings || []).filter(w => w !== mismatch && w !== missingTotal)
+  const subtotal = minorUnits(form.subtotal)
+  const tax = minorUnits(form.tax || '0')
+  const discount = minorUnits(form.discount || '0')
+  const total = minorUnits(form.total_amount)
+  if (subtotal != null && total != null && tax != null && discount != null &&
+    subtotal + tax - discount !== total) warnings.push(mismatch)
+  if (total == null) warnings.push(missingTotal)
 
   function extractionPayload() {
     return {
@@ -76,16 +91,21 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
       total_amount: form.total_amount === '' ? null : form.total_amount,
       line_items: form.line_items.filter((i) => i.description.trim()).map((i) => ({ description: i.description, quantity: i.quantity === '' ? null : i.quantity, unit_price: i.unit_price === '' ? null : i.unit_price, amount: i.amount === '' ? null : i.amount })),
       suggested_category_name: data.suggested_category_name || null,
+      suggested_category_id: data.suggested_category_id || null,
+      confidence: data.confidence || null,
       notes: form.notes || null,
       warnings,
     }
   }
 
   function validate() {
-    if (!/^\d{1,17}(\.\d{1,2})?$/.test(form.total_amount) || Number(form.total_amount) <= 0) return 'Total amount must be greater than zero and have at most two decimal places.'
+    if (!total || total >= 10n ** 19n) return 'Total amount must be greater than zero and have at most two decimal places.'
     if (!form.transaction_date) return 'Transaction date is required.'
-    if (!form.account_id) return 'Select an account.'
-    if (!form.category_id) return 'Select a category.'
+    const account = accounts.find(a => a.id === form.account_id)
+    if (!account) return 'Select an account.'
+    if (form.currency && form.currency !== account.currency) return 'Currency must match the selected account.'
+    if (!categories.some(c => c.is_active && c.id === form.category_id)) return 'Select a category.'
+    if (form.notes.length > 500) return 'Shorten the transaction notes to 500 characters.'
     return ''
   }
 
@@ -103,15 +123,15 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
     {warnings.length > 0 && <ul className="muted" aria-label="Receipt warnings">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
     {localError && <p role="alert" className="error-text">{localError}</p>}
     <div className="form-grid">
-      <label className="field-wrap">Merchant<input className="input" value={form.merchant_name} onChange={(e) => setForm({ ...form, merchant_name: e.target.value })} /></label>
-      <label className="field-wrap">Receipt number<input className="input" value={form.receipt_number} onChange={(e) => setForm({ ...form, receipt_number: e.target.value })} /></label>
+      <label className="field-wrap">Merchant<input className="input" maxLength={200} value={form.merchant_name} onChange={(e) => setForm({ ...form, merchant_name: e.target.value })} /></label>
+      <label className="field-wrap">Receipt number<input className="input" maxLength={120} value={form.receipt_number} onChange={(e) => setForm({ ...form, receipt_number: e.target.value })} /></label>
       <label className="field-wrap">Date<input className="input" type="date" value={form.transaction_date} onChange={(e) => setForm({ ...form, transaction_date: e.target.value })} /></label>
       <label className="field-wrap">Currency<input className="input" value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} maxLength={3} /></label>
       <label className="field-wrap">Subtotal<input className="input" value={form.subtotal} onChange={(e) => setForm({ ...form, subtotal: e.target.value })} /></label>
       <label className="field-wrap">Tax<input className="input" value={form.tax} onChange={(e) => setForm({ ...form, tax: e.target.value })} /></label>
       <label className="field-wrap">Discount<input className="input" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} /></label>
       <label className="field-wrap">Total<input className="input" value={form.total_amount} onChange={(e) => setForm({ ...form, total_amount: e.target.value })} /></label>
-      <label className="field-wrap">Title<input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+      <label className="field-wrap">Title<input className="input" maxLength={200} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
       <label className="field-wrap">Account<select className="select" value={form.account_id} onChange={(e) => setForm({ ...form, account_id: e.target.value })}>
         <option value="">Select account</option>
         {(accounts || []).map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
@@ -123,7 +143,7 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
       <label className="field-wrap">Notes<textarea className="input" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
     </div>
     <div className="row">
-      <button type="button" className="btn btn-secondary" disabled={suggest.busy} onClick={() => suggest.submit()}>Suggest category</button>
+      <button type="button" className="btn btn-secondary" disabled={suggesting || confirmTx.busy} onClick={suggest}>Suggest category</button>
       <button type="button" className="btn btn-secondary" onClick={() => setForm((f) => ({ ...f, line_items: [...f.line_items, { description: '', quantity: '1', unit_price: '', amount: '' }] }))}>Add line item</button>
     </div>
     {form.line_items.length > 0 && <div className="stack" aria-label="Line items">
@@ -137,7 +157,7 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
     </div>}
     <div className="row">
       <button className="btn btn-secondary" disabled={save.busy || confirmTx.busy} onClick={() => { setLocalError(''); save.submit(extractionPayload()) }}>Save review</button>
-      <button className="btn btn-primary" disabled={confirmTx.busy || save.busy || suggest.busy || !!receipt.transaction_id} onClick={() => {
+      <button className="btn btn-primary" disabled={confirmTx.busy || save.busy || suggesting || !!receipt.transaction_id} onClick={() => {
         const err = validate(); if (err) { setLocalError(err); return }
         if (!confirm('Create a transaction from this receipt? This will affect balances.')) return
         confirmTx.submit({ account_id: form.account_id, category_id: form.category_id, title: form.title || form.merchant_name || 'Receipt purchase', amount: form.total_amount, transaction_date: form.transaction_date, currency: form.currency || null, description: form.notes || null, merchant_name: form.merchant_name || null, reference_number: form.receipt_number || null, notes: form.notes || null, idempotency_key: `receipt-${receipt.id}` })
@@ -204,7 +224,7 @@ export default function Receipts({ entry = null }) {
 
   function handleFiles(files) { const file = files?.[0]; if (file) upload.submit(file) }
   const rows = (receipts.data || []).filter((r) => (!statusFilter || r.processing_status === statusFilter) && (!search || (r.original_filename || '').toLowerCase().includes(search.toLowerCase()) || (r.merchant_name || '').toLowerCase().includes(search.toLowerCase())))
-  const selected = receipts.data?.find((r) => r.id === reviewId)
+  const selected = rows.find((r) => r.id === reviewId)
 
   return <section className="stack" aria-label="Receipts">
     <h3 className="panel-title">Receipts</h3>
@@ -230,7 +250,7 @@ export default function Receipts({ entry = null }) {
         <button className="btn btn-secondary" disabled={busy} onClick={(e) => { trigger.current = e.currentTarget; open(r, false) }}>Preview</button>
         <button className="btn btn-secondary" disabled={busy} onClick={() => open(r, true)}>Download</button>
         <button className="btn btn-secondary" disabled={busy || (!demo && !!reason) || r.processing_status === 'PROCESSING'} onClick={() => requestExtraction(r.id)}>{r.processing_status === 'FAILED' ? 'Retry extraction' : 'Extract receipt'}</button>
-        <button className="btn btn-secondary" disabled={busy} onClick={() => setReviewId(r.id)}>Review</button>
+        <button className="btn btn-secondary" disabled={busy || r.processing_status === 'PROCESSING'} onClick={() => setReviewId(r.id)}>Review</button>
         <button className="btn btn-danger" disabled={busy} onClick={() => { if (confirm('Permanently remove this receipt?')) remove.submit(r.id) }}>Remove</button>
       </div>,
     ]} />}

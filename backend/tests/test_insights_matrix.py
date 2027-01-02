@@ -207,6 +207,20 @@ def test_all_detectors_stable_ids_and_serialization(db, ledger, detector):
         assert payload["review_id"] is None
 
 
+def test_monthly_reviews_are_distinct_for_each_currency(db, ledger):
+    usd = Account(user_id=ledger.user, name="Dollars", account_type="BANK", currency="USD")
+    db.add(usd)
+    db.flush()
+    for account in [ledger.bank, usd.id]:
+        for month, amount in [(-4, "500"), (-3, "500"), (-2, "500"), (-1, "2500")]:
+            _seed_expense(db, ledger, amount, _shift_month(TODAY, month), account_id=account)
+    rupees = ad.detect_spending_increase(db, ledger.user, "INR", today=TODAY)[0]
+    dollars = ad.detect_spending_increase(db, ledger.user, "USD", today=TODAY)[0]
+    assert rupees.dedupe_key != dollars.dedupe_key
+    assert rupees.id == f"spending-increase:{_shift_month(TODAY, -1)}"
+    assert reviews.aggregate_id("category:X", "USD") != reviews.aggregate_id("category:X", "INR")
+
+
 def test_anomaly_persistence_ack_dismiss_and_history(db, ledger):
     for month in range(6, 0, -1):
         _seed_expense(db, ledger, "100.00", _shift_month(TODAY, -month).replace(day=10))
@@ -230,6 +244,35 @@ def test_anomaly_persistence_ack_dismiss_and_history(db, ledger):
     history = reviews.history(db, ledger.user, ad.PREFIX)
     assert any(entry["id"] == finding.id and entry["dismissed"] for entry in history)
     assert reviews.resolve(db, uuid4(), finding.dedupe_key, lock=False) is None
+
+
+def test_subscription_estimates_match_active_costs_and_trial_expiry(db, ledger, monkeypatch):
+    monkeypatch.setattr(sr.schedules, "today", lambda db, uid: TODAY)
+    for name, status, end in [
+        ("Weekly", "ACTIVE", None),
+        ("Trial", "TRIAL", TODAY + timedelta(days=1)),
+        ("Paused", "PAUSED", None),
+    ]:
+        db.add(
+            Subscription(
+                user_id=ledger.user,
+                name=name,
+                status=status,
+                trial_end_date=end,
+                amount=Decimal("84.00"),
+                currency="INR",
+                billing_cycle="WEEKLY",
+                start_date=_shift_month(TODAY, -1),
+                next_renewal_date=TODAY + timedelta(days=2),
+            )
+        )
+    db.flush()
+    active = sr.recommend_subscription_savings(db, ledger.user, today=TODAY)
+    assert [item.title for item in active] == ["Review subscription: Weekly"]
+    costs = sr.schedules.costs(db, ledger.user)["INR"]
+    assert active[0].estimated_potential_savings == costs["monthly"] == Decimal("365.00")
+    expired = sr.recommend_subscription_savings(db, ledger.user, today=TODAY + timedelta(days=1))
+    assert len(expired) == 2
 
 
 @pytest.mark.parametrize("priority", ["high", "medium", "low"])

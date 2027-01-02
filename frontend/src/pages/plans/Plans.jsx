@@ -155,7 +155,7 @@ export default function Plans({ resource, title }) {
         <Field label="From"><input type="date" name="date_from" className="input" defaultValue={filters.date_from} /></Field>
         <Field label="To"><input type="date" name="date_to" className="input" defaultValue={filters.date_to} /></Field>
         <div className="row"><button className="btn btn-secondary">Apply</button>
-          <button className="btn btn-secondary" type="button" onClick={() => setParams({})}>Clear</button></div>
+          <button className="btn btn-secondary" type="reset" onClick={() => setParams({})}>Clear</button></div>
       </form>
       {filters.id && <Link className="text-link" to={`/${resource}`}>Show all {resource}</Link>}
       <QueryState query={plans} label={resource} />

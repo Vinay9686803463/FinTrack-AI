@@ -71,6 +71,13 @@ test('anomalies detects, filters, acknowledges and persists review history', asy
   await expect(page.getByRole('heading', { name: 'Unusual spending', level: 1 })).toBeVisible()
   await expect(page.getByRole('cell', { name: /Unusually large expense: Laptop spike/ }).first()).toBeVisible()
   await expect(page.locator('tbody').first()).toContainText('historical average')
+  await page.getByRole('button', { name: 'Refresh signals' }).click()
+  await expect(page.getByText('Signals refreshed.')).toBeVisible()
+  await page.getByLabel('Currency', { exact: true }).fill('us')
+  await expect(page.getByRole('button', { name: 'Refresh signals' })).toBeDisabled()
+  await page.getByLabel('Currency', { exact: true }).fill('usd')
+  await expect(page.getByText(/No unusual spending signals/)).toBeVisible()
+  await page.getByLabel('Currency', { exact: true }).fill('inr')
 
   await page.getByRole('combobox', { name: 'Severity', exact: true }).selectOption('low')
   await expect(page.getByText(/No unusual spending signals/)).toBeVisible()

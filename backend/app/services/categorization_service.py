@@ -240,7 +240,7 @@ def suggest_with_fallback(
     ai: AIService | None = None,
 ) -> Suggestion | None:
     suggestion = suggest(db, user_id, transaction)
-    if suggestion is not None or ai is None:
+    if suggestion is not None or ai is None or transaction.is_void:
         return suggestion
     try:
         return ai_suggest(db, ai, user_id=user_id, transaction=transaction)
