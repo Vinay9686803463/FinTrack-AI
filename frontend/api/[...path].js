@@ -1,3 +1,4 @@
+/* global process */
 export const config = { runtime: 'edge' }
 
 const HOP_BY_HOP = new Set([
