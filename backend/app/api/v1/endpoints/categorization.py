@@ -4,12 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.api.dependencies import DB, Verified, csrf
 from app.models import Category, Transaction
-from app.repositories.ownership import require_owned
+from app.repositories import finance_repository as repo
+from app.repositories.ownership import ResourceNotFound, require_owned
 from app.schemas.categorization import (
     AcceptCategorizationRequest,
     BulkCategorizeRequest,
     CategorizePreviewRequest,
     CategorySuggestionOut,
+    ConfirmCategories,
     MerchantPreferenceCreate,
     MerchantPreferenceOut,
 )
@@ -49,7 +51,11 @@ def categorize(
 @router.post("/categorize/preview", response_model=CategorySuggestionOut)
 def categorize_preview(data: CategorizePreviewRequest, db: DB, user: Verified):
     suggestion = svc.suggest_for_text(
-        db, user.id, merchant_name=data.merchant_name, description=data.description
+        db,
+        user.id,
+        merchant_name=data.merchant_name,
+        description=data.description,
+        category_type=data.transaction_type,
     )
     if suggestion is None:
         return CategorySuggestionOut(transaction_id=UUID(int=0))
@@ -78,6 +84,17 @@ def accept(data: AcceptCategorizationRequest, db: DB, user: Verified):
             status_code=409, detail="No categorization suggestion available."
         ) from None
     return _to_out(suggestion, data.transaction_id)
+
+
+@router.post("/categorize/accept-bulk", response_model=list[CategorySuggestionOut])
+def accept_bulk(data: ConfirmCategories, db: DB, user: Verified):
+    try:
+        applied = svc.accept_suggestions(db, user.id, data.categories)
+    except ResourceNotFound:
+        raise
+    except LookupError:
+        raise repo.Conflict("No categorization suggestion available.") from None
+    return [_to_out(item, item.transaction_id) for item in applied]
 
 
 @router.post("/categorize/reject", response_model=CategorySuggestionOut)
@@ -116,7 +133,9 @@ def preferences(db: DB, user: Verified):
 def set_preference(data: MerchantPreferenceCreate, db: DB, user: Verified):
     if not svc.normalize_merchant(data.merchant):
         raise HTTPException(status_code=422, detail="merchant must contain letters or numbers")
-    category = require_owned(db, Category, user.id, data.category_id)
+    category = repo.category(db, user.id, data.category_id, lock=True)
+    if not category.is_active:
+        raise repo.Conflict("Cannot use an archived category.")
     preference = svc.set_preference(db, user.id, data.merchant, data.category_id)
     return MerchantPreferenceOut(
         merchant_key=preference.merchant_key,

@@ -63,9 +63,16 @@ test('categorization suggestions, preferences and bulk preview', async ({ page }
   await expect(bulk).toBeVisible()
   await bulk.getByRole('button', { name: 'Preview suggestions' }).click()
   await expect(bulk.getByText(/Transport/).first()).toBeVisible()
+  // A preview is consent for exactly the selected rows, even when the count stays the same.
+  await page.getByLabel('Select Another cab').check()
+  await page.getByLabel('Select Cab ride').uncheck()
+  await expect(bulk.getByRole('button', { name: /Apply .* suggestion/ })).toHaveCount(0)
+  await bulk.getByRole('button', { name: 'Preview suggestions' }).click()
+  await expect(bulk.getByText(/Transport/).first()).toBeVisible()
   page.once('dialog', (d) => d.accept())
   await bulk.getByRole('button', { name: /Apply .* suggestion/ }).click()
   await expect(page.getByText('Suggestions applied.')).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'Another cab' })).toContainText('Transport')
 
   // Merchant preference management
   await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Categories' }).click()

@@ -179,7 +179,7 @@ def _finding(
         amount=_money(amount) if amount is not None else None,
         entity_type=entity_type,
         entity_id=entity_id,
-        action_url=f"/transactions?id={entity_id}" if entity_type == "TRANSACTION" else None,
+        action_url=f"/transactions/{entity_id}" if entity_type == "TRANSACTION" else None,
         dedupe_key=key,
     )
 
@@ -627,6 +627,33 @@ def get_user_anomalies(
     }
 
 
+def _persist(db: Session, user_id: UUID, item: Anomaly) -> int:
+    return reviews.persist(
+        db,
+        user_id,
+        key=item.dedupe_key,
+        notification_type="UNUSUAL_SPENDING",
+        title=item.title,
+        message=f"{item.explanation} {item.historical_comparison}",
+        entity_type=item.entity_type,
+        entity_id=item.entity_id,
+        action_url=item.action_url,
+    )
+
+
+def review_key(db: Session, user_id: UUID, ident: str, currency: str) -> str:
+    """A first review may precede generation. Only materialize a current owner finding."""
+    key = reviews.dedupe_key(PREFIX, ident)
+    if reviews.resolve(db, user_id, key, lock=False) is None:
+        groups = detect_all_user_anomalies(db, user_id, currency)
+        for group in groups.values():
+            for item in group:
+                if item.id == ident:
+                    _persist(db, user_id, item)
+                    return key
+    return key
+
+
 def persist_user_anomalies(
     db: Session,
     user_id: UUID,
@@ -639,17 +666,7 @@ def persist_user_anomalies(
     items = [item for group in grouped.values() for item in group]
     new_keys = []
     for item in items:
-        if reviews.persist(
-            db,
-            user_id,
-            key=item.dedupe_key,
-            notification_type="UNUSUAL_SPENDING",
-            title=item.title[:200],
-            message=f"{item.explanation} {item.historical_comparison}",
-            entity_type=item.entity_type,
-            entity_id=item.entity_id,
-            action_url=item.action_url,
-        ):
+        if _persist(db, user_id, item):
             new_keys.append(item.dedupe_key)
     reviews.deliver(db, user_id, new_keys)
     created = len(new_keys)

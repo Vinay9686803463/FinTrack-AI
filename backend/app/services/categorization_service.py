@@ -8,11 +8,15 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import AIMerchantPreference, Category, Transaction
+from app.models import AIMerchantPreference, Category, Transaction, User
+from app.repositories import finance_repository as repo
+from app.repositories.ownership import require_owned
+from app.schemas.finance import TransactionUpdate
+from app.services import finance_service
 from app.services.ai_service import AIService, AIUnavailable
 
 MAX_BULK_IDS = 100
@@ -50,13 +54,23 @@ class Suggestion:
     source: str | None = None
 
 
-def _user_categories(db: Session, user_id: UUID) -> dict[UUID, Category]:
-    return {
-        category.id: category
-        for category in db.scalars(
-            select(Category).where(Category.user_id == user_id, Category.is_active.is_(True))
-        ).all()
-    }
+def _user_categories(db: Session, user_id: UUID, kind: str | None = None) -> dict[UUID, Category]:
+    query = select(Category).where(
+        or_(Category.user_id == user_id, Category.user_id.is_(None)), Category.is_active.is_(True)
+    )
+    if kind:
+        query = query.where(Category.category_type == kind)
+    # A private category wins when resolving duplicate names for a rule.
+    rows = db.scalars(query.order_by(Category.is_default.desc(), Category.id))
+    return {category.id: category for category in rows}
+
+
+def _rule_categories(categories: dict[UUID, Category]) -> dict[str, Category]:
+    by_name = {c.name: c for c in categories.values() if c.category_type == "EXPENSE"}
+    for rule, default in (("Transport", "Transportation"), ("Housing", "Rent")):
+        if default in by_name:
+            by_name.setdefault(rule, by_name[default])
+    return by_name
 
 
 def _preference(db: Session, user_id: UUID, merchant_key: str) -> AIMerchantPreference | None:
@@ -79,6 +93,8 @@ def _history_counts(db: Session, user_id: UUID, transaction: Transaction) -> dic
         select(Transaction).where(
             Transaction.user_id == user_id,
             Transaction.id != transaction.id,
+            Transaction.transaction_type == transaction.transaction_type,
+            Transaction.is_void.is_(False),
             Transaction.category_id.is_not(None),
         )
     ).all()
@@ -99,8 +115,10 @@ def suggest(db: Session, user_id: UUID, transaction: Transaction) -> Suggestion 
     Precedence: user-approved merchant preferences > historical patterns >
     deterministic keyword rules. Suggestions never modify data.
     """
-    categories = _user_categories(db, user_id)
-    categories_by_name = {category.name: category for category in categories.values()}
+    if transaction.is_void:
+        return None
+    categories = _user_categories(db, user_id, transaction.transaction_type)
+    categories_by_name = _rule_categories(categories)
     merchant_key = normalize_merchant(transaction.merchant_name)
     if not merchant_key:
         merchant_key = normalize_merchant(transaction.description)
@@ -165,7 +183,7 @@ def ai_suggest(
     transaction: Transaction,
 ) -> Suggestion | None:
     """Optional Gemini fallback. Only call after deterministic methods return None."""
-    categories = _user_categories(db, user_id)
+    categories = _user_categories(db, user_id, transaction.transaction_type)
     if not categories:
         return None
     allowed = {category.name for category in categories.values()}
@@ -237,7 +255,7 @@ def _suggest_from_preloaded(
     merchant_name: str | None,
     description: str | None,
 ) -> Suggestion | None:
-    categories_by_name = {category.name: category for category in categories.values()}
+    categories_by_name = _rule_categories(categories)
     merchant_key = normalize_merchant(merchant_name)
     if not merchant_key:
         merchant_key = normalize_merchant(description)
@@ -273,9 +291,7 @@ def _suggest_from_preloaded(
 def preload_suggestion_context(
     db: Session, user_id: UUID, *, merchant_keys: set[str], category_type: str | None = None
 ) -> tuple[dict[UUID, Category], dict[str, AIMerchantPreference]]:
-    categories = _user_categories(db, user_id)
-    if category_type:
-        categories = {cid: c for cid, c in categories.items() if c.category_type == category_type}
+    categories = _user_categories(db, user_id, category_type)
     preferences: dict[str, AIMerchantPreference] = {}
     keys = {k for k in merchant_keys if k}
     if keys:
@@ -342,21 +358,30 @@ def categorize_transactions(
     return suggestions
 
 
-def accept_suggestion(db: Session, user_id: UUID, transaction_id: UUID) -> Suggestion:
-    """Apply the suggestion for a transaction by setting its category."""
-    transaction = db.get(Transaction, transaction_id)
-    if transaction is None or transaction.user_id != user_id:
-        raise LookupError("Transaction not found")
-    suggestion = suggest(db, user_id, transaction)
-    if suggestion is None or suggestion.category_id is None:
-        raise LookupError("No categorization suggestion available")
-    available = _user_categories(db, user_id)
-    if suggestion.category_id not in available:
-        raise LookupError("Suggested category is not available")
-    transaction.category_id = suggestion.category_id
+def accept_suggestions(
+    db: Session, user_id: UUID, expected: dict[UUID, UUID | None]
+) -> list[Suggestion]:
+    """Validate the entire preview before any update can change another row's history."""
+    actor = db.get(User, user_id)
+    suggestions = []
+    for key in sorted(expected):
+        transaction = require_owned(db, Transaction, user_id, key, lock=True)
+        suggestion = suggest(db, user_id, transaction)
+        if suggestion is None or suggestion.category_id is None:
+            raise LookupError("No categorization suggestion available")
+        if expected[key] is not None and suggestion.category_id != expected[key]:
+            raise repo.Conflict("Suggestions changed. Preview again before applying.")
+        suggestions.append(suggestion)
+    for item in suggestions:
+        finance_service.update_transaction(
+            db, actor, item.transaction_id, TransactionUpdate(category_id=item.category_id)
+        )
     db.commit()
-    db.refresh(transaction)
-    return suggestion
+    return suggestions
+
+
+def accept_suggestion(db: Session, user_id: UUID, transaction_id: UUID) -> Suggestion:
+    return accept_suggestions(db, user_id, {transaction_id: None})[0]
 
 
 def get_preference(db: Session, user_id: UUID, merchant_key: str) -> AIMerchantPreference | None:

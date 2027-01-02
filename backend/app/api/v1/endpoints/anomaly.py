@@ -56,9 +56,9 @@ def anomaly_for_transaction(
 
 
 @router.post("/{anomaly_id}/acknowledge")
-def acknowledge_anomaly(db: DB, user: Verified, anomaly_id: str):
+def acknowledge_anomaly(db: DB, user: Verified, anomaly_id: str, currency: Currency = "INR"):
     """Persist acknowledgment for one finding owned by the signed-in user."""
-    key = reviews.dedupe_key(ad.PREFIX, anomaly_id)
+    key = ad.review_key(db, user.id, anomaly_id, currency)
     row = reviews.acknowledge(db, user.id, key)
     if row is None:
         raise HTTPException(status_code=404, detail="Anomaly not found")
@@ -66,9 +66,9 @@ def acknowledge_anomaly(db: DB, user: Verified, anomaly_id: str):
 
 
 @router.post("/{anomaly_id}/dismiss")
-def dismiss_anomaly(db: DB, user: Verified, anomaly_id: str):
+def dismiss_anomaly(db: DB, user: Verified, anomaly_id: str, currency: Currency = "INR"):
     """Persist dismissal of one finding as a false positive."""
-    key = reviews.dedupe_key(ad.PREFIX, anomaly_id)
+    key = ad.review_key(db, user.id, anomaly_id, currency)
     row = reviews.dismiss(db, user.id, key)
     if row is None:
         raise HTTPException(status_code=404, detail="Anomaly not found")

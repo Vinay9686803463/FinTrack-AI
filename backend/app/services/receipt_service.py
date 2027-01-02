@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Account, Category, Receipt, Transaction, User
+from app.models import Account, Receipt, Transaction, User
 from app.repositories import finance_repository as repo
 from app.repositories.ownership import owned
 from app.schemas.finance import TransactionCreate
@@ -220,7 +220,7 @@ def confirm_receipt_transaction(
     if receipt.transaction_id is not None:
         return receipt
     account = repo.record(session, Account, actor.id, data.account_id, lock=True)
-    category = repo.record(session, Category, actor.id, data.category_id, lock=True)
+    category = repo.category(session, actor.id, data.category_id, lock=True)
     if not account.is_active:
         raise repo.FinanceError("Selected account is archived.")
     if not category.is_active:

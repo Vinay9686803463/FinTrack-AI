@@ -414,6 +414,40 @@ async def test_insight_api_routes(app, engine, path, expected_status):
         assert response.status_code == expected_status, response.text
 
 
+async def test_first_review_from_live_results_is_private_and_needs_no_generate(app, engine):
+    h.account(engine)
+    spike_id = _api_seed(engine)
+    h.account(engine, email="other@example.com")
+    async with h.client(app) as owner, h.client(app) as other:
+        await h.login(owner)
+        await h.login(other, email="other@example.com")
+        findings = (await owner.get("anomaly/user")).json()["anomalies"]
+        spike = next(
+            row for row in findings[ad.ANOMALY_LARGE_EXPENSE] if row["entity_id"] == spike_id
+        )
+        items = (await owner.get("savings-recs")).json()["items"]
+        subscription = next(row for row in items if row["type"] == "SUBSCRIPTION_REVIEW")
+        for resource, item, action, flag in [
+            ("anomaly", spike, "acknowledge", "acknowledged"),
+            ("savings-recs", subscription, "dismiss", "dismissed"),
+        ]:
+            assert item["review_id"] is None
+            path = f"{resource}/{item['id']}/{action}"
+            history = f"{resource}/history"
+            assert (await other.post(path)).status_code == 404
+            assert (await owner.post(path, params={"currency": "USD"})).status_code == 404
+            assert (await owner.get(history)).json()["items"] == []
+            first = await owner.post(path)
+            assert first.status_code == 200
+            assert first.json()["review"][flag]
+            assert (await owner.post(path)).json() == first.json()
+            rows = (await owner.get(history)).json()["items"]
+            assert len(rows) == 1 and rows[0]["id"] == item["id"] and rows[0][flag]
+            assert (await other.get(history)).json()["items"] == []
+        assert spike["action_url"] == f"/transactions/{spike_id}"
+        assert (await owner.get("notifications")).json()["unread_count"] == 0
+
+
 async def test_insight_review_persistence_via_api(app, engine):
     h.account(engine)
     spike_id = _api_seed(engine)

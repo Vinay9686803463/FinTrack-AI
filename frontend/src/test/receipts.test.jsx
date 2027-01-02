@@ -85,6 +85,23 @@ describe('Receipts', () => {
     expect(svc.confirmReceipt).not.toHaveBeenCalled()
   })
 
+  it('keeps the draft and confirmation attached to the selected receipt', async () => {
+    state.receipts.push({ ...state.receipts[0], id: 'r2', original_filename: 'second.png',
+      extracted_amount: '17.25', merchant_name: 'Second shop' })
+    render(<MemoryRouter><Receipts /></MemoryRouter>)
+    const reviews = screen.getAllByRole('button', { name: 'Review' })
+    await userEvent.click(reviews[0])
+    await userEvent.type(screen.getByLabelText('Merchant'), 'First shop')
+    await userEvent.type(screen.getByLabelText('Total'), '99')
+    await userEvent.click(reviews[1])
+    expect(screen.getByLabelText('Merchant')).toHaveValue('Second shop')
+    expect(screen.getByLabelText('Total')).toHaveValue('17.25')
+    await userEvent.click(screen.getByRole('button', { name: 'Save review' }))
+    expect(svc.reviewReceipt).toHaveBeenCalledWith('r2', {
+      extraction: expect.objectContaining({ merchant_name: 'Second shop', total_amount: '17.25' }),
+    })
+  })
+
   it('shows consent notice and retry extraction label for failed receipt', async () => {
     state.receipts = [{ id: 'r2', original_filename: 'bad.png', content_type: 'image/png', size_bytes: 100, processing_status: 'FAILED', extracted_data: { warnings: ['Total amount was not confidently detected. Please review.'] }, merchant_name: null, transaction_id: null, extracted_amount: null, extracted_date: null }]
     state.aiStatus = { consent_granted: false, receipt_demo: true }

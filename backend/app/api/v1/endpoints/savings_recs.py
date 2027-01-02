@@ -53,9 +53,11 @@ def generate_recommendations(db: DB, user: Verified, currency: Currency = "INR")
 
 
 @router.post("/{recommendation_id}/acknowledge")
-def acknowledge_recommendation(db: DB, user: Verified, recommendation_id: str):
+def acknowledge_recommendation(
+    db: DB, user: Verified, recommendation_id: str, currency: Currency = "INR"
+):
     """Persist acknowledgment for one recommendation owned by the signed-in user."""
-    key = reviews.dedupe_key(sr.PREFIX, recommendation_id)
+    key = sr.review_key(db, user.id, recommendation_id, currency)
     row = reviews.acknowledge(db, user.id, key)
     if row is None:
         raise HTTPException(status_code=404, detail="Recommendation not found")
@@ -67,9 +69,11 @@ def acknowledge_recommendation(db: DB, user: Verified, recommendation_id: str):
 
 
 @router.post("/{recommendation_id}/dismiss")
-def dismiss_recommendation(db: DB, user: Verified, recommendation_id: str):
+def dismiss_recommendation(
+    db: DB, user: Verified, recommendation_id: str, currency: Currency = "INR"
+):
     """Persist dismissal of one recommendation as not applicable."""
-    key = reviews.dedupe_key(sr.PREFIX, recommendation_id)
+    key = sr.review_key(db, user.id, recommendation_id, currency)
     row = reviews.dismiss(db, user.id, key)
     if row is None:
         raise HTTPException(status_code=404, detail="Recommendation not found")

@@ -413,6 +413,31 @@ def list_recommendations(
     }
 
 
+def _persist(db: Session, user_id: UUID, item: Recommendation) -> int:
+    return reviews.persist(
+        db,
+        user_id,
+        key=item.dedupe_key,
+        notification_type="SYSTEM",
+        title=item.title,
+        message=item.explanation,
+        entity_type=item.entity_type,
+        entity_id=item.entity_id,
+        action_url=item.action_url,
+    )
+
+
+def review_key(db: Session, user_id: UUID, ident: str, currency: str) -> str:
+    """Persist only the reviewed recommendation, without generating inbox deliveries."""
+    key = reviews.dedupe_key(PREFIX, ident)
+    if reviews.resolve(db, user_id, key, lock=False) is None:
+        for item in generate_all_recommendations(db, user_id, currency):
+            if item.id == ident:
+                _persist(db, user_id, item)
+                break
+    return key
+
+
 def persist_recommendations(
     db: Session,
     user_id: UUID,
@@ -424,17 +449,7 @@ def persist_recommendations(
     items = generate_all_recommendations(db, user_id, currency, today=today)
     new_keys = []
     for item in items:
-        if reviews.persist(
-            db,
-            user_id,
-            key=item.dedupe_key,
-            notification_type="SYSTEM",
-            title=item.title[:200],
-            message=item.explanation,
-            entity_type=item.entity_type,
-            entity_id=item.entity_id,
-            action_url=item.action_url,
-        ):
+        if _persist(db, user_id, item):
             new_keys.append(item.dedupe_key)
     reviews.deliver(db, user_id, new_keys)
     created = len(new_keys)

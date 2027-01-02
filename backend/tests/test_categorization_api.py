@@ -110,3 +110,88 @@ async def test_accept_reject_and_manual_preservation(app, engine):
         assert rejected.status_code == 200
         assert rejected.json()["source"] == "manual"
         assert rejected.json()["category_id"] == transport.json()["id"]
+
+
+@pytest.mark.parametrize("blocked", ["void", "archived", "wrong_type"])
+async def test_categorization_cannot_bypass_ledger_rules(app, engine, blocked):
+    h.account(engine)
+    async with h.client(app) as c:
+        await h.login(c)
+        tx, original = await _make_tx(c)
+        kind = "INCOME" if blocked == "wrong_type" else "EXPENSE"
+        category = await c.post("categories", json={"name": "Transport", "category_type": kind})
+        assert category.status_code == 201
+        if blocked == "void":
+            assert (await c.delete(f"transactions/{tx['id']}")).is_success
+        elif blocked == "archived":
+            assert (await c.post(f"accounts/{tx['account_id']}/archive")).is_success
+        rejected = await c.post("ai/categorize/accept", json={"transaction_id": tx["id"]})
+        assert rejected.status_code in {400, 409}
+        assert (await c.get(f"transactions/{tx['id']}")).json()["category_id"] == original["id"]
+        if blocked == "wrong_type":
+            preview = await c.post(
+                "ai/categorize/preview",
+                json={"merchant_name": "Uber", "transaction_type": "EXPENSE"},
+            )
+            assert preview.status_code == 200 and preview.json()["category_id"] is None
+
+
+async def test_default_category_preference_is_type_matched_and_private(app, engine):
+    from sqlalchemy.orm import Session
+
+    from app.db.seed import seed_categories
+
+    with Session(engine) as db, db.begin():
+        seed_categories(db)
+    h.account(engine)
+    h.account(engine, email="other@example.com")
+    async with h.client(app) as owner, h.client(app) as other:
+        await h.login(owner)
+        await h.login(other, email="other@example.com")
+        categories = (await owner.get("categories")).json()
+        groceries = next(c for c in categories if c["name"] == "Groceries")
+        pref = {"merchant": "Test Co", "category_id": groceries["id"]}
+        assert (await owner.post("ai/merchant-preferences", json=pref)).status_code == 200
+        assert (await other.get("ai/merchant-preferences")).json() == []
+        for kind, expected in [("INCOME", None), ("EXPENSE", groceries["id"])]:
+            preview = await owner.post(
+                "ai/categorize/preview", json={"merchant_name": "Test Co", "transaction_type": kind}
+            )
+            assert preview.status_code == 200 and preview.json()["category_id"] == expected
+
+
+async def test_bulk_accept_requires_current_owned_preview_and_commits_together(app, engine):
+    h.account(engine)
+    h.account(engine, email="other@example.com")
+    async with h.client(app) as owner, h.client(app) as other:
+        await h.login(owner)
+        await h.login(other, email="other@example.com")
+        tx, original = await _make_tx(owner)
+        transport = await owner.post(
+            "categories", json={"name": "Transport", "category_type": "EXPENSE"}
+        )
+        second = await owner.post(
+            "transactions",
+            json={
+                "account_id": tx["account_id"],
+                "category_id": original["id"],
+                "title": "Metro",
+                "amount": "42.39",
+                "transaction_type": "EXPENSE",
+                "transaction_date": "2026-01-03",
+                "merchant_name": "Metro",
+            },
+        )
+        ids = [tx["id"], second.json()["id"]]
+        path = "ai/categorize/accept-bulk"
+        selected = dict.fromkeys(ids, transport.json()["id"])
+        assert (await other.post(path, json={"categories": selected})).status_code == 404
+        stale = {**selected, ids[1]: original["id"]}
+        assert (await owner.post(path, json={"categories": stale})).status_code == 409
+        for key in ids:
+            assert (await owner.get(f"transactions/{key}")).json()["category_id"] == original["id"]
+        applied = await owner.post(path, json={"categories": selected})
+        assert applied.status_code == 200
+        assert {s["transaction_id"]: s["category_id"] for s in applied.json()} == selected
+        for key in ids:
+            assert (await owner.get(f"transactions/{key}")).json()["category_id"] == selected[key]

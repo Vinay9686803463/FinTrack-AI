@@ -80,8 +80,16 @@ test('savings insights generates, reviews and persists history', async ({ page }
 
   await page.getByRole('button', { name: 'Acknowledge' }).first().click()
   await expect(page.getByRole('cell', { name: 'Acknowledged' }).first()).toBeVisible()
+  const history = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Review history' }) })
+  await expect(history.getByRole('cell', { name: 'Acknowledged' })).toBeVisible()
   await page.getByRole('button', { name: 'Dismiss' }).first().click()
   await expect(page.getByRole('cell', { name: 'Dismissed' }).first()).toBeVisible()
+  await expect(history.getByRole('cell', { name: 'Dismissed' })).toBeVisible()
+  await page.getByLabel('Review status').selectOption('acknowledged')
+  await expect(page.getByText(/No savings recommendations/)).toBeVisible()
+  await page.getByLabel('Review status').selectOption('dismissed')
+  await page.getByText('Assumptions', { exact: true }).click()
+  await expect(page.locator('details li').first()).toBeVisible()
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Review history', level: 2 })).toBeVisible()

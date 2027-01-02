@@ -256,7 +256,7 @@ def confirm(db, user, key, decisions):
                 category = db.scalar(
                     select(Category).where(
                         Category.id == overrides[n],
-                        Category.user_id == user.id,
+                        or_(Category.user_id == user.id, Category.user_id.is_(None)),
                         Category.is_active.is_(True),
                         Category.category_type == draft_data["transaction_type"],
                     )
