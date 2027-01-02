@@ -50,7 +50,7 @@ class RateLimiter:
                 rest_retries=0,
                 allow_telemetry=False,
             )
-        elif settings.app_env not in ("development", "test"):
+        elif settings.app_env not in ("development", "test") and not settings.preview_safe_mode:
             raise ValueError("A shared limiter is required")
         self._lock = Lock()
         self._windows: dict[str, tuple[int, float]] = {}

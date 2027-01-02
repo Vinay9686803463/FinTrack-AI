@@ -1,3 +1,4 @@
+import os
 import re
 import secrets
 from ipaddress import IPv4Address, IPv6Address
@@ -75,7 +76,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "FinTrack AI API"
-    app_env: Literal["development", "test", "staging", "production"] = "development"
+    app_env: Literal["development", "test", "preview", "staging", "production"] = "development"
     debug: bool = False
     frontend_url: Origin = AnyHttpUrl("http://localhost:5174")
     backend_url: Origin = AnyHttpUrl("http://localhost:8001")
@@ -136,6 +137,7 @@ class Settings(BaseSettings):
     receipt_s3_read_timeout: int = Field(default=20, ge=2, le=120)
     cron_secret: SecretStr | None = None
     request_max_body_bytes: int = Field(default=6 * 1024 * 1024, ge=1024, le=12 * 1024 * 1024)
+    preview_safe_mode: bool = False
 
     @field_validator("receipt_s3_bucket")
     @classmethod
@@ -194,7 +196,37 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def secure_configuration(self) -> Self:
-        deployed = self.app_env in ("staging", "production")
+        deployed = self.app_env in ("preview", "staging", "production")
+        preview = self.app_env == "preview" and self.preview_safe_mode
+        if self.preview_safe_mode and self.app_env == "production":
+            raise ValueError("Unsafe deployment settings: PREVIEW_SAFE_MODE is not allowed in production")
+        preview = bool(self.preview_safe_mode)
+        vercel_env = (os.getenv("VERCEL_ENV") or "").strip().lower()
+        if preview:
+            # Fail closed: preview mode is only for Vercel preview deployments or tests.
+            if self.app_env == "test":
+                pass
+            elif vercel_env != "preview":
+                raise ValueError(
+                    "Unsafe deployment settings: PREVIEW_SAFE_MODE requires Vercel preview environment"
+                )
+            # Prevent preview from using production/shared integration resources.
+            self.upstash_redis_rest_url = None
+            self.upstash_redis_rest_token = None
+            self.smtp_host = None
+            self.smtp_username = None
+            self.smtp_password = None
+            self.smtp_from_email = None
+            self.google_client_id = None
+            self.google_client_secret = None
+            self.google_redirect_uri = None
+            self.gemini_api_key = None
+            self.cron_secret = None
+            self.receipt_storage_backend = "local"
+            self.receipt_s3_bucket = None
+            self.receipt_s3_endpoint_url = None
+            self.receipt_s3_access_key_id = None
+            self.receipt_s3_secret_access_key = None
         if not self.jwt_secret_key and not deployed:
             # A clean checkout can serve health probes before dev_secret is run.
             self.jwt_secret_key = SecretStr(secrets.token_urlsafe(64))
@@ -272,14 +304,16 @@ class Settings(BaseSettings):
                 issues.append("DIRECT_DATABASE_URL")
             if not self.cookie_secure:
                 issues.append("COOKIE_SECURE=true")
-            if not (self.upstash_redis_rest_url and self.upstash_redis_rest_token):
+            if not preview and not (self.upstash_redis_rest_url and self.upstash_redis_rest_token):
                 issues.append("UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN")
-            if not (self.smtp_host and self.smtp_username and self.smtp_password):
+            if not preview and not (self.smtp_host and self.smtp_username and self.smtp_password):
                 issues.append("SMTP_HOST/SMTP_USERNAME/SMTP_PASSWORD")
-            if not self.cron_secret:
+            if not preview and not self.cron_secret:
                 issues.append("CRON_SECRET")
-            if self.receipt_storage_backend != "s3":
+            if not preview and self.receipt_storage_backend != "s3":
                 issues.append("RECEIPT_STORAGE_BACKEND=s3")
+            if preview and self.receipt_storage_backend != "local":
+                issues.append("PREVIEW_SAFE_MODE requires local receipt storage")
             if self.backend_url.scheme != "https":
                 issues.append("BACKEND_URL=https")
             if self.frontend_url.scheme != "https":
