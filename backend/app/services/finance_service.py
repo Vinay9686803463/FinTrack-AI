@@ -4,7 +4,7 @@ All money is Decimal from validated strings. Balances are always derived from
 the authoritative ledger; nothing is persisted as a cached total.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -718,6 +718,18 @@ def attach_receipt(
     return receipt
 
 
+RECEIPT_PROCESSING_TIMEOUT = timedelta(minutes=5)
+
+
+def receipt_status(receipt: Receipt) -> str:
+    # A stopped extraction worker cannot clear PROCESSING. Allow a retry after
+    # the provider's maximum two-minute timeout and an additional grace period.
+    if receipt.processing_status != "PROCESSING":
+        return receipt.processing_status
+    cutoff = datetime.now(UTC) - RECEIPT_PROCESSING_TIMEOUT
+    return "FAILED" if receipt.updated_at < cutoff else "PROCESSING"
+
+
 def receipt_payload(receipt: Receipt) -> dict:
     return {
         "id": receipt.id,
@@ -725,7 +737,7 @@ def receipt_payload(receipt: Receipt) -> dict:
         "original_filename": receipt.original_filename,
         "content_type": receipt.content_type,
         "size_bytes": receipt.size_bytes,
-        "processing_status": receipt.processing_status,
+        "processing_status": receipt_status(receipt),
         "merchant_name": receipt.merchant_name,
         "extracted_date": receipt.extracted_date,
         "extracted_amount": receipt.extracted_amount,

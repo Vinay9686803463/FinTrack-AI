@@ -61,6 +61,9 @@ async def test_receipt_upload_extract_review_confirm_flow(app, engine):
             f"receipts/{rid}/review",
             json={
                 "extraction": {
+                    "account_id": acc["id"],
+                    "category_id": cat["id"],
+                    "title": "Lunch draft",
                     "merchant_name": "Shop",
                     "receipt_number": "R1",
                     "transaction_date": "2026-01-02",
@@ -78,7 +81,12 @@ async def test_receipt_upload_extract_review_confirm_flow(app, engine):
             },
         )
         assert rev.status_code == 200
+        draft = (await c.get(f"receipts/{rid}")).json()["extracted_data"]
+        assert draft["account_id"] == acc["id"]
+        assert draft["category_id"] == cat["id"]
+        assert draft["title"] == "Lunch draft"
         payload = {
+            "extraction": {**draft, "notes": "Edited before confirming", "total_amount": "2.00"},
             "account_id": acc["id"],
             "category_id": cat["id"],
             "title": "Shop receipt",
@@ -107,6 +115,9 @@ async def test_receipt_upload_extract_review_confirm_flow(app, engine):
         saved = (await c.get(f"receipts/{rid}")).json()
         assert saved["extracted_data"]["confirmed_transaction_id"] == tx_id
         assert saved["extracted_data"]["merchant_name"] == "Shop"
+        assert saved["extracted_data"]["title"] == "Shop receipt"
+        assert saved["extracted_data"]["total_amount"] == "10.00"
+        assert saved["extracted_data"]["notes"] == "Edited before confirming"
         linked = (await c.get(f"transactions/{tx_id}/receipts")).json()[0]
         assert linked["merchant_name"] == "Shop"
         assert linked["extracted_amount"] == "10.00"
@@ -117,6 +128,8 @@ async def test_receipt_upload_extract_review_confirm_flow(app, engine):
             f"receipts/{rid}/review", json={"extraction": {"total_amount": "9.991"}}
         )
         assert invalid_review.status_code == 422
+        reviewed = await c.patch(f"receipts/{rid}/review", json={"extraction": draft})
+        assert reviewed.json()["extracted_data"]["confirmed_transaction_id"] == tx_id
 
 
 async def test_receipt_extract_requires_consent_for_ai_provider(app, engine):
@@ -171,6 +184,10 @@ async def test_receipt_confirm_rejects_other_user_account(app, engine):
         png = _png_bytes()
         up = await c.post("receipts/upload", files={"file": ("r.png", png, "image/png")})
         rid = up.json()["id"]
+        review = await c.patch(
+            f"receipts/{rid}/review", json={"extraction": {"account_id": other_acc_id}}
+        )
+        assert review.status_code == 404
         conf = await c.post(
             f"receipts/{rid}/confirm",
             json={

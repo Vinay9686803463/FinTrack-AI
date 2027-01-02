@@ -35,7 +35,9 @@ function moneyStr(v) { return v === '' || v == null ? '' : String(v) }
 
 function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
   const data = receipt.extracted_data || {}
-  const initialAccount = accounts.find(a => a.currency === data.currency) || accounts[0]
+  const initialAccount = data.account_id
+    ? accounts.find(a => a.id === data.account_id)
+    : accounts.find(a => a.currency === data.currency) || accounts[0]
   const [form, setForm] = useState({
     merchant_name: receipt.merchant_name || '',
     receipt_number: data.receipt_number || '',
@@ -47,8 +49,8 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
     total_amount: moneyStr(receipt.extracted_amount ?? data.total_amount),
     notes: data.notes || '',
     account_id: initialAccount?.id || '',
-    category_id: '',
-    title: receipt.merchant_name || 'Receipt purchase',
+    category_id: categories.find(c => c.is_active && c.id === data.category_id)?.id || '',
+    title: data.title || receipt.merchant_name || 'Receipt purchase',
     line_items: (data.line_items || []).map((i) => ({ description: i.description || '', quantity: moneyStr(i.quantity), unit_price: moneyStr(i.unit_price), amount: moneyStr(i.amount) })),
   })
   const [localError, setLocalError] = useState('')
@@ -81,6 +83,9 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
 
   function extractionPayload() {
     return {
+      title: form.title.trim() || null,
+      account_id: form.account_id || null,
+      category_id: form.category_id || null,
       merchant_name: form.merchant_name || null,
       receipt_number: form.receipt_number || null,
       transaction_date: form.transaction_date || null,
@@ -160,7 +165,15 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
       <button className="btn btn-primary" disabled={confirmTx.busy || save.busy || suggesting || !!receipt.transaction_id} onClick={() => {
         const err = validate(); if (err) { setLocalError(err); return }
         if (!confirm('Create a transaction from this receipt? This will affect balances.')) return
-        confirmTx.submit({ account_id: form.account_id, category_id: form.category_id, title: form.title || form.merchant_name || 'Receipt purchase', amount: form.total_amount, transaction_date: form.transaction_date, currency: form.currency || null, description: form.notes || null, merchant_name: form.merchant_name || null, reference_number: form.receipt_number || null, notes: form.notes || null, idempotency_key: `receipt-${receipt.id}` })
+        const extraction = extractionPayload()
+        confirmTx.submit({
+          extraction, account_id: form.account_id, category_id: form.category_id,
+          title: extraction.title || form.merchant_name.trim() || 'Receipt purchase',
+          amount: form.total_amount, transaction_date: form.transaction_date, currency: extraction.currency,
+          description: extraction.notes, merchant_name: extraction.merchant_name,
+          reference_number: extraction.receipt_number, notes: extraction.notes,
+          idempotency_key: `receipt-${receipt.id}`,
+        })
       }}>{confirmTx.busy ? 'Creating...' : receipt.transaction_id ? 'Transaction created' : 'Create transaction'}</button>
     </div>
   </div>
@@ -195,8 +208,15 @@ export default function Receipts({ entry = null }) {
     if (demo || (!reason && window.confirm('Send this receipt to Gemini for extraction? This uses one AI request.'))) extract.submit(id)
   }
   const extract = useFinanceMutation(async (id) => {
+    const generation = useAuthStore.getState().generation
     try { return await finance.extractReceipt(id, !demo) }
-    catch (error) { aiStatus.refetch(); throw error }
+    catch (error) {
+      if (generation === useAuthStore.getState().generation) {
+        aiStatus.refetch()
+        receipts.refetch()
+      }
+      throw error
+    }
   }, 'Receipt extraction completed.', receipt => {
     if (receipt?.id === reviewId) setReviewId(null)
   })

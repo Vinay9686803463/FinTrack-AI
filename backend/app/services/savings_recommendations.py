@@ -182,6 +182,10 @@ def recommend_subscription_savings(
             schedules.subscription_status(day) == "ACTIVE",
         )
     ).all()
+
+    def monthly_cost(sub: Subscription) -> Decimal:
+        return _money(schedules.annual_subscription_cost(sub.amount, sub.billing_cycle) / 12)
+
     return [
         _recommendation(
             ident=f"subscription:{sub.id}",
@@ -206,12 +210,7 @@ def recommend_subscription_savings(
             currency=currency,
         )
         for sub in subs
-        if (
-            monthly := _money(
-                schedules.annual_subscription_cost(sub.amount, sub.billing_cycle) / 12
-            )
-        )
-        > ZERO
+        if (monthly := monthly_cost(sub)) > ZERO
     ]
 
 

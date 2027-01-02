@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -151,7 +151,7 @@ def extract_receipt(
     ai: AIService | None = None,
 ) -> Receipt:
     receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
-    if receipt.processing_status == "PROCESSING":
+    if finance.receipt_status(receipt) == "PROCESSING":
         raise repo.Conflict("This receipt is already being processed.")
     if provider.name != "mock":
         if ai is None:
@@ -161,8 +161,21 @@ def extract_receipt(
             raise AIUnavailable("AI data consent is required before using the assistant.")
         ai.reserve_quota(session, actor.id)
     # Keep the row locked until the quota reservation and processing state are visible together.
-    receipt.processing_status = "PROCESSING"
+    # PostgreSQL stamps updated_at on every UPDATE, including a retry after a crash.
+    started = session.scalar(
+        update(Receipt)
+        .where(Receipt.user_id == actor.id, Receipt.id == receipt_id)
+        .values(processing_status="PROCESSING")
+        .returning(Receipt.updated_at)
+    )
     session.commit()
+
+    def current_attempt():
+        row = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
+        if row.processing_status != "PROCESSING" or row.updated_at != started:
+            raise repo.Conflict("This extraction was superseded by a newer review or retry.")
+        return row
+
     try:
         data = storage.read(receipt.storage_key)
         extracted = provider.extract(
@@ -170,14 +183,14 @@ def extract_receipt(
         )
     except Exception:
         session.rollback()
-        receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
+        receipt = current_attempt()
         receipt.processing_status = "FAILED"
         # Never persist storage or provider exception text in the owner's payload.
         message = "Receipt extraction failed. Please retry or review manually."
         receipt.extracted_data = {**(receipt.extracted_data or {}), "error": message}
         session.commit()
         raise ReceiptExtractionUnavailable(message) from None
-    receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
+    receipt = current_attempt()
     receipt.processing_status = "COMPLETED"
     _save_extraction(receipt, extracted)
     session.commit()
@@ -201,8 +214,13 @@ def update_review(
     session: Session, actor: User, receipt_id: UUID, data: ReceiptReviewUpdate
 ) -> Receipt:
     receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
-    if receipt.processing_status == "PROCESSING":
+    if finance.receipt_status(receipt) == "PROCESSING":
         raise repo.Conflict("Wait for extraction to finish before saving a review.")
+    if data.extraction.account_id:
+        repo.record(session, Account, actor.id, data.extraction.account_id)
+    if data.extraction.category_id:
+        repo.category(session, actor.id, data.extraction.category_id)
+    receipt.processing_status = finance.receipt_status(receipt)
     _save_extraction(receipt, data.extraction)
     session.commit()
     session.refresh(receipt)
@@ -215,6 +233,8 @@ def confirm_receipt_transaction(
     receipt = repo.record(session, Receipt, actor.id, receipt_id, lock=True)
     if receipt.transaction_id is not None:
         return receipt
+    if finance.receipt_status(receipt) == "PROCESSING":
+        raise repo.Conflict("Wait for extraction to finish before confirming this receipt.")
     account = repo.record(session, Account, actor.id, data.account_id, lock=True)
     category = repo.category(session, actor.id, data.category_id, lock=True)
     if not account.is_active:
@@ -244,6 +264,21 @@ def confirm_receipt_transaction(
         # idempotent: if same idempotency key returned existing tx, ensure same receipt link
         if receipt.transaction_id and receipt.transaction_id != tx.id:
             raise repo.Conflict("Receipt is already linked to a different transaction.")
+        if data.extraction is not None:
+            # Save the final edits with the posting. The validated ledger fields
+            # take precedence over a stale or conflicting draft.
+            final = data.extraction.model_copy(
+                update={
+                    "account_id": account.id,
+                    "category_id": category.id,
+                    "title": tx.title,
+                    "transaction_date": tx.transaction_date,
+                    "currency": account.currency,
+                    "total_amount": tx.amount,
+                }
+            )
+            _save_extraction(receipt, final)
+        receipt.processing_status = finance.receipt_status(receipt)
         receipt.transaction_id = tx.id
         # also persist confirmed extraction summary
         receipt.extracted_data = {

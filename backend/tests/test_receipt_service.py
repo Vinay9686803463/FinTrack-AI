@@ -117,6 +117,61 @@ def test_upload_duplicate_and_extract_and_confirm(tmp_path, db, ledger):
     assert again.transaction_id == confirmed.transaction_id
 
 
+def test_in_progress_extraction_blocks_writes_and_can_recover(tmp_path, db, ledger, monkeypatch):
+    from datetime import timedelta
+
+    import pytest
+
+    from app.repositories.finance_repository import Conflict
+
+    actor = _user(db, ledger)
+    storage = LocalReceiptStorage(tmp_path)
+    receipt, _ = receipt_service.upload_receipt(
+        db,
+        actor,
+        transaction_id=None,
+        content_type="image/png",
+        filename="test.png",
+        data=_png_bytes(),
+        storage=storage,
+    )
+    receipt.processing_status = "PROCESSING"
+    db.commit()
+
+    def extract():
+        return receipt_service.extract_receipt(
+            db,
+            actor=actor,
+            receipt_id=receipt.id,
+            storage=storage,
+            provider=MockReceiptExtractionProvider(),
+        )
+
+    with pytest.raises(Conflict):
+        extract()
+    with pytest.raises(Conflict):
+        receipt_service.update_review(
+            db, actor, receipt.id, ReceiptReviewUpdate(extraction=ReceiptExtraction())
+        )
+    with pytest.raises(Conflict):
+        receipt_service.confirm_receipt_transaction(
+            db,
+            actor,
+            receipt.id,
+            ReceiptConfirmRequest(
+                account_id=ledger.bank,
+                category_id=ledger.expense,
+                title="Pending",
+                transaction_date="2026-01-02",
+                amount="10.00",
+            ),
+        )
+    monkeypatch.setattr(receipt_service.finance, "RECEIPT_PROCESSING_TIMEOUT", timedelta(0))
+    assert receipt_service.payload(receipt)["processing_status"] == "FAILED"
+    assert extract().processing_status == "COMPLETED"
+    assert receipt.transaction_id is None
+
+
 def test_receipt_confirm_idempotent_keeps_balance(tmp_path, db, ledger):
     from app.models import Account
     from app.services.financial_calculations import available_funds

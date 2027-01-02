@@ -7,8 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.finance import Description, Input, Money, PositiveMoney, RequestKey, Title
 
 
-class ReceiptLineItem(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class ReceiptLineItem(Input):
     description: str = Field(min_length=1, max_length=200)
     quantity: Decimal | None = Field(default=None, ge=0)
     unit_price: Decimal | None = Field(default=None, ge=0)
@@ -16,6 +15,10 @@ class ReceiptLineItem(BaseModel):
 
 
 class ReceiptExtraction(Input):
+    # Optional review choices. The extraction provider never chooses the posting account.
+    title: Title | None = None
+    account_id: UUID | None = None
+    category_id: UUID | None = None
     merchant_name: str | None = Field(default=None, max_length=200)
     receipt_number: str | None = Field(default=None, max_length=120)
     transaction_date: date | None = None
@@ -38,6 +41,7 @@ class ReceiptReviewUpdate(BaseModel):
 
 
 class ReceiptConfirmRequest(Input):
+    extraction: ReceiptExtraction | None = None
     account_id: UUID
     category_id: UUID
     title: Title

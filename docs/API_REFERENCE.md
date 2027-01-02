@@ -89,6 +89,11 @@ return 200. Receipt deletion returns 204.
 | GET | `/transfers/{transfer_id}` | Includes account names, currency, `reversed` and `is_reversal`. |
 | POST | `/transfers/{transfer_id}/reverse` | Opposite transfer after funds checks; returns the same reversal on replay (201). |
 | GET, POST | `/transactions/{transaction_id}/receipts` | Metadata list or multipart `file` upload to an active entry. PDF/JPEG/PNG/WebP, 5 MiB maximum. |
+| POST | `/receipts/upload` | Multipart `file`, optional `transaction_id` query parameter. The response flags a duplicate file for this owner. |
+| GET | `/receipts`, `/receipts/{receipt_id}` | List or read private metadata, processing state, saved extraction and linked transaction. |
+| POST | `/receipts/{receipt_id}/extract` | Explicit `use_ai=true`, consent and quota required outside tests. While processing, another extraction, review or new posting conflicts (409). An attempt left processing for over five minutes becomes retryable. |
+| PATCH | `/receipts/{receipt_id}/review` | `{"extraction":{...}}` saves draft fields including optional `title`, `account_id`, `category_id`, `line_items`, `notes` and decimal totals. Saving a review leaves the ledger unchanged. |
+| POST | `/receipts/{receipt_id}/confirm` | `account_id`, `category_id`, `title`, `amount`, `transaction_date`; optional `currency`, `merchant_name`, `reference_number`, `description`, `notes`, `idempotency_key` and final `extraction`. Posts once using the category type and account currency. Replays return the linked receipt. |
 | GET | `/receipts/{receipt_id}/download` | Owner-only binary attachment; the browser also uses it for preview. |
 | DELETE | `/receipts/{receipt_id}` | Remove the metadata and clean up the private object. |
 | GET | `/finance/summary` | All-time income, expenses, net savings, rate, assets, liabilities, net worth and counts. |
@@ -204,8 +209,8 @@ rate limits 429. See [planning rules](FINANCIAL_CALCULATIONS.md#planning).
 | POST | `/imports/preview` | Multipart `file` (.csv, UTF-8 with optional BOM, 512 KiB, 500 records) and optional `mapping` JSON string. `columns` maps canonical field to uploaded header; `accounts`/`categories` map uploaded values to authorized UUIDs. Returns `headers`, `missing`, `seen_file`, numbered `rows` and a private batch `id` when mapped. |
 | POST | `/imports/{id}/confirm` | Submit only row numbers: e.g. `{"skip":[3,6],"import_possible":[5]}`. All INVALID and EXACT rows must be skipped; each POSSIBLE row requires a decision. READY rows import unless skipped. Preview expires after 24 hours. A committed replay returns the same batch. |
 | GET | `/imports`, `/imports/{id}/errors` | History (`page`, ten per page) and CSV of row numbers, review status and errors. |
-| GET | `/exports/{kind}` | `transactions`, `income`, `expenses`, `subscriptions`, `bills` or `occurrences`. Inclusive dates, currency, account and category; ledger exports accept history filters except pagination, with transfers included by default for `transactions`. Repeat `selected=<uuid>` for up to 100 non-transfer entries. 10,000 records maximum. |
-| GET | `/reports/pdf` | `report=monthly` (default), `custom`, `statement`, `categories`, `accounts`, `transactions` or `commitments`. Optional `currency`, `account_id`, `category_id`, paired `start_date` and `end_date` (required for custom). Defaults to month through today. Up to 1,096 days and 1,000 detailed entries. |
+| GET | `/exports/{kind}`, `/exports-xlsx/{kind}` | `transactions`, `income`, `expenses`, `subscriptions`, `bills` or `occurrences`. Inclusive dates, currency, account and category; ledger exports accept history filters except pagination, with transfers included by default for `transactions`. Repeat `selected=<uuid>` for up to 100 non-transfer entries. 10,000 records maximum. |
+| GET | `/reports/preview`, `/reports/pdf` | `report=monthly` (default), `annual`, `custom`, `statement`, `income`, `expenses`, `categories`, `accounts`, `transactions`, `cashflow`, `budgets`, `goals`, `forecast`, `anomalies`, `savings` or `commitments`. Optional `currency`, `account_id`, `category_id`, paired `start_date` and `end_date` (required for custom). Preview includes up to 100 transaction rows for ledger reports. PDF limits: 1,096 days and 1,000 detailed entries. |
 
 Downloads are private attachments with a server-generated `fintrack-` filename.
 Oversized reports return a range error rather than silently partial totals.
@@ -240,6 +245,30 @@ bounded (max 1096 days; daily interval max 366 days).
 | GET | `/analytics/heatmap` | Daily expense totals/counts for calendar heatmap. |
 | GET | `/analytics/comparison` | Current vs previous equivalent-period metric comparison. |
 | GET | `/analytics/top-expenses` | Largest expense rows (`limit` 1-20, default 8). |
+
+## Forecasts, insights and AI
+
+See [Forecasting](FORECASTING.md) for the projection methods, filters and
+calendar rules. The deterministic insight reads below take `currency` (three
+uppercase letters, default `INR`). Send the same currency on review and
+generation requests. History covers all currencies for the signed-in owner.
+
+| Method | Path | Contract |
+| --- | --- | --- |
+| GET | `/anomaly/user`, `/anomaly/transaction/{id}`, `/savings-recs`, `/savings-recs/priority` | Current findings. Recommendations support `min_priority=low\|medium\|high`. |
+| GET | `/anomaly/history`, `/savings-recs/history` | Persisted reviews including dismissed items. |
+| POST | `/anomaly/generate`, `/savings-recs/generate` | Refresh findings and create deduplicated notifications where enabled. |
+| POST | `/anomaly/{id}/{action}`, `/savings-recs/{id}/{action}` | `acknowledge` or `dismiss`. A first review can save the selected current finding directly, without generating other notifications. |
+| GET, POST | `/ai/status`, `/ai/usage` (GET); `/ai/consent` (POST) | Check access and usage or update consent with `granted`. |
+| GET, POST | `/ai/conversations` | List private chats or create a conversation. |
+| GET, PATCH, DELETE | `/ai/conversations/{id}` | Read, rename using `title`, or delete a conversation. |
+| GET | `/ai/conversations/{id}/messages` | `limit` 1–500, default 200. |
+| POST | `/ai/chat` | `message`, optional `conversation_id`. Requires consent and available quota. |
+| GET | `/ai/categorize` | Required `transaction_id` query parameter. Optional `ai_fallback` defaults to false. |
+| POST | `/ai/categorize/preview`, `/ai/categorize/bulk` | Preview `merchant_name`, `description` and `transaction_type`, or supply `transaction_ids` for a read-only bulk preview. |
+| POST | `/ai/categorize/accept`, `/ai/categorize/reject` | Submit `transaction_id` to apply the current suggestion or keep the manual category. |
+| POST | `/ai/categorize/accept-bulk` | `{"categories":{"<transaction UUID>":"<category UUID>"}}`, 1–100 confirmed mappings. Revalidates every suggestion before applying ledger edits atomically. A changed suggestion conflicts (409). |
+| GET, POST, DELETE | `/ai/merchant-preferences` | List preferences, save a `merchant` and active `category_id` (default or owned), or delete by `merchant` query parameter. |
 
 ## Status codes
 

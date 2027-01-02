@@ -2,7 +2,9 @@ import { api } from './api'
 import { read as workflowRead } from './workflows'
 
 const p = (path) => api.get(path, { private: true }).then((r) => r.data)
-const send = (method, path, data) => api.request({ method, url: path, data, private: true }).then((r) => r.data)
+const send = (method, path, data, options) => api.request({ ...options, method, url: path, data, private: true }).then((r) => r.data)
+// Provider calls can run for up to 120 seconds plus upload and response time.
+const providerOptions = { timeout: 150000 }
 
 async function read(path, params, signal) {
   // A transient StrictMode mount can be cancelled in the same turn.
@@ -86,7 +88,7 @@ export const finance = {
   receiptBlob: (id) => api.get(`/receipts/${id}/download`, {
     private: true, responseType: 'blob',
   }).then((response) => response.data),
-  extractReceipt: (id, useAi = false) => send('post', `/receipts/${id}/extract${useAi ? '?use_ai=true' : ''}`, {}),
+  extractReceipt: (id, useAi = false) => send('post', `/receipts/${id}/extract${useAi ? '?use_ai=true' : ''}`, {}, providerOptions),
   reviewReceipt: (id, data) => send('patch', `/receipts/${id}/review`, data),
   confirmReceipt: (id, data) => send('post', `/receipts/${id}/confirm`, data),
   deleteReceipt: (id) => api.delete(`/receipts/${id}`, { private: true }).then((r) => r.data),
@@ -159,7 +161,7 @@ export const finance = {
   aiRenameConversation: (id, title) => send('patch', `/ai/conversations/${id}`, { title }),
   aiDeleteConversation: (id) => api.delete(`/ai/conversations/${id}`, { private: true }).then((r) => r.data),
   aiMessages: (id) => p(`/ai/conversations/${id}/messages`),
-  aiChat: (data) => send('post', '/ai/chat', data),
+  aiChat: (data) => send('post', '/ai/chat', data, providerOptions),
 
   categorizePreview: (data) => send('post', '/ai/categorize/preview', data),
   categorizeTransaction: (transactionId) => read('/ai/categorize', { transaction_id: transactionId }),
