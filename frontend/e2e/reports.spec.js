@@ -125,29 +125,44 @@ for (const reports of [
   })
 }
 
-test('six export datasets support both formats and date validation', async ({ page }) => {
-  await signIn(page, ...await registerVerified(page, 'Export Reader'))
-  await page.getByRole('link', { name: 'Export CSV', exact: true }).click()
-  const dataset = page.getByLabel('Dataset')
-  const from = page.getByLabel('From', { exact: true })
-  await from.fill('2026-04-02')
-  await page.getByLabel('To', { exact: true }).fill('2026-04-01')
-  await expect(page.getByRole('alert')).toContainText('Choose a valid period')
-  for (const format of ['CSV', 'XLSX']) await expect(page.getByRole('button', { name: `Download ${format}` })).toBeDisabled()
-  await from.fill('2026-04-01')
+test.describe('six export datasets support both formats and date validation', () => {
+  test('date validation disables export until range is valid', async ({ page }) => {
+    await signIn(page, ...await registerVerified(page, 'Export Reader'))
+    await page.getByRole('link', { name: 'Export CSV', exact: true }).click()
+    const from = page.getByLabel('From', { exact: true })
+    await from.fill('2026-04-02')
+    await page.getByLabel('To', { exact: true }).fill('2026-04-01')
+    await expect(page.getByRole('alert')).toContainText('Choose a valid period')
+    for (const format of ['CSV', 'XLSX']) await expect(page.getByRole('button', { name: `Download ${format}` })).toBeDisabled()
+    await from.fill('2026-04-01')
+    for (const format of ['CSV', 'XLSX']) await expect(page.getByRole('button', { name: `Download ${format}` })).toBeEnabled()
+  })
+
   for (const kind of ['transactions', 'income', 'expenses', 'subscriptions', 'bills', 'occurrences']) {
-    if (kind !== 'transactions') await dataset.selectOption(kind)
-    const csv = await save(page, 'CSV', `fintrack-${kind}.csv`)
-    expect(csv.toString().trim().split('\n')).toHaveLength(1)
-    expect(csv.toString()).toContain('amount,currency')
-    const book = await save(page, 'XLSX', `fintrack-${kind}.xlsx`)
-    expect(book.subarray(0, 2).toString()).toBe('PK')
-    expect(book.includes(Buffer.from('xl/worksheets/sheet1.xml'))).toBe(true)
+    test(`${kind} exports CSV and XLSX`, async ({ page }) => {
+      await signIn(page, ...await registerVerified(page, 'Export Reader'))
+      await page.getByRole('link', { name: 'Export CSV', exact: true }).click()
+      const dataset = page.getByLabel('Dataset')
+      if (kind !== 'transactions') await dataset.selectOption(kind)
+      const csv = await save(page, 'CSV', `fintrack-${kind}.csv`)
+      expect(csv.toString().trim().split('\n')).toHaveLength(1)
+      expect(csv.toString()).toContain('amount,currency')
+      const book = await save(page, 'XLSX', `fintrack-${kind}.xlsx`)
+      expect(book.subarray(0, 2).toString()).toBe('PK')
+      expect(book.includes(Buffer.from('xl/worksheets/sheet1.xml'))).toBe(true)
+    })
   }
-  await page.getByRole('link', { name: 'PDF reports' }).click()
-  await expect(page.getByRole('heading', { name: 'Financial reports' })).toBeVisible()
-  await page.getByRole('link', { name: 'CSV exports' }).click()
-  await expect(dataset).toHaveValue('transactions')
+
+  test('export route reset keeps dataset default after reports navigation', async ({ page }) => {
+    await signIn(page, ...await registerVerified(page, 'Export Reader'))
+    await page.getByRole('link', { name: 'Export CSV', exact: true }).click()
+    const dataset = page.getByLabel('Dataset')
+    await dataset.selectOption('occurrences')
+    await page.getByRole('link', { name: 'PDF reports' }).click()
+    await expect(page.getByRole('heading', { name: 'Financial reports' })).toBeVisible()
+    await page.getByRole('link', { name: 'CSV exports' }).click()
+    await expect(dataset).toHaveValue('transactions')
+  })
 })
 
 test('private reports, populated category filter and real downloads',async ({page,browser})=>{
