@@ -18,7 +18,13 @@ for (const remember of [false, true]) {
     const [after] = await cookies(context)
     expect(after.expires).toBe(-1)
     expect(after.value !== before.value).toBe(true)
-    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+    const storage = await page.evaluate(() => ({
+      session: sessionStorage.length,
+      local: Object.keys(localStorage).sort(),
+    }))
+    expect(storage.session).toBe(0)
+    // Theme/sidebar preferences may be persisted; auth/session state must not be.
+    expect(storage.local.filter((k) => !['ft.sidebar', 'ft.theme'].includes(k))).toEqual([])
     await page.close()
 
     const reopened = await context.newPage()
