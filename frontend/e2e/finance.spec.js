@@ -166,12 +166,17 @@ test('dashboard shortcuts, currency filters, debt and card repayment reconcile a
   const bank = await account(page, 'Local bank', 'BANK', '500')
   await navigate(page, 'Dashboard')
   await link(page, 'Add account').click()
-  await field(form, 'Name').fill('Travel wallet')
-  await combo(form, 'Type').selectOption('WALLET')
-  await field(form, 'Currency').fill('USD')
-  await field(form, 'Opening balance').fill('80.25')
-  await button(form, 'Create account').click()
-  await expect(form).toHaveCount(0)
+  const walletForm = editor(page, 'New account')
+  await field(walletForm, 'Name').fill('Travel wallet')
+  await combo(walletForm, 'Type').selectOption('WALLET')
+  await field(walletForm, 'Currency').fill('USD')
+  await field(walletForm, 'Opening balance').fill('80.25')
+  const createdWallet = page.waitForResponse((r) => r.url() === `${api}/accounts` && r.request().method() === 'POST' && r.status() === 201)
+  await button(walletForm, 'Create account').click()
+  await createdWallet
+  await expect(link(page, 'Travel wallet')).toBeVisible()
+  if (await walletForm.isVisible()) await button(walletForm, 'Cancel').click()
+  await expect(walletForm).toHaveCount(0)
   const tx = editor(page, 'New transaction')
   for (const [action, title, amount, category, account] of [
     ['Add expense', 'Travel fare', '30.01', 'Transportation', 'Travel wallet (USD)'],
