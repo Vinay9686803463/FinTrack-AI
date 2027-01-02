@@ -58,7 +58,12 @@ export default function Notifications() {
         <Select label="Notification type" options={types} empty="All types" value={filters.kind || ''}
           onChange={e => setParams({ ...filters, kind: e.target.value, page: 1 })} />
         <label className="row"><input type="checkbox" checked={filters.unread_only === 'true'}
-          onChange={e => setParams({ ...filters, unread_only: e.target.checked, page: 1 })} />Unread only</label>
+          onChange={e => {
+            const next = { ...filters, page: 1 }
+            if (e.target.checked) next.unread_only = 'true'
+            else delete next.unread_only
+            setParams(next)
+          }} />Unread only</label>
       </div>
       <QueryState query={inbox} label="notifications" />
       {inbox.data?.items.length === 0 && <p className="empty">No notifications here. Check reminders to look for upcoming payments.</p>}

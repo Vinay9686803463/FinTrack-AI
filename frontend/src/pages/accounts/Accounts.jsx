@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import { Editor, Field, IconPicker, MoneyInput, QueryState, RecordIcon, RecordTable, Stat } from '../../components/common/FinanceControls'
 import { useEditor, useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
@@ -49,10 +49,14 @@ function AccountForm({ account, onClose }) {
 export default function Accounts() {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
-  const { editing, open, dismiss } = useEditor(params.has('new'))
+  const wantsNew = params.has('new')
+  const { editing, open, dismiss } = useEditor(wantsNew)
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const detail = useFinanceQuery(['account', id], () => finance.account(id), { enabled: !!id })
   const status = useFinanceMutation((item) => item.is_active ? finance.archiveAccount(item.id) : finance.restoreAccount(item.id), 'Account status updated.')
+  useEffect(() => {
+    if (wantsNew && !editing) open({}, null)
+  }, [wantsNew, editing]) // eslint-disable-line react-hooks/exhaustive-deps -- handles ?new=1 on an already-mounted page
   function close() {
     dismiss()
     if (params.has('new')) setParams({}, { replace: true })
