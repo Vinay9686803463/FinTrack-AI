@@ -54,9 +54,11 @@ export default function Accounts() {
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const detail = useFinanceQuery(['account', id], () => finance.account(id), { enabled: !!id })
   const status = useFinanceMutation((item) => item.is_active ? finance.archiveAccount(item.id) : finance.restoreAccount(item.id), 'Account status updated.')
+  const lastNew = useRef(wantsNew)
   useEffect(() => {
-    if (wantsNew && !editing) open({}, null)
-  }, [wantsNew, editing]) // eslint-disable-line react-hooks/exhaustive-deps -- handles ?new=1 on an already-mounted page
+    if (wantsNew && !lastNew.current) open({}, null)
+    lastNew.current = wantsNew
+  }, [wantsNew]) // eslint-disable-line react-hooks/exhaustive-deps -- handles ?new=1 on an already-mounted page
   function close() {
     dismiss()
     if (params.has('new')) setParams({}, { replace: true })
