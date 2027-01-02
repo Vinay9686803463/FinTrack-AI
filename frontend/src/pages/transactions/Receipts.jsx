@@ -54,8 +54,8 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
     line_items: (data.line_items || []).map((i) => ({ description: i.description || '', quantity: moneyStr(i.quantity), unit_price: moneyStr(i.unit_price), amount: moneyStr(i.amount) })),
   })
   const [localError, setLocalError] = useState('')
-  const save = useFinanceMutation((payload) => finance.reviewReceipt(receipt.id, { extraction: payload }), 'Receipt review saved.', onDone)
-  const confirmTx = useFinanceMutation((payload) => finance.confirmReceipt(receipt.id, payload), 'Transaction created from receipt.', onDone)
+  const save = useFinanceMutation((payload) => finance.reviewReceipt(receipt.id, { extraction: payload }), 'Receipt review saved.', { onSaved: onDone, invalidate: [['receipts']] })
+  const confirmTx = useFinanceMutation((payload) => finance.confirmReceipt(receipt.id, payload), 'Transaction created from receipt.', { onSaved: onDone, invalidate: [['receipts'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown']] })
   const [suggesting, setSuggesting] = useState(false)
   async function suggest() {
     setSuggesting(true)
@@ -201,7 +201,7 @@ export default function Receipts({ entry = null }) {
     const res = standalone ? await finance.uploadReceiptStandalone(file) : await finance.uploadReceipt(entry.id, file)
     setNotice(res?.duplicate ? 'Possible duplicate receipt detected. Review before confirming.' : '')
     return res
-  }, 'Receipt uploaded.')
+  }, 'Receipt uploaded.', { invalidate: [['receipts']] })
   const demo = aiStatus.data?.receipt_demo === true
   const reason = aiStatus.error ? 'Could not check AI access.' : accessReason(aiStatus.data)
   function requestExtraction(id) {
@@ -220,7 +220,7 @@ export default function Receipts({ entry = null }) {
   }, 'Receipt extraction completed.', receipt => {
     if (receipt?.id === reviewId) setReviewId(null)
   })
-  const remove = useFinanceMutation(finance.deleteReceipt, 'Receipt removed.')
+  const remove = useFinanceMutation(finance.deleteReceipt, 'Receipt removed.', { invalidate: [['receipts']] })
   const busy = loading || upload.busy || remove.busy || extract.busy
 
   useEffect(() => {

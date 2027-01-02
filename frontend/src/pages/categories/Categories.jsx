@@ -11,9 +11,9 @@ export default function Categories() {
   const save = useFinanceMutation(
     (data) => editing ? finance.updateCategory(editing.id, data) : finance.createCategory(data),
     editing ? 'Category updated.' : 'Category created.',
-    () => { setEditing(null); form.current?.reset(); setKind('') },
+    { onSaved: () => { setEditing(null); form.current?.reset(); setKind('') }, invalidate: [['categories'], ['transactions'], ['summary'], ['breakdown'], ['budgets']] },
   )
-  const status = useFinanceMutation((c) => c.is_active ? finance.archiveCategory(c.id) : finance.restoreCategory(c.id), 'Category status updated.')
+  const status = useFinanceMutation((c) => c.is_active ? finance.archiveCategory(c.id) : finance.restoreCategory(c.id), 'Category status updated.', { invalidate: [['categories'], ['transactions'], ['summary'], ['breakdown'], ['budgets']] })
   function submit(event) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget))
@@ -21,7 +21,7 @@ export default function Categories() {
     save.submit(data)
   }
   const prefs = useFinanceQuery(['merchant-preferences'], finance.merchantPreferences)
-  const removePref = useFinanceMutation((merchant) => finance.deleteMerchantPreference(merchant), 'Preference removed.')
+  const removePref = useFinanceMutation((merchant) => finance.deleteMerchantPreference(merchant), 'Preference removed.', { invalidate: [['merchant-preferences']] })
   return <div className="stack">
     <div className="page-head">
       <div>

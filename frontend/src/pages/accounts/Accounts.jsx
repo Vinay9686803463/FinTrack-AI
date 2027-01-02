@@ -13,7 +13,8 @@ function AccountForm({ account, onClose }) {
   const card = type === 'CREDIT_CARD'
   const save = useFinanceMutation(
     (data) => account.id ? finance.updateAccount(account.id, data) : finance.createAccount(data),
-    account.id ? 'Account updated.' : 'Account created.', onClose,
+    account.id ? 'Account updated.' : 'Account created.',
+    { onSaved: onClose, invalidate: [['accounts'], ['summary'], ['monthly'], ['breakdown'], ['transactions'], ['transfers']] },
   )
   function submit(event) {
     event.preventDefault()
@@ -53,7 +54,7 @@ export default function Accounts() {
   const { editing, open, dismiss } = useEditor(wantsNew)
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const detail = useFinanceQuery(['account', id], () => finance.account(id), { enabled: !!id })
-  const status = useFinanceMutation((item) => item.is_active ? finance.archiveAccount(item.id) : finance.restoreAccount(item.id), 'Account status updated.')
+  const status = useFinanceMutation((item) => item.is_active ? finance.archiveAccount(item.id) : finance.restoreAccount(item.id), 'Account status updated.', { invalidate: [['accounts'], ['summary'], ['monthly'], ['breakdown']] })
   const seenNew = useRef(false)
   useEffect(() => {
     if (wantsNew && !seenNew.current) { seenNew.current = true; open({}, null) }

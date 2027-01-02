@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Pagination, QueryState } from '../../components/common/FinanceControls'
 import { PageHead, Select } from '../../components/common/WorkflowControls'
@@ -39,7 +39,11 @@ export default function Notifications() {
   const [params, setParams] = useSearchParams()
   const filters = Object.fromEntries(params)
   const [unreadOnly, setUnreadOnly] = useState(filters.unread_only === 'true')
-  useEffect(() => { setUnreadOnly(filters.unread_only === 'true') }, [filters.unread_only])
+  const [prevUnread, setPrevUnread] = useState(filters.unread_only)
+  if (filters.unread_only !== prevUnread) {
+    setPrevUnread(filters.unread_only)
+    setUnreadOnly(filters.unread_only === 'true')
+  }
   const inbox = useWorkflow('/notifications', filters)
   // Preferences affect future reminders, not existing inbox rows. Inbox
   // updates refresh every filter and the bell, but not the preferences form.

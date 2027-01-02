@@ -13,11 +13,14 @@ function TransferForm({ accounts, saved }) {
   const active = accounts.filter((a) => a.is_active)
   const source = active.find((a) => a.id === from)
   const destinations = active.filter((a) => a.id !== from && a.currency === source?.currency)
-  const create = useFinanceMutation(finance.createTransfer, 'Transfer completed.', () => {
-    form.current?.reset()
-    setFrom('')
-    withKey(null)
-    saved()
+  const create = useFinanceMutation(finance.createTransfer, 'Transfer completed.', {
+    onSaved: () => {
+      form.current?.reset()
+      setFrom('')
+      withKey(null)
+      saved()
+    },
+    invalidate: [['transfers'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['transactions']],
   })
   function submit(event) {
     event.preventDefault()
@@ -58,7 +61,7 @@ export default function Transfers() {
   const accounts = useFinanceQuery(['accounts'], finance.accounts)
   const transfers = useFinanceQuery(['transfers', page], () => finance.transfers({ page, page_size: 15 }))
   const detail = useFinanceQuery(['transfer', id], () => finance.transfer(id), { enabled: !!id })
-  const reverse = useFinanceMutation(finance.reverseTransfer, 'Reversal transfer created.', () => setPage(1))
+  const reverse = useFinanceMutation(finance.reverseTransfer, 'Reversal transfer created.', { onSaved: () => setPage(1), invalidate: [['transfers'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['transactions']] })
   const rows = id ? detail.data && [detail.data] : transfers.data?.items
   return <div className="stack">
     <div className="page-head">

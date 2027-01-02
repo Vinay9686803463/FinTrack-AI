@@ -20,11 +20,17 @@ export function financeError(error) {
   return error.response?.data?.error?.message || 'Could not complete the request. Try again.'
 }
 
-export function useFinanceMutation(mutationFn, message, onSaved) {
-  return useScopedFinanceMutation([], mutationFn, message, onSaved)
+export function useFinanceMutation(mutationFn, message, onSavedOrOptions) {
+  return useScopedFinanceMutation([], mutationFn, message, onSavedOrOptions)
 }
 
-export function useScopedFinanceMutation(key, mutationFn, message, onSaved) {
+function normalizeMutationOptions(onSavedOrOptions) {
+  if (typeof onSavedOrOptions === 'function') return { onSaved: onSavedOrOptions, invalidate: null }
+  return { onSaved: onSavedOrOptions?.onSaved, invalidate: onSavedOrOptions?.invalidate || null }
+}
+
+export function useScopedFinanceMutation(key, mutationFn, message, onSavedOrOptions) {
+  const { onSaved, invalidate } = normalizeMutationOptions(onSavedOrOptions)
   const client = useQueryClient()
   const generation = useAuthStore((state) => state.generation)
   const owner = useAuthStore((state) => state.user?.id)
@@ -34,11 +40,11 @@ export function useScopedFinanceMutation(key, mutationFn, message, onSaved) {
     mutationFn, networkMode: 'always', retry: false,
     onSuccess: async (result) => {
       if (!current()) return
-      const scope = { queryKey: ['finance', owner, ...key] }
+      const scopes = (invalidate && invalidate.length ? invalidate : [key]).map((k) => ({ queryKey: ['finance', owner, ...k] }))
       // Invalidation alone can reuse a pending first read from before the write.
-      await client.cancelQueries(scope)
+      await Promise.all(scopes.map((scope) => client.cancelQueries(scope)))
       if (!current()) return
-      await client.invalidateQueries(scope)
+      await Promise.all(scopes.map((scope) => client.invalidateQueries(scope)))
       if (!current()) return
       if (message) toast.success(message)
       onSaved?.(result)

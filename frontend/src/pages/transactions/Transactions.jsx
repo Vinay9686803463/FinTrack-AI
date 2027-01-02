@@ -48,7 +48,8 @@ function TxForm({ initial, accounts, categories, kind, close }) {
       }
       return result
     },
-    initial.id ? 'Transaction updated.' : 'Transaction saved.', close,
+    initial.id ? 'Transaction updated.' : 'Transaction saved.',
+    { onSaved: close, invalidate: [['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['receipts']] },
   )
   function clearSuggestion() {
     suggestionVersion.current++
@@ -135,7 +136,7 @@ function TxForm({ initial, accounts, categories, kind, close }) {
 }
 
 function Details({ entry, accounts, editing, edit }) {
-  const voidTx = useFinanceMutation(finance.voidTransaction, 'Transaction voided.')
+  const voidTx = useFinanceMutation(finance.voidTransaction, 'Transaction voided.', { invalidate: [['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['receipts']] })
   const archived = accounts?.find((a) => a.id === entry.account_id)?.is_active === false
   return <section className="panel stack">
     <div className="panel-head">
