@@ -58,10 +58,10 @@ export default function Notifications() {
         <Select label="Notification type" options={types} empty="All types" value={filters.kind || ''}
           onChange={e => setParams({ ...filters, kind: e.target.value, page: 1 })} />
         <label className="row"><input type="checkbox" checked={filters.unread_only === 'true'}
-          onChange={e => {
+          onChange={() => {
             const next = { ...filters, page: 1 }
-            if (e.target.checked) next.unread_only = 'true'
-            else delete next.unread_only
+            if (filters.unread_only === 'true') delete next.unread_only
+            else next.unread_only = 'true'
             setParams(next)
           }} />Unread only</label>
       </div>
