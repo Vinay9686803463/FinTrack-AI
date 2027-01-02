@@ -1,15 +1,17 @@
 import { ArrowLeftRight, BarChart3, Bot, CircleDollarSign, LayoutDashboard, LineChart, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun, Tags, Wallet, X, Banknote, Target, TrendingUp } from 'lucide-react'
 import { Bell, CalendarClock, FileDown, FileSpreadsheet, FileText, PiggyBank, ReceiptText, Repeat, ShieldAlert, Tag } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import NotificationBell from './NotificationBell'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { useFinanceMutation, useFinanceQuery } from '../../hooks/useFinance'
+import { useFinanceQuery } from '../../hooks/useFinance'
 import { QueryState } from '../common/FinanceControls'
 import toast from 'react-hot-toast'
 import Brand from '../common/Brand'
 import { useAuth } from '../../hooks/useAuth'
 import { authService } from '../../services/authService'
 import { finance } from '../../services/financeService'
+import { useAuthStore } from '../../store/authStore'
 import '../../styles/workspace.css'
 
 const links = [
@@ -39,6 +41,14 @@ const links = [
   { to: '/admin', label: 'Admin', icon: ShieldAlert, admin: true },
 ]
 
+const THEME_KEY = 'ft.theme'
+
+function resolveLight(theme) {
+  if (theme === 'LIGHT') return true
+  if (theme === 'DARK') return false
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches
+}
+
 export default function WorkspaceLayout() {
   const menu = useRef(null)
   const main = useRef(null)
@@ -48,10 +58,35 @@ export default function WorkspaceLayout() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('ft.sidebar') === 'collapsed')
   const { user } = useAuth()
   const navigate = useNavigate()
+  const client = useQueryClient()
+  const owner = useAuthStore((s) => s.user?.id)
   const settings = useFinanceQuery(['settings'], finance.settings)
-  const theme = settings.data?.theme
-  const light = theme === 'LIGHT' || (theme === 'SYSTEM' && matchMedia('(prefers-color-scheme: light)').matches)
-  const toggleTheme = useFinanceMutation(() => finance.updateSettings({ theme: light ? 'DARK' : 'LIGHT' }))
+  const [themeOverride, setThemeOverride] = useState(() => localStorage.getItem(THEME_KEY))
+  const theme = themeOverride || settings.data?.theme || 'SYSTEM'
+  const light = resolveLight(theme)
+  const [savingTheme, setSavingTheme] = useState(false)
+
+  useEffect(() => {
+    if (settings.data?.theme) localStorage.setItem(THEME_KEY, settings.data.theme)
+  }, [settings.data?.theme])
+
+  async function toggleTheme() {
+    const next = light ? 'DARK' : 'LIGHT'
+    const prev = theme
+    setThemeOverride(next)
+    localStorage.setItem(THEME_KEY, next)
+    setSavingTheme(true)
+    try {
+      const updated = await finance.updateSettings({ theme: next })
+      client.setQueryData(['finance', owner, 'settings'], (old) => ({ ...(old || {}), ...(updated || {}), theme: next }))
+    } catch {
+      setThemeOverride(prev === next ? null : prev)
+      localStorage.setItem(THEME_KEY, prev || 'SYSTEM')
+      toast.error('Could not save theme preference.')
+    } finally {
+      setSavingTheme(false)
+    }
+  }
   useEffect(() => {
     const wide = matchMedia('(min-width: 861px)')
     const closeOnDesktop = () => {
@@ -116,7 +151,7 @@ export default function WorkspaceLayout() {
           {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
           <span>{collapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
         </button>
-        <button className="workspace-link" aria-label={light ? 'Dark mode' : 'Light mode'} type="button" disabled={!theme || toggleTheme.busy} onClick={() => toggleTheme.submit()}>
+        <button className="workspace-link" aria-label={light ? 'Dark mode' : 'Light mode'} type="button" disabled={savingTheme} onClick={() => { if (!savingTheme) void toggleTheme() }}>
           {light ? <Moon size={18} /> : <Sun size={18} />}
           <span>{light ? 'Dark mode' : 'Light mode'}</span>
         </button>

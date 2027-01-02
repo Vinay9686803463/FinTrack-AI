@@ -51,7 +51,7 @@ export default function PlanForm({ resource, label, item, accounts, categories, 
             options={accounts.map(a => ({ id: a.id, name: `${a.name} (${a.currency})` }))} />
           {repayment ? <Select label="Destination account" name="destination_account_id" required
             key={`${billType}-${account}`} defaultValue={item.destination_account_id || ''}
-            empty="Select another account" options={destinations} /> :
+            empty="Select another account" options={destinations.map(a => ({ id: a.id, name: `${a.name} (${a.currency})` }))} /> :
             <Select label="Category" name="category_id" required key={type} defaultValue={item.category_id || ''}
               empty="Select category" options={categories.filter(c => c.category_type === type && c.is_active)} />}
           <Select label={subscription ? 'Billing cycle' : 'Frequency'} name={subscription ? 'billing_cycle' : 'frequency'}

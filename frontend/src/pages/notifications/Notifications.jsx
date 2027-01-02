@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Pagination, QueryState } from '../../components/common/FinanceControls'
 import { PageHead, Select } from '../../components/common/WorkflowControls'
@@ -37,6 +38,8 @@ function Preferences({ save, busy }) {
 export default function Notifications() {
   const [params, setParams] = useSearchParams()
   const filters = Object.fromEntries(params)
+  const [unreadOnly, setUnreadOnly] = useState(filters.unread_only === 'true')
+  useEffect(() => { setUnreadOnly(filters.unread_only === 'true') }, [filters.unread_only])
   const inbox = useWorkflow('/notifications', filters)
   // Preferences affect future reminders, not existing inbox rows. Inbox
   // updates refresh every filter and the bell, but not the preferences form.
@@ -57,11 +60,13 @@ export default function Notifications() {
       <div className="row">
         <Select label="Notification type" options={types} empty="All types" value={filters.kind || ''}
           onChange={e => setParams({ ...filters, kind: e.target.value, page: 1 })} />
-        <label className="row"><input type="checkbox" checked={filters.unread_only === 'true'}
+        <label className="row"><input type="checkbox" checked={unreadOnly}
           onChange={() => {
             const next = { ...filters, page: 1 }
-            if (filters.unread_only === 'true') delete next.unread_only
-            else next.unread_only = 'true'
+            const checked = !unreadOnly
+            setUnreadOnly(checked)
+            if (checked) next.unread_only = 'true'
+            else delete next.unread_only
             setParams(next)
           }} />Unread only</label>
       </div>
