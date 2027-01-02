@@ -4,8 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import NotificationBell from './NotificationBell'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { useFinanceQuery } from '../../hooks/useFinance'
-import { QueryState } from '../common/FinanceControls'
+import { financeError, useFinanceQuery } from '../../hooks/useFinance'
 import toast from 'react-hot-toast'
 import Brand from '../common/Brand'
 import { useAuth } from '../../hooks/useAuth'
@@ -192,8 +191,11 @@ export default function WorkspaceLayout() {
           </div>
         </header>
         <main id="main" tabIndex={-1} className="workspace-content" ref={main}>
-          <QueryState query={settings} label="preferences" />
-          <Outlet key={pathname} context={settings.data} />
+          {settings.isError && <div className="row" role="alert" style={{ marginBottom: 12 }}>
+            <span>Could not load preferences. {financeError(settings.error)}</span>
+            <button type="button" className="btn btn-secondary" onClick={() => settings.refetch()}>Retry</button>
+          </div>}
+          <Outlet context={settings.data} />
         </main>
       </div>
     </div>

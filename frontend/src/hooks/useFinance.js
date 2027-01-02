@@ -26,7 +26,12 @@ export function useFinanceMutation(mutationFn, message, onSavedOrOptions) {
 
 function normalizeMutationOptions(onSavedOrOptions) {
   if (typeof onSavedOrOptions === 'function') return { onSaved: onSavedOrOptions, invalidate: null }
-  return { onSaved: onSavedOrOptions?.onSaved, invalidate: onSavedOrOptions?.invalidate || null }
+  return {
+    onSaved: onSavedOrOptions?.onSaved,
+    invalidate: Object.prototype.hasOwnProperty.call(onSavedOrOptions || {}, 'invalidate')
+      ? onSavedOrOptions.invalidate
+      : null,
+  }
 }
 
 export function useScopedFinanceMutation(key, mutationFn, message, onSavedOrOptions) {
@@ -40,12 +45,14 @@ export function useScopedFinanceMutation(key, mutationFn, message, onSavedOrOpti
     mutationFn, networkMode: 'always', retry: false,
     onSuccess: async (result) => {
       if (!current()) return
-      const scopes = (invalidate && invalidate.length ? invalidate : [key]).map((k) => ({ queryKey: ['finance', owner, ...k] }))
+      const scopes = (invalidate === null ? [key] : invalidate).map((k) => ({ queryKey: ['finance', owner, ...k] }))
       // Invalidation alone can reuse a pending first read from before the write.
-      await Promise.all(scopes.map((scope) => client.cancelQueries(scope)))
-      if (!current()) return
-      await Promise.all(scopes.map((scope) => client.invalidateQueries(scope)))
-      if (!current()) return
+      if (scopes.length) {
+        await Promise.all(scopes.map((scope) => client.cancelQueries(scope)))
+        if (!current()) return
+        await Promise.all(scopes.map((scope) => client.invalidateQueries(scope)))
+        if (!current()) return
+      }
       if (message) toast.success(message)
       onSaved?.(result)
     },

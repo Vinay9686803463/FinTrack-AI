@@ -54,3 +54,57 @@ test('a late initial read cannot hide a receipt added while the list is loading'
   unmount()
   client.clear()
 })
+
+test('targeted mutation invalidation refreshes only dependent finance queries', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  let txReads = 0
+  let acctReads = 0
+  let reportReads = 0
+  const { result, unmount } = renderHook(() => {
+    const tx = useFinanceQuery(['transactions'], async () => { txReads += 1; return ['tx'] })
+    const acct = useFinanceQuery(['accounts'], async () => { acctReads += 1; return ['acct'] })
+    const report = useFinanceQuery(['reports'], async () => { reportReads += 1; return ['report'] })
+    const save = useFinanceMutation(async () => 'ok', 'Saved.', { invalidate: [['transactions'], ['accounts']] })
+    return { tx, acct, report, save }
+  }, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+
+  await waitFor(() => expect(result.current.tx.data).toEqual(['tx']))
+  await waitFor(() => expect(result.current.acct.data).toEqual(['acct']))
+  await waitFor(() => expect(result.current.report.data).toEqual(['report']))
+  expect(txReads).toBe(1)
+  expect(acctReads).toBe(1)
+  expect(reportReads).toBe(1)
+
+  act(() => result.current.save.submit({}))
+  await waitFor(() => expect(txReads).toBe(2))
+  await waitFor(() => expect(acctReads).toBe(2))
+  expect(reportReads).toBe(1)
+
+  unmount()
+  client.clear()
+})
+
+test('preview-style mutation can skip finance invalidation entirely', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  let reads = 0
+  const { result, unmount } = renderHook(() => {
+    const tx = useFinanceQuery(['transactions'], async () => { reads += 1; return ['tx'] })
+    const preview = useFinanceMutation(async () => ({ ok: true }), null, { invalidate: [] })
+    return { tx, preview }
+  }, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+
+  await waitFor(() => expect(result.current.tx.data).toEqual(['tx']))
+  expect(reads).toBe(1)
+  act(() => result.current.preview.submit({}))
+  await waitFor(() => expect(result.current.preview.busy).toBe(false))
+  // give react-query a tick; no refetch should happen
+  await new Promise((r) => setTimeout(r, 30))
+  expect(reads).toBe(1)
+
+  unmount()
+  client.clear()
+})

@@ -25,7 +25,7 @@ export default function PlanForm({ resource, label, item, accounts, categories, 
   const destinations = accounts.filter(a => a.id !== account && a.currency === currency &&
     (billType !== 'CREDIT_CARD' || a.account_type === 'CREDIT_CARD'))
   const save = useFinanceMutation(data => item.id ? write(`/${resource}/${item.id}`, data, 'put') :
-    write(`/${resource}`, data), 'Saved.', close)
+    write(`/${resource}`, data), 'Saved.', { onSaved: close, invalidate: [[`/${resource}`], ['/notifications'], ['/bills'], ['/subscriptions'], ['/recurring']] })
   function submit(event) {
     event.preventDefault()
     const data = Object.fromEntries(new FormData(event.currentTarget))

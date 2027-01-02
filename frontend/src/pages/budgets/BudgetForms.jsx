@@ -15,7 +15,7 @@ export function BudgetForm({ budget, plan, categories }) {
   const [rollover, setRollover] = useState(budget?.rollover_enabled || false)
   const [error, setError] = useState('')
   const save = useFinanceMutation(data => budget ? finance.updateBudget(budget.id, data) : finance.createBudget(data),
-    budget ? 'Budget updated.' : 'Budget created.', () => { plan.close(); if (!budget) plan.setPage(1) })
+    budget ? 'Budget updated.' : 'Budget created.', { onSaved: () => { plan.close(); if (!budget) plan.setPage(1) }, invalidate: [['budgets'], ['budget-alerts']] })
   function submit(form) {
     const thresholds = parseThresholds(form.get('thresholds'))
     if (!thresholds) return setError('Enter up to 20 distinct whole percentages from 1 to 1000, separated by commas.')
@@ -55,7 +55,7 @@ export function BudgetForm({ budget, plan, categories }) {
 }
 
 export function AllocationForm({ budget, rows, categories, close }) {
-  const save = useFinanceMutation(allocations => finance.setBudgetAllocations(budget.id, allocations), 'Allocations saved.', close)
+  const save = useFinanceMutation(allocations => finance.setBudgetAllocations(budget.id, allocations), 'Allocations saved.', { onSaved: close, invalidate: [['budgets'], ['budget-allocations']] })
   const amounts = new Map(rows.map(row => [row.category_id, row.amount]))
   const available = categories.filter(c => c.is_active || amounts.has(c.id))
   function submit(form) {

@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import WorkspaceLayout from '../components/layout/WorkspaceLayout'
 import ProtectedRoute from '../routes/ProtectedRoute'
 import { api } from '../services/api'
+import { finance } from '../services/financeService'
 import { acceptSession, clearSession, queryClient, useAuthStore } from '../store/authStore'
 
 function open(path = '/dashboard') {
@@ -106,4 +107,20 @@ test('a failed logout keeps the session and allows retry', async () => {
   await user.click(headerButton(/^sign out$/i))
   expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeVisible()
   expect(post).toHaveBeenCalledTimes(2)
+})
+test('theme toggle applies immediately and persists preference without blocking on settings fetch', async () => {
+  localStorage.removeItem('ft.theme')
+  const get = mockReads()
+  const patch = vi.spyOn(finance, 'updateSettings').mockResolvedValue({ theme: 'LIGHT' })
+  const user = open()
+  expect(await screen.findByText('Private dashboard')).toBeVisible()
+  // initial theme from settings is DARK => button offers Light mode
+  const toggle = screen.getAllByRole('button', { name: /light mode/i })[0]
+  await user.click(toggle)
+  // immediate visual feedback: now offers Dark mode (no API wait)
+  expect(screen.getAllByRole('button', { name: /dark mode/i }).length).toBeGreaterThan(0)
+  await waitFor(() => expect(patch).toHaveBeenCalled())
+  expect(patch).toHaveBeenCalledWith({ theme: 'LIGHT' })
+  expect(localStorage.getItem('ft.theme')).toBe('LIGHT')
+  get.mockRestore()
 })

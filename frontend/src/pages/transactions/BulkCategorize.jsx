@@ -26,7 +26,7 @@ export default function BulkCategorize({ entries, clear }) {
     setPreview(null)
     clear()
     return items.length
-  }, 'Suggestions applied.')
+  }, 'Suggestions applied.', { invalidate: [['transactions'], ['summary'], ['monthly'], ['breakdown'], ['suggestions'], ['categories']] })
 
   const applicable = (preview || []).filter((s) => s?.category_id).length
 

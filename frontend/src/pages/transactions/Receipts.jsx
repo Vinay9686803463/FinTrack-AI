@@ -217,9 +217,9 @@ export default function Receipts({ entry = null }) {
       }
       throw error
     }
-  }, 'Receipt extraction completed.', receipt => {
+  }, 'Receipt extraction completed.', { onSaved: receipt => {
     if (receipt?.id === reviewId) setReviewId(null)
-  })
+  }, invalidate: [['receipts']] })
   const remove = useFinanceMutation(finance.deleteReceipt, 'Receipt removed.', { invalidate: [['receipts']] })
   const busy = loading || upload.busy || remove.busy || extract.busy
 

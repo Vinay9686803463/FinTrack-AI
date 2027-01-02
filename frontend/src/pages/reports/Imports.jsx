@@ -31,7 +31,7 @@ function Review({ result, onComplete }) {
   const [choices, setChoices] = useState({})
   const [overrides, setOverrides] = useState({})
   const counts = Object.groupBy(result.rows, row => row.status)
-  const confirmBatch = useFinanceMutation(data => write(`/imports/${result.id}/confirm`, data), 'Import confirmed.', onComplete)
+  const confirmBatch = useFinanceMutation(data => write(`/imports/${result.id}/confirm`, data), 'Import confirmed.', { onSaved: onComplete, invalidate: [['/imports'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown']] })
   const pick = r => choices[r.number] || (r.status === 'READY' ? 'import' : ['INVALID', 'EXACT'].includes(r.status) ? 'skip' : '')
   const pending = result.rows.some(r => !pick(r))
   const selected = result.rows.filter(r => pick(r) === 'import')
@@ -111,10 +111,10 @@ export default function Imports() {
   const [mapping, setMapping] = useState({})
   const [completed, setCompleted] = useState(null)
   const [changed, setChanged] = useState(false)
-  const preview = useFinanceMutation(data => write('/imports/preview', data), null, data => {
+  const preview = useFinanceMutation(data => write('/imports/preview', data), null, { invalidate: [], onSaved: data => {
     setResult(data)
     setChanged(false)
-  })
+  } })
   function submit(event) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)

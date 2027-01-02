@@ -64,12 +64,12 @@ function PlanRow({ item, today, bill, edit, accounts, categories }) {
   const closed = ['CANCELLED', 'PAID', 'COMPLETED'].includes(item.status)
   const base = bill ? `/bills/${id}` : `/recurring/${id}`
   const amount = formatMoney(item.amount, item.currency)
-  const action = useFinanceMutation(({ path, data, method }) => write(path, data, method), null, result => {
-    if (result.status === 'FAILED') {
+  const action = useFinanceMutation(({ path, data, method }) => write(path, data, method), null, { onSaved: result => {
+    if (result?.status === 'FAILED') {
       toast.error(result.error_message)
       setExpanded(true)
-    } else toast.success(result.status === 'PROCESSED' ? 'Payment recorded.' : 'Updated.')
-  })
+    } else toast.success(result?.status === 'PROCESSED' ? 'Payment recorded.' : 'Updated.')
+  }, invalidate: [['/bills'], ['/subscriptions'], ['/recurring'], ['/notifications'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown']] })
   function act(key) {
     const prompt = {
       process: `Record ${amount} for ${title} on ${date}?`, pay: `Pay ${amount} for ${title} today?`,
