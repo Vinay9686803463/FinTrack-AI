@@ -52,6 +52,7 @@ class Mailer:
         self.settings = settings
         self.outbox: list[EmailMessage] = []
         self.capture = None
+        self.disabled = bool(getattr(settings, "preview_safe_mode", False))
         if settings.app_env == "development" and not settings.smtp_host:
             self.capture = Path(__file__).resolve().parents[2] / ".mail"
 
@@ -71,7 +72,9 @@ class Mailer:
             message.add_alternative(
                 _templates.get_template("message.html").render(context), subtype="html"
             )
-            if self.capture:
+            if self.disabled:
+                logger.info("mail.preview_disabled", extra={"template": kind})
+            elif self.capture:
                 self.capture.mkdir(mode=0o700, exist_ok=True)
                 target = self.capture / f"{uuid4().hex}.eml"
                 with os.fdopen(

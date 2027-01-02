@@ -30,10 +30,13 @@ export function DownloadButton({ path, filters, children, disabled }) {
       window.setTimeout(() => {
         link.remove()
         URL.revokeObjectURL(link.href)
-      }, 1000)
+      }, 60000)
       toast.success('Download ready.')
     } catch (error) {
-      if (current()) toast.error(financeError(error))
+      if (current() && !controller.signal.aborted) {
+        console.error('fintrack:download-failed', error?.message || String(error))
+        toast.error(financeError(error))
+      }
     } finally {
       task.current = null
       setBusy(false)
