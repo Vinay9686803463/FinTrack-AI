@@ -12,7 +12,7 @@ export function GoalForm({ goal, accounts, plan }) {
   const prior = accounts.find(a => a.id === goal?.linked_account_id)
   if (prior && !choices.includes(prior)) choices.push({ ...prior, name: `${prior.name} (archived)` })
   const save = useFinanceMutation(data => goal ? finance.updateGoal(goal.id, data) : finance.createGoal(data),
-    goal ? 'Goal updated.' : 'Goal created.', { onSaved: () => { plan.close(); if (!goal) plan.setPage(1) }, invalidate: [['goal'], ['accounts'], ['summary'], ['monthly'], ['breakdown']] })
+    goal ? 'Goal updated.' : 'Goal created.', { onSaved: () => { plan.close(); if (!goal) plan.setPage(1) }, invalidate: [['goal'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['analytics']] })
   function submit(form) {
     const data = { title: form.get('title').trim(), target_amount: form.get('amount'),
       description: form.get('description') || null, target_date: form.get('date') || null,
@@ -40,7 +40,7 @@ export function ContributionForm({ goal, accounts, withdrawal, today, close }) {
   const choices = goalAccounts(accounts, goal.currency, goal.linked_account_id, withdrawal)
   const key = useRequestKey()
   const save = useFinanceMutation(data => finance.addGoalContribution(goal.id, data),
-    withdrawal ? 'Withdrawal saved.' : 'Contribution saved.', { onSaved: close, invalidate: [['goal'], ['accounts'], ['summary'], ['monthly'], ['breakdown']] })
+    withdrawal ? 'Withdrawal saved.' : 'Contribution saved.', { onSaved: close, invalidate: [['goal'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['analytics']] })
   function submit(form) {
     save.submit(key({ account_id: form.get('account'), amount: form.get('amount'),
       contribution_type: withdrawal ? 'WITHDRAWAL' : 'DEPOSIT',

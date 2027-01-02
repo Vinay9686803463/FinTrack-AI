@@ -423,7 +423,13 @@ test('two verified users: ledger, receipts, transfers, history, persistence and 
   await navigate(page, 'Transfers')
   await expect(page.getByText('No transfers yet.')).toBeVisible()
   expect(await page.evaluate(() => window.foreignRendered)).toBe(false)
-  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+  const storage = await page.evaluate(() => ({
+    session: sessionStorage.length,
+    local: Object.keys(localStorage).sort(),
+  }))
+  expect(storage.session).toBe(0)
+  // Theme/sidebar preferences may be persisted; auth/session state must not be.
+  expect(storage.local.filter((k) => !['ft.sidebar', 'ft.theme'].includes(k))).toEqual([])
   await network.check()
   const { access_token } = await (await login).json()
   for (const path of [`/categories/${custom.category_id}`, `/transactions/${rent.id}/receipts`, `/receipts/${receipt}/download`]) {

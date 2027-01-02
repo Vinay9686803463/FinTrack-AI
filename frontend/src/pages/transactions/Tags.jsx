@@ -22,7 +22,7 @@ export function TagChoices({ tags, assigned = [], allowArchived }) {
 export function EntryTags({ entry }) {
   const tags = useWorkflow('/tags', { include_archived: true })
   const current = useWorkflow(`/tags/transaction/${entry.id}`)
-  const save = useFinanceMutation(tag_ids => write(`/tags/transaction/${entry.id}`, { tag_ids }, 'put'), 'Tags updated.', { invalidate: [['tags'], ['transactions']] })
+  const save = useFinanceMutation(tag_ids => write(`/tags/transaction/${entry.id}`, { tag_ids }, 'put'), 'Tags updated.', { invalidate: [['tags'], ['transactions'], ['analytics']] })
   return <div className="stack">
     <div className="row"><h3 className="panel-title">Tags</h3><Link className="text-link" to="/tags">Manage tags</Link></div>
     <QueryState query={current} label="assigned tags" />
@@ -43,7 +43,7 @@ export default function Tags() {
   const { editing, open, dismiss } = useEditor()
   const tags = useWorkflow('/tags', { include_archived: true })
   const save = useFinanceMutation(({ id, changes, remove }) => write(id ? `/tags/${id}` : '/tags', changes,
-    remove ? 'delete' : id ? 'patch' : 'post'), 'Tags updated.', { onSaved: dismiss, invalidate: [['tags'], ['transactions']] })
+    remove ? 'delete' : id ? 'patch' : 'post'), 'Tags updated.', { onSaved: dismiss, invalidate: [['tags'], ['transactions'], ['analytics']] })
   return <div className="stack">
     <PageHead title="Tags" description="Group entries across categories without changing their amounts.">
       <button className="btn btn-primary" disabled={!!editing || save.busy} onClick={e => open({}, e.currentTarget)}>Add tag</button>

@@ -55,7 +55,7 @@ function ExtractionReview({ receipt, accounts, categories, onDone, aiStatus }) {
   })
   const [localError, setLocalError] = useState('')
   const save = useFinanceMutation((payload) => finance.reviewReceipt(receipt.id, { extraction: payload }), 'Receipt review saved.', { onSaved: onDone, invalidate: [['receipts']] })
-  const confirmTx = useFinanceMutation((payload) => finance.confirmReceipt(receipt.id, payload), 'Transaction created from receipt.', { onSaved: onDone, invalidate: [['receipts'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown']] })
+  const confirmTx = useFinanceMutation((payload) => finance.confirmReceipt(receipt.id, payload), 'Transaction created from receipt.', { onSaved: onDone, invalidate: [['receipts'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['analytics']] })
   const [suggesting, setSuggesting] = useState(false)
   async function suggest() {
     setSuggesting(true)

@@ -31,7 +31,7 @@ function Review({ result, onComplete }) {
   const [choices, setChoices] = useState({})
   const [overrides, setOverrides] = useState({})
   const counts = Object.groupBy(result.rows, row => row.status)
-  const confirmBatch = useFinanceMutation(data => write(`/imports/${result.id}/confirm`, data), 'Import confirmed.', { onSaved: onComplete, invalidate: [['/imports'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown']] })
+  const confirmBatch = useFinanceMutation(data => write(`/imports/${result.id}/confirm`, data), 'Import confirmed.', { onSaved: onComplete, invalidate: [['/imports'], ['transactions'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['analytics']] })
   const pick = r => choices[r.number] || (r.status === 'READY' ? 'import' : ['INVALID', 'EXACT'].includes(r.status) ? 'skip' : '')
   const pending = result.rows.some(r => !pick(r))
   const selected = result.rows.filter(r => pick(r) === 'import')
