@@ -1,5 +1,5 @@
 # FinTrack-AI
-
+ 
 **FinTrack AI – AI-Powered Personal Finance Management System**
 
 FinTrack AI is a personal finance project for tracking spending, budgeting and
