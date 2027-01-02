@@ -25,6 +25,8 @@ export default function Reports({ csv = false }) {
   const allowed = csv ? csvReports : pdfReports
   const fallback = csv ? 'transactions' : 'monthly'
   const [report, setReport] = useState(fallback)
+  const [prevCsv, setPrevCsv] = useState(csv)
+  if (csv !== prevCsv) { setPrevCsv(csv); setReport(fallback) }
   const activeReport = Object.hasOwn(allowed, report) ? report : fallback
   const [range, setRange] = useState({ start: '', end: '' })
   const [scope, setScope] = useState({})

@@ -9,7 +9,7 @@ const actions = { category: 'Change category', add: 'Add tags', remove: 'Remove 
 export default function BulkActions({ entries, tags, categories, clear }) {
   const [action, setAction] = useState('category')
   const withKey = useRequestKey()
-  const save = useFinanceMutation(data => write('/transactions/bulk', data), 'Selection updated.', { onSaved: clear, invalidate: [['transactions'], ['transaction'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['receipts'], ['analytics']] })
+  const save = useFinanceMutation(data => write('/transactions/bulk', data), 'Selection updated.', { onSaved: clear, invalidate: [['transactions'], ['transaction'], ['accounts'], ['summary'], ['monthly'], ['breakdown'], ['receipts'], ['analytics'], ['/tags']] })
   const ids = entries.map(e => e.id)
   const mixed = entries.some(e => e.transaction_type !== entries[0].transaction_type)
   const immutable = entries.some(e => e.is_void)

@@ -39,7 +39,11 @@ async function start(page, name) {
   page.on('requestfinished', req => pending.delete(req))
   page.on('requestfailed', req => {
     pending.delete(req)
-    if (req.url().startsWith(api)) errors.push(`${new URL(req.url()).pathname}: ${req.failure().errorText}`)
+    if (!req.url().startsWith(api)) return
+    const failure = req.failure()?.errorText || 'unknown'
+    // Ignore browser-side cancellations (navigation/query abort), not transport/server failures.
+    if (failure === 'net::ERR_ABORTED') return
+    errors.push(`${new URL(req.url()).pathname}: ${failure}`)
   })
   page.on('response', res => {
     if (res.url().startsWith(api) && !res.ok()) errors.push(`${new URL(res.url()).pathname}: ${res.status()}`)
