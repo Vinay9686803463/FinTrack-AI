@@ -39,7 +39,11 @@ function monitor(page) {
   })
   page.on('requestfinished', (request) => pending.delete(request))
   page.on('requestfailed', (request) => {
-    if (pending.delete(request)) errors.push(`${apiPath(request.url())} ${request.failure().errorText}`)
+    if (!pending.delete(request)) return
+    const failure = request.failure()?.errorText || 'unknown'
+    // Ignore browser-side cancellations (navigation/query abort), not transport/server failures.
+    if (failure === 'net::ERR_ABORTED') return
+    errors.push(`${apiPath(request.url())} ${failure}`)
   })
   page.on('response', (response) => {
     if (response.url().startsWith(api) && !response.ok()) seen.push(`${response.status()} ${apiPath(response.url())}`)
