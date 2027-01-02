@@ -6,8 +6,11 @@ const HOP_BY_HOP = new Set([
 ])
 
 function backendOrigin() {
-  const value = (process.env.BACKEND_ORIGIN || process.env.FINTRACK_BACKEND_ORIGIN || '').trim().replace(/\/$/, '')
-  if (!value) return ''
+  const value = (
+    process.env.BACKEND_ORIGIN ||
+    process.env.FINTRACK_BACKEND_ORIGIN ||
+    'https://fin-track-ai-backend-vert.vercel.app'
+  ).trim().replace(/\/$/, '')
   try {
     const url = new URL(value)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
