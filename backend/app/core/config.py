@@ -196,10 +196,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def secure_configuration(self) -> Self:
-        deployed = self.app_env in ("preview", "staging", "production")
-        preview = self.app_env == "preview" and self.preview_safe_mode
-        if self.preview_safe_mode and self.app_env == "production":
-            raise ValueError("Unsafe deployment settings: PREVIEW_SAFE_MODE is not allowed in production")
+        deployed = self.app_env in ("staging", "production")
         preview = bool(self.preview_safe_mode)
         vercel_env = (os.getenv("VERCEL_ENV") or "").strip().lower()
         if preview:
